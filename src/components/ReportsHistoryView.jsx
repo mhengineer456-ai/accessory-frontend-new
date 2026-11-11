@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getBackendUrl } from '../utils/api';
 import { 
@@ -16,6 +16,7 @@ import DailyWeeklyCalendarReport from './DailyWeeklyCalendarReport';
 import ItemCodeReportView from './ItemCodeReportView';
 import DailyActivityAnalyticsReport from './DailyActivityAnalyticsReport';
 import AllIssuedAndAddedReport from './AllIssuedAndAddedReport';
+import MaterialRateListView from './MaterialRateListView';
 
 const formatDateTime = (dateVal) => {
   if (!dateVal) return '—';
@@ -2504,6 +2505,183 @@ export default function ReportsHistoryView({
 
   const maxVal = Math.max(...monthData.map(m => m.amount)) * 1.2;
 
+  // Custom Report Dropdown State & Menu Options (Professional Vector Icons, No Emojis)
+  const [reportDropdownOpen, setReportDropdownOpen] = useState(false);
+  const reportDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (reportDropdownRef.current && !reportDropdownRef.current.contains(e.target)) {
+        setReportDropdownOpen(false);
+      }
+    };
+    if (reportDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [reportDropdownOpen]);
+
+  const reportOptionsList = useMemo(() => [
+    {
+      category: 'Core & Featured Registers',
+      items: [
+        {
+          id: 'all_issued_added_report',
+          title: 'All Issued & Added Material Report',
+          isNew: true,
+          icon: Layers,
+          color: '#0284c7',
+          bgColor: '#e0f2fe',
+          count: null
+        },
+        {
+          id: 'rate_list_report',
+          title: 'Material Rate List & Valuation',
+          isNew: true,
+          icon: DollarSign,
+          color: '#059669',
+          bgColor: '#ecfdf5',
+          count: null
+        },
+        {
+          id: 'lot_costing',
+          title: 'Lot Material Costing',
+          isNew: true,
+          isRedirect: true,
+          icon: Calculator,
+          color: '#4f46e5',
+          bgColor: '#ede9fe',
+          count: null
+        },
+        {
+          id: 'daily_activity_analytics',
+          title: 'Daily Analytics (1st Report)',
+          icon: Sparkles,
+          color: '#2563eb',
+          bgColor: '#dbeafe',
+          count: null
+        },
+        {
+          id: 'master_operations_report',
+          title: 'Master Operations Report',
+          icon: FileSpreadsheet,
+          color: '#0284c7',
+          bgColor: '#e0f2fe',
+          count: filteredMasterRecords.length
+        },
+        {
+          id: 'lot_wise_report',
+          title: 'Lot-Wise Operations Report',
+          icon: Boxes,
+          color: '#0d9488',
+          bgColor: '#ccfbf1',
+          count: filteredLotWiseList.length
+        }
+      ]
+    },
+    {
+      category: 'Inventories, Stock & Registers',
+      items: [
+        {
+          id: 'item_code_report',
+          title: 'Item Code Master Report & Ledger',
+          icon: Package,
+          color: '#6366f1',
+          bgColor: '#e0e7ff',
+          count: null
+        },
+        {
+          id: 'material_ledger',
+          title: 'Material Ledger',
+          icon: ClipboardList,
+          color: '#10b981',
+          bgColor: '#d1fae5',
+          count: null
+        },
+        {
+          id: 'rgp_reports',
+          title: 'RGP Pass Register',
+          icon: Truck,
+          color: '#d97706',
+          bgColor: '#fef3c7',
+          count: processedRgpList.length || 0
+        },
+        {
+          id: 'daily_weekly_calendar',
+          title: 'Daily & Weekly Calendar',
+          icon: Calendar,
+          color: '#3b82f6',
+          bgColor: '#dbeafe',
+          count: null
+        }
+      ]
+    },
+    {
+      category: 'Tracking, Audits & Production',
+      items: [
+        {
+          id: 'bom_created_not_issued',
+          title: 'BOM Created (Not Issued)',
+          icon: AlertTriangle,
+          color: '#dc2626',
+          bgColor: '#fee2e2',
+          isWarning: true,
+          count: effectiveBomNotIssuedList.length || 0
+        },
+        {
+          id: 'undesigned_lots',
+          title: 'Undesigned Cutting Lots',
+          icon: Scissors,
+          color: '#ea580c',
+          bgColor: '#ffedd5',
+          count: undesignedLots.length || 0
+        },
+        {
+          id: 'po_tracking',
+          title: 'PO Sourcing Tracking',
+          icon: PackageCheck,
+          color: '#0891b2',
+          bgColor: '#cffafe',
+          count: null
+        },
+        {
+          id: 'store_audits',
+          title: 'Store Audits',
+          icon: Scale,
+          color: '#db2777',
+          bgColor: '#fce7f3',
+          count: null
+        },
+        {
+          id: 'designer_audits',
+          title: 'Designer Audits',
+          icon: Users,
+          color: '#7c3aed',
+          bgColor: '#ede9fe',
+          count: null
+        },
+        {
+          id: 'analytics_charts',
+          title: 'Analytics & Graphs',
+          icon: BarChart3,
+          color: '#4f46e5',
+          bgColor: '#e0e7ff',
+          count: null
+        }
+      ]
+    }
+  ], [filteredMasterRecords.length, filteredLotWiseList.length, processedRgpList.length, effectiveBomNotIssuedList.length, undesignedLots.length]);
+
+  const currentReportItem = useMemo(() => {
+    for (const group of reportOptionsList) {
+      const match = group.items.find(it => it.id === activeReportTab);
+      if (match) return match;
+    }
+    return reportOptionsList[0].items[0];
+  }, [reportOptionsList, activeReportTab]);
+
   return (
     <div className="animate-fade">
       <div style={{ marginBottom: '20px', paddingTop: '4px' }}>
@@ -2511,342 +2689,337 @@ export default function ReportsHistoryView({
         <p style={{ color: 'var(--text-muted)', fontSize: '13.5px', margin: 0 }}>Analyze manufacturing cost expenditures, check PO archives, inspect material consumption by Lot, and audit Returnable Gate Passes (RGPs).</p>
       </div>
 
-      {/* Sub-tab navigation */}
+      {/* Report Selection Toolbar (Dropdown with Professional Vector Icons) */}
       <div className="print-hide" style={{
         display: 'flex',
-        backgroundColor: 'var(--bg-secondary)',
-        padding: '5px',
-        borderRadius: '10px',
-        border: '1px solid var(--border-color)',
-        marginBottom: '24px',
-        width: 'fit-content',
-        maxWidth: '100%',
-        overflowX: 'auto',
+        alignItems: 'center',
+        justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '4px'
+        gap: '12px',
+        backgroundColor: 'var(--bg-secondary)',
+        padding: '10px 16px',
+        borderRadius: '12px',
+        border: '1px solid var(--border-color)',
+        marginBottom: '20px',
+        boxShadow: 'var(--shadow-sm)'
       }}>
-        <button
-          type="button"
-          onClick={() => {
-            if (onRedirectToTab) onRedirectToTab('lot_costing');
-          }}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
+        {/* Left: Custom Dropdown selector with Professional Vector Icons */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <label style={{
+            fontSize: '11px',
             fontWeight: '800',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: '#4f46e5',
-            color: '#ffffff',
-            transition: 'all 0.2s',
+            color: '#475569',
+            textTransform: 'uppercase',
+            letterSpacing: '0.6px',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
-            boxShadow: '0 2px 8px rgba(79,70,229,0.35)'
-          }}
-          title="Open Admin Lot Material Costing & Valuation (Quantity * Rate = Total Cost)"
-        >
-          <Calculator size={14} />
-          <span>(★ NEW) Lot Material Costing</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('all_issued_added_report')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
+            gap: '5px'
+          }}>
+            <FileSpreadsheet size={14} color="#2563eb" />
+            <span>REPORT VIEW:</span>
+          </label>
+
+          <div ref={reportDropdownRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setReportDropdownOpen(prev => !prev)}
+              style={{
+                height: '40px',
+                padding: '0 12px 0 8px',
+                borderRadius: '10px',
+                border: '2px solid #2563eb',
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                fontSize: '13.5px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 2px 6px rgba(37, 99, 235, 0.15)',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              <span style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '7px',
+                backgroundColor: currentReportItem.bgColor || '#dbeafe',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: currentReportItem.color || '#2563eb',
+                flexShrink: 0
+              }}>
+                {(() => {
+                  const CurrentIcon = currentReportItem.icon || FileSpreadsheet;
+                  return <CurrentIcon size={15} />;
+                })()}
+              </span>
+
+              <span>{currentReportItem.title}</span>
+
+              {currentReportItem.isNew && (
+                <span style={{
+                  fontSize: '9.5px',
+                  fontWeight: '800',
+                  color: '#ffffff',
+                  backgroundColor: '#4f46e5',
+                  padding: '2px 5px',
+                  borderRadius: '4px',
+                  letterSpacing: '0.4px'
+                }}>
+                  NEW
+                </span>
+              )}
+
+              {currentReportItem.count !== null && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: '800',
+                  padding: '1px 7px',
+                  borderRadius: '10px',
+                  backgroundColor: currentReportItem.isWarning ? '#fee2e2' : '#dbeafe',
+                  color: currentReportItem.isWarning ? '#dc2626' : '#1d4ed8'
+                }}>
+                  {currentReportItem.count}
+                </span>
+              )}
+
+              <ChevronDown
+                size={15}
+                color="#1d4ed8"
+                style={{
+                  marginLeft: '4px',
+                  transform: reportDropdownOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.2s ease'
+                }}
+              />
+            </button>
+
+            {/* Custom Popover Dropdown Menu */}
+            {reportDropdownOpen && (
+              <div style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                zIndex: 9999,
+                minWidth: '380px',
+                maxWidth: '440px',
+                backgroundColor: '#ffffff',
+                borderRadius: '12px',
+                border: '1px solid #cbd5e1',
+                boxShadow: '0 12px 36px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08)',
+                padding: '8px',
+                maxHeight: '480px',
+                overflowY: 'auto'
+              }}>
+                {reportOptionsList.map((group, groupIdx) => (
+                  <div key={groupIdx} style={{ marginBottom: groupIdx < reportOptionsList.length - 1 ? '8px' : 0 }}>
+                    <div style={{
+                      padding: '6px 10px 4px 10px',
+                      fontSize: '11px',
+                      fontWeight: '800',
+                      color: '#64748b',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}>
+                      {groupIdx === 0 && <Sparkles size={12} color="#2563eb" />}
+                      {groupIdx === 1 && <Package size={12} color="#0d9488" />}
+                      {groupIdx === 2 && <ShieldCheck size={12} color="#6366f1" />}
+                      <span>{group.category}</span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      {group.items.map(item => {
+                        const isSelected = activeReportTab === item.id;
+                        const ItemIcon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              if (item.isRedirect) {
+                                if (onRedirectToTab) onRedirectToTab(item.id);
+                              } else {
+                                setActiveReportTab(item.id);
+                              }
+                              setReportDropdownOpen(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              border: isSelected ? '1px solid #bfdbfe' : '1px solid transparent',
+                              backgroundColor: isSelected ? '#eff6ff' : 'transparent',
+                              color: isSelected ? '#1d4ed8' : '#1e293b',
+                              fontSize: '13px',
+                              fontWeight: isSelected ? '700' : '600',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              transition: 'all 0.15s ease'
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isSelected) e.currentTarget.style.backgroundColor = '#f8fafc';
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                              <div style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '7px',
+                                backgroundColor: item.bgColor,
+                                color: item.color,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                <ItemIcon size={16} />
+                              </div>
+                              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {item.title}
+                              </span>
+                              {item.isNew && (
+                                <span style={{
+                                  fontSize: '9.5px',
+                                  fontWeight: '800',
+                                  color: '#ffffff',
+                                  backgroundColor: '#4f46e5',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  flexShrink: 0
+                                }}>
+                                  NEW
+                                </span>
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                              {item.count !== null && (
+                                <span style={{
+                                  fontSize: '11px',
+                                  fontWeight: '800',
+                                  padding: '2px 7px',
+                                  borderRadius: '12px',
+                                  backgroundColor: item.isWarning ? '#fee2e2' : (isSelected ? '#dbeafe' : '#f1f5f9'),
+                                  color: item.isWarning ? '#dc2626' : (isSelected ? '#1d4ed8' : '#64748b')
+                                }}>
+                                  {item.count}
+                                </span>
+                              )}
+                              {isSelected && (
+                                <Check size={16} color="#2563eb" strokeWidth={2.5} />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Direct Quick Action for Material Rate List */}
+          <button
+            type="button"
+            onClick={() => setActiveReportTab('rate_list_report')}
+            style={{
+              height: '40px',
+              padding: '0 14px',
+              fontSize: '12.5px',
+              fontWeight: '800',
+              borderRadius: '10px',
+              border: 'none',
+              cursor: 'pointer',
+              backgroundColor: activeReportTab === 'rate_list_report' ? '#047857' : '#059669',
+              color: '#ffffff',
+              transition: 'all 0.2s',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 2px 6px rgba(5, 150, 105, 0.3)'
+            }}
+            title="Open Material Rate List & Valuation Register"
+          >
+            <DollarSign size={15} />
+            <span>Rate List</span>
+          </button>
+
+          {/* Direct Quick Action for Lot Material Costing */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onRedirectToTab) onRedirectToTab('lot_costing');
+            }}
+            style={{
+              height: '40px',
+              padding: '0 14px',
+              fontSize: '12.5px',
+              fontWeight: '800',
+              borderRadius: '10px',
+              border: 'none',
+              cursor: 'pointer',
+              backgroundColor: '#4f46e5',
+              color: '#ffffff',
+              transition: 'all 0.2s',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 2px 6px rgba(79,70,229,0.3)'
+            }}
+            title="Open Admin Lot Material Costing & Valuation"
+          >
+            <Calculator size={15} />
+            <span>Lot Costing</span>
+          </button>
+        </div>
+
+        {/* Right: Active View Status Badge with Professional Vector Icon */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>Active View:</span>
+          <span style={{
+            fontSize: '12px',
             fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'all_issued_added_report' ? '#0284c7' : 'transparent',
-            color: activeReportTab === 'all_issued_added_report' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: activeReportTab === 'all_issued_added_report' ? '0 2px 6px rgba(2,132,199,0.35)' : 'none'
-          }}
-        >
-          <Layers size={14} />
-          <span>(★ NEW) All Issued &amp; Added Material Report</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('daily_activity_analytics')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'daily_activity_analytics' ? '#2563eb' : 'transparent',
-            color: activeReportTab === 'daily_activity_analytics' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: activeReportTab === 'daily_activity_analytics' ? '0 2px 4px rgba(37,99,235,0.2)' : 'none'
-          }}
-        >
-          <Sparkles size={14} />
-          <span>(1) Daily Analytics (1st Report)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('master_operations_report')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'master_operations_report' ? 'var(--accent-color, #2563eb)' : 'transparent',
-            color: activeReportTab === 'master_operations_report' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
+            padding: '5px 12px',
+            borderRadius: '20px',
+            backgroundColor: currentReportItem.isWarning ? '#fee2e2' : '#eff6ff',
+            color: currentReportItem.isWarning ? '#dc2626' : '#1d4ed8',
+            border: currentReportItem.isWarning ? '1px solid #fca5a5' : '1px solid #bfdbfe',
+            display: 'inline-flex',
             alignItems: 'center',
             gap: '6px'
-          }}
-        >
-          <FileSpreadsheet size={14} />
-          <span>Master Operations Report ({filteredMasterRecords.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('lot_wise_report')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'lot_wise_report' ? 'var(--accent-color, #2563eb)' : 'transparent',
-            color: activeReportTab === 'lot_wise_report' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Layers size={14} />
-          <span>Lot-Wise Operations Report ({filteredLotWiseList.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('item_code_report')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'item_code_report' ? 'var(--accent-color, #2563eb)' : 'transparent',
-            color: activeReportTab === 'item_code_report' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Boxes size={14} />
-          <span>Item Code Master Report &amp; Ledger</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('daily_weekly_calendar')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'daily_weekly_calendar' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'daily_weekly_calendar' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Calendar size={14} />
-          <span>Daily &amp; Weekly Calendar</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('rgp_reports')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'rgp_reports' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'rgp_reports' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Truck size={14} />
-          <span>RGP Pass Register ({processedRgpList.length || 0})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('material_ledger')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'material_ledger' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'material_ledger' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <ClipboardList size={14} />
-          <span>Material Ledger</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('designer_audits')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'designer_audits' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'designer_audits' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Users size={14} />
-          <span>Designer Audits</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('store_audits')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'store_audits' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'store_audits' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Scale size={14} />
-          <span>Store Audits</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('po_tracking')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'po_tracking' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'po_tracking' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <PackageCheck size={14} />
-          <span>PO Sourcing Tracking</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('undesigned_lots')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'undesigned_lots' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'undesigned_lots' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <Scissors size={14} />
-          <span>Undesigned Cutting Lots ({undesignedLots.length || 0})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('bom_created_not_issued')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '700',
-            borderRadius: '6px',
-            border: activeReportTab === 'bom_created_not_issued' ? 'none' : '1px solid rgba(239, 68, 68, 0.4)',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'bom_created_not_issued' ? '#dc2626' : 'rgba(254, 242, 242, 0.8)',
-            color: activeReportTab === 'bom_created_not_issued' ? '#ffffff' : '#b91c1c',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: activeReportTab === 'bom_created_not_issued' ? '0 2px 8px rgba(220, 38, 38, 0.35)' : 'none'
-          }}
-        >
-          <AlertTriangle size={14} />
-          <span>BOM Created (Not Issued) ({effectiveBomNotIssuedList.length || 0})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveReportTab('analytics_charts')}
-          style={{
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: '600',
-            borderRadius: '6px',
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: activeReportTab === 'analytics_charts' ? 'var(--accent-color)' : 'transparent',
-            color: activeReportTab === 'analytics_charts' ? '#ffffff' : 'var(--text-main)',
-            transition: 'all 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}
-        >
-          <BarChart3 size={14} />
-          <span>Analytics &amp; Graphs</span>
-        </button>
+          }}>
+            {(() => {
+              const CurrentIcon = currentReportItem.icon || FileSpreadsheet;
+              return <CurrentIcon size={14} color={currentReportItem.color || '#1d4ed8'} />;
+            })()}
+            <span>{currentReportItem.title}</span>
+            {currentReportItem.count !== null && (
+              <span style={{
+                fontSize: '10.5px',
+                fontWeight: '800',
+                padding: '0 5px',
+                borderRadius: '8px',
+                backgroundColor: currentReportItem.isWarning ? '#dc2626' : '#2563eb',
+                color: '#ffffff'
+              }}>
+                {currentReportItem.count}
+              </span>
+            )}
+          </span>
+        </div>
       </div>
 
 
@@ -4980,6 +5153,15 @@ export default function ReportsHistoryView({
             setSelectedLotId(lotId);
             setActiveReportTab('material_ledger');
           }}
+        />
+      )}
+
+      {activeReportTab === 'rate_list_report' && (
+        <MaterialRateListView
+          currencySymbol={currencySymbol}
+          currentUser={currentUser}
+          weightCaptures={weightCaptures}
+          issueLogs={allIssueLogs}
         />
       )}
 

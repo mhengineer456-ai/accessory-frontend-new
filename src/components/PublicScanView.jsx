@@ -34,7 +34,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
   // Map URL actions to dropdown scan types
   useEffect(() => {
     if (initialAction === 'gateForm' || initialAction === 'gate') setScanType('gate_entry');
-    else if (initialAction === 'materialForm' || initialAction === 'receive') setScanType('material_in');
+    else if (initialAction === 'materialForm' || initialAction === 'receive' || initialAction === 'store' || initialAction === 'storeForm') setScanType('material_in');
     else if (initialAction === 'supplierForm') setScanType('supplier_entry');
     else if (initialAction === 'rgpEntryForm' || initialAction === 'rgp_entry') setScanType('rgp_entry');
     else if (initialAction === 'rgpReturnForm' || initialAction === 'rgp_return') setScanType('rgp_return');

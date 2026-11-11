@@ -332,7 +332,12 @@ export const getChallanPiecesMetrics = (log, allMaterials = [], cuttingMap = {},
       }
       hasVariance = true;
       varianceText = variance === 0 ? '0 Pcs' : (variance > 0 ? `+${variance.toLocaleString('en-IN')} Pcs` : `${variance.toLocaleString('en-IN')} Pcs`);
-      varianceBadge = variance === 0 ? 'BALANCED' : (variance > 0 ? 'CUTTING BALANCE' : 'OVER ISSUED');
+      const allowable1Pct = Math.max(1, Math.ceil((totalPieces || 0) * 0.01));
+      varianceBadge = variance === 0
+        ? 'BALANCED'
+        : (variance > 0
+            ? 'CUTTING BALANCE'
+            : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
     } else {
       hasVariance = false;
       varianceText = '—';
@@ -507,7 +512,7 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
   const uUpper = rawUnit.toUpperCase();
   const isPc = uUpper === 'PCS' || uUpper === 'PC' || uUpper === 'PIECE' || uUpper === 'PIECES';
   const normUnit = isPc ? 'Pcs' : normalizeUnitName(rawUnit);
-  
+
   // Calculate multiplier factor and target required for this item
   const mult = getMaterialMultiplier(m, log, cuttingPieces);
   const targetRequired = (!isDirect && cuttingPieces > 0) ? Math.round(cuttingPieces * mult) : 0;
@@ -561,7 +566,12 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
       }
       hasVariance = true;
       varianceText = variance === 0 ? '0 Pcs' : (variance > 0 ? `+${variance.toLocaleString('en-IN')} Pcs` : `${variance.toLocaleString('en-IN')} Pcs`);
-      varianceBadge = variance === 0 ? 'BALANCED' : (variance > 0 ? 'CUTTING BALANCE' : 'OVER ISSUED');
+      const allowable1Pct = Math.max(1, Math.ceil((cuttingPieces || 0) * 0.01));
+      varianceBadge = variance === 0
+        ? 'BALANCED'
+        : (variance > 0
+            ? 'CUTTING BALANCE'
+            : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
     } else {
       hasVariance = false;
       varianceText = '—';
@@ -632,6 +642,46 @@ const playFeedbackSound = (type = 'success') => {
   }
 };
 
+// Helper to extract and normalize brand from material object
+export const getMaterialBrand = (m) => {
+  if (!m) return '';
+  const rawBrand = m.brand || m.brandName || m.brand_name || m.supplier;
+  if (rawBrand && typeof rawBrand === 'string') {
+    const trimmed = rawBrand.trim();
+    if (
+      trimmed &&
+      trimmed !== '—' &&
+      trimmed !== '-' &&
+      trimmed.toLowerCase() !== 'n/a' &&
+      trimmed.toLowerCase() !== 'null' &&
+      trimmed.toLowerCase() !== 'undefined' &&
+      trimmed.toLowerCase() !== 'general' &&
+      trimmed.toLowerCase() !== 'default'
+    ) {
+      return trimmed;
+    }
+  }
+
+  // Detect from material name if known brand keyword exists
+  const lowerName = String(m.name || m.materialName || '').toLowerCase();
+  const knownBrands = [
+    'adidas', 'addidas', 'nike', 'coach', 'gucci', 'hermes', 'diesel', 'deisel',
+    'h&m', 'hm', 'zara', 'levis', 'gap', 'versace', 'armani', 'puma', 'reebok',
+    'fila', 'tommy', 'hilfiger', 'hacket', 'hackett', 'burberry', 'ralph lauren',
+    'calvin klein', 'dior', 'chanel', 'lacoste', 'hugo boss', 'brooks brothers',
+    'brooks brother', 'criminal damage', 'represent', 'youngla', 'gymshark',
+    'uniqlo', 'essentials', 'jordan', 'under armour', 'casablanca', 'bengen',
+    'plain', 'qc', 'matel', 'washal', 'ribit'
+  ];
+  for (const b of knownBrands) {
+    if (lowerName.includes(b)) {
+      return b.toUpperCase();
+    }
+  }
+
+  return '';
+};
+
 // Searchable Material Dropdown Component with dedicated search bar
 export function SearchableMaterialDropdown({
   materials = [],
@@ -665,6 +715,10 @@ export function SearchableMaterialDropdown({
 
   const selectedItemCode = useMemo(() => {
     return getItemCodeDisplay(selectedMaterial);
+  }, [selectedMaterial]);
+
+  const selectedBrand = useMemo(() => {
+    return getMaterialBrand(selectedMaterial);
   }, [selectedMaterial]);
 
   const updateCoords = () => {
@@ -759,7 +813,8 @@ export function SearchableMaterialDropdown({
       const catStr = String(m.category || '').toLowerCase();
       const locStr = String(m.location || m.warehouseLocation || '').toLowerCase();
       const codeStr = String(m.itemCode || '').toLowerCase();
-      return idStr.includes(q) || nameStr.includes(q) || colorStr.includes(q) || catStr.includes(q) || locStr.includes(q) || codeStr.includes(q);
+      const brandStr = String(m.brand || m.brandName || m.brand_name || getMaterialBrand(m) || '').toLowerCase();
+      return idStr.includes(q) || nameStr.includes(q) || colorStr.includes(q) || catStr.includes(q) || locStr.includes(q) || codeStr.includes(q) || brandStr.includes(q);
     });
   }, [materials, searchQuery, componentType, showAllOverride]);
 
@@ -791,7 +846,8 @@ export function SearchableMaterialDropdown({
       const catStr = String(m.category || '').toLowerCase();
       const locStr = String(m.location || m.warehouseLocation || '').toLowerCase();
       const codeStr = String(m.itemCode || '').toLowerCase();
-      return idStr.includes(q) || nameStr.includes(q) || colorStr.includes(q) || catStr.includes(q) || locStr.includes(q) || codeStr.includes(q);
+      const brandStr = String(m.brand || m.brandName || m.brand_name || getMaterialBrand(m) || '').toLowerCase();
+      return idStr.includes(q) || nameStr.includes(q) || colorStr.includes(q) || catStr.includes(q) || locStr.includes(q) || codeStr.includes(q) || brandStr.includes(q);
     });
   }, [materials, searchQuery, componentType]);
 
@@ -943,6 +999,24 @@ export function SearchableMaterialDropdown({
                 </span>
               )}
 
+              {selectedBrand && (
+                <span style={{
+                  fontSize: '10px',
+                  fontWeight: '800',
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  border: '1px solid #bfdbfe',
+                  padding: '1.5px 6px',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.3px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}>
+                  🏢 {selectedBrand}
+                </span>
+              )}
+
               {selectedMaterial.category && (
                 <span style={{
                   fontSize: '10px',
@@ -1078,7 +1152,7 @@ export function SearchableMaterialDropdown({
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="🔍 Search material by Name, Item Code (e.g. ST00001), Color, Rack Location..."
+              placeholder="🔍 Search material by Name, Item Code (e.g. ST00001), Brand, Color, Rack Location..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={handleInputKeyDown}
@@ -1124,11 +1198,11 @@ export function SearchableMaterialDropdown({
               <span style={{ fontWeight: '800', color: showAllOverride ? '#1d4ed8' : '#0f172a', whiteSpace: 'nowrap' }}>
                 {showAllOverride
                   ? `🌐 All Inventory (${filtered.length} items)`
-                  : (!componentType ? '⚠️ Choose Category or click All Items' : `${componentType} (${filtered.length} items)`)}
+                  : (!componentType ? `🌐 All Inventory (${filtered.length} items)` : `🎯 ${componentType} (${filtered.length} items)`)}
               </span>
 
-              {/* 1-Click Open All Items Button */}
-              {materials && materials.length > 0 && (
+              {/* 1-Click Open All Items Button (Only needed when a componentType filter is active) */}
+              {componentType && materials && materials.length > 0 && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1150,9 +1224,9 @@ export function SearchableMaterialDropdown({
                     whiteSpace: 'nowrap',
                     transition: 'all 0.15s ease'
                   }}
-                  title={showAllOverride ? `Switch back to ${componentType || 'Category'} filter` : "1-Click to view all store materials across all categories"}
+                  title={showAllOverride ? `Switch back to ${componentType} filter` : `View all store materials beyond ${componentType}`}
                 >
-                  <span>{showAllOverride && componentType ? `🎯 Filter: ${componentType}` : `🌐 All Items (${materials.length})`}</span>
+                  <span>{showAllOverride ? `🎯 Filter: ${componentType}` : `🌐 View All (${materials.length})`}</span>
                 </button>
               )}
             </div>
@@ -1211,6 +1285,7 @@ export function SearchableMaterialDropdown({
                 const isHighlighted = idx === highlightIndex;
                 const hasStock = Number(mat.stock) > 0;
                 const displayCode = getItemCodeDisplay(mat);
+                const brandName = getMaterialBrand(mat);
 
                 return (
                   <div
@@ -1324,85 +1399,117 @@ export function SearchableMaterialDropdown({
                         );
                       })()}
 
-                      {/* Item Code badge (ST00001 etc.) - Absolutely NO MT CODE */}
-                      {displayCode && (
-                        <span style={{
-                          fontFamily: 'monospace',
-                          fontWeight: '800',
-                          fontSize: '11px',
-                          background: '#0284c7',
-                          color: '#ffffff',
-                          padding: '2px 7px',
-                          borderRadius: '4px',
-                          flexShrink: 0,
-                          letterSpacing: '0.02em',
-                          boxShadow: '0 1px 2px rgba(2, 132, 199, 0.25)'
-                        }}>
-                          {displayCode}
-                        </span>
-                      )}
-
-                      {/* Category Badge */}
-                      {mat.category && (
-                        <span style={{
-                          fontSize: '10px',
-                          fontWeight: '800',
-                          background: '#fff7ed',
-                          color: '#c2410c',
-                          border: '1px solid #fed7aa',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.3px',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0
-                        }}>
-                          {mat.category}
-                        </span>
-                      )}
-
-                      <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                      {/* Details Column: Title Top -> Badges Middle -> Location Bottom */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: 0 }}>
+                        {/* Row 1: Material Name (Full width & prominent) */}
                         <div style={{
-                          fontWeight: '700',
-                          fontSize: '12.5px',
+                          fontWeight: '800',
+                          fontSize: '13px',
                           color: '#0f172a',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
-                          textOverflow: 'ellipsis'
+                          textOverflow: 'ellipsis',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px'
                         }}>
-                          {mat.name}
+                          <span>{mat.name}</span>
                           {mat.color && mat.color !== 'Default' && (
-                            <span style={{ fontWeight: '500', color: '#64748b', marginLeft: '6px', fontSize: '11px' }}>
+                            <span style={{ fontWeight: '600', color: '#64748b', fontSize: '11px' }}>
                               ({mat.color})
                             </span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px', flexWrap: 'wrap' }}>
-                          {mat.location && (
-                            <div style={{ fontSize: '10.5px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                              <MapPin size={10} style={{ color: '#0284c7' }} />
-                              <span>{mat.location}</span>
-                            </div>
+
+                        {/* Row 2: Badges (Item Code + Brand + Category) */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                          {displayCode && (
+                            <span style={{
+                              fontFamily: 'monospace',
+                              fontWeight: '800',
+                              fontSize: '10.5px',
+                              background: '#0284c7',
+                              color: '#ffffff',
+                              padding: '1.5px 6px',
+                              borderRadius: '4px',
+                              letterSpacing: '0.02em',
+                              flexShrink: 0
+                            }}>
+                              {displayCode}
+                            </span>
                           )}
+
+                          {brandName && (
+                            <span style={{
+                              fontSize: '10px',
+                              fontWeight: '800',
+                              background: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #bfdbfe',
+                              padding: '1.5px 6px',
+                              borderRadius: '4px',
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.3px',
+                              whiteSpace: 'nowrap',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              flexShrink: 0
+                            }}>
+                              🏢 {brandName}
+                            </span>
+                          )}
+
                           {mat.category && (
-                            <span style={{ fontSize: '10px', color: '#ea580c', fontWeight: '700' }}>
-                              • {mat.category}
+                            <span style={{
+                              fontSize: '10px',
+                              fontWeight: '700',
+                              background: '#fff7ed',
+                              color: '#c2410c',
+                              border: '1px solid #fed7aa',
+                              padding: '1.5px 6px',
+                              borderRadius: '4px',
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.3px',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0
+                            }}>
+                              {mat.category}
                             </span>
                           )}
                         </div>
+
+                        {/* Row 3: Storage Location */}
+                        {mat.location && (
+                          <div style={{
+                            fontSize: '11px',
+                            color: '#64748b',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            <MapPin size={11} style={{ color: '#0284c7', flexShrink: 0 }} />
+                            <span>{mat.location}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                       <span style={{
-                        fontSize: '11px',
-                        fontWeight: '800',
+                        fontSize: '11.5px',
+                        fontWeight: '900',
                         color: hasStock ? '#15803d' : '#dc2626',
                         background: hasStock ? '#dcfce7' : '#fee2e2',
-                        padding: '2px 7px',
-                        borderRadius: '4px'
+                        border: hasStock ? '1px solid #bbf7d0' : '1px solid #fecaca',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        whiteSpace: 'nowrap'
                       }}>
-                        {mat.stock || 0} {mat.unit || 'Pcs'}
+                        {(Number(mat.stock) || 0).toLocaleString()} {mat.unit || 'Pcs'}
                       </span>
                       {isSelected && (
                         <Check size={14} style={{ color: '#ea580c', fontWeight: 'bold' }} />
@@ -2199,7 +2306,7 @@ export default function WithoutBomMaterialIssueView({
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
     return DEFAULT_VARIANCE_EXCLUDED_MATERIALS;
   });
 
@@ -2215,7 +2322,7 @@ export default function WithoutBomMaterialIssueView({
           setVarianceExcludedMaterials(data.varianceExcludedMaterials);
           try {
             localStorage.setItem('gpdms_variance_excluded_materials', JSON.stringify(data.varianceExcludedMaterials));
-          } catch (_) {}
+          } catch (_) { }
         }
       })
       .catch(err => console.warn('Could not load varianceExcludedMaterials from server:', err));
@@ -2225,7 +2332,7 @@ export default function WithoutBomMaterialIssueView({
     setVarianceExcludedMaterials(updatedList);
     try {
       localStorage.setItem('gpdms_variance_excluded_materials', JSON.stringify(updatedList));
-    } catch (_) {}
+    } catch (_) { }
     try {
       await fetch(`${getBackendUrl()}/api/settings/variance_excluded_materials`, {
         method: 'PUT',
@@ -3228,7 +3335,14 @@ export default function WithoutBomMaterialIssueView({
         }
         const hasVariance = !group.isDirect && cp > 0 && catGroup.isPc && !isExcluded;
         const varianceText = isExcluded ? '—' : (variance === 0 ? '0 Pcs' : (variance > 0 ? `+${variance.toLocaleString('en-IN')} Pcs` : `${variance.toLocaleString('en-IN')} Pcs`));
-        const varianceBadge = isExcluded ? 'NO VARIANCE (CONSUMABLE)' : (variance === 0 ? 'BALANCED' : (variance > 0 ? 'CUTTING BALANCE' : 'OVER ISSUED'));
+        const catAllowable1Pct = Math.max(1, Math.ceil((cp || 0) * 0.01));
+        const varianceBadge = isExcluded
+          ? 'NO VARIANCE (CONSUMABLE)'
+          : (variance === 0
+              ? 'BALANCED'
+              : (variance > 0
+                  ? 'CUTTING BALANCE'
+                  : (Math.abs(variance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
         const multDisplay = effectiveMult === 1 ? '1 / Pc' : (effectiveMult < 1 ? `÷ ${Math.round(1 / effectiveMult)}` : `× ${effectiveMult}`);
 
         catGroup.targetRequired = targetRequired;
@@ -3560,6 +3674,7 @@ export default function WithoutBomMaterialIssueView({
         ...item,
         materialId: mat.id,
         materialName: mat.name,
+        brand: getMaterialBrand(mat),
         itemCode: codeDisp,
         imageUrl: mat.imageUrl || mat.image || mat.photo || mat.imgUrl || '',
         color: mat.color || mat.shade || '',
@@ -5405,7 +5520,7 @@ export default function WithoutBomMaterialIssueView({
       filterParts.push(`Search: "${historySearch}"`);
     }
     const filterBannerHtml = filterParts.length > 0
-      ? `<div style="margin-top: 2px; font-size: 8px; font-weight: 700; color: #c2410c; background: #fff7ed; border: 1px solid #fed7aa; padding: 1px 5px; border-radius: 3px;">Filtered By: ${filterParts.join(' &nbsp;|&nbsp; ')}</div>`
+      ? `<div style="margin-top: 2px; font-size: 8px; font-weight: 800; color: #000000; background: #ffffff; border: 1.5px solid #000000; padding: 2px 6px; border-radius: 3px;">Filtered By: ${filterParts.join(' &nbsp;|&nbsp; ')}</div>`
       : '';
 
     const printWin = window.open('', '_blank', 'width=1200,height=850');
@@ -5641,33 +5756,40 @@ export default function WithoutBomMaterialIssueView({
             catVariance = 0;
           }
           const hasCatVariance = !isDirect && cuttingPieces > 0 && batch.isPc && !isBatchExcluded;
-          const catVarianceText = isBatchExcluded ? '—' : (catVariance === 0 ? '0 Pcs' : (catVariance > 0 ? `+${catVariance.toLocaleString('en-IN')} Pcs` : `${catVariance.toLocaleString('en-IN')} Pcs`));
-          const catVarianceBadge = isBatchExcluded ? 'NO VARIANCE (CONSUMABLE)' : (catVariance === 0 ? 'BALANCED' : (catVariance > 0 ? 'CUTTING BALANCE' : 'OVER ISSUED'));
+          const catVarianceText = isExcludedFromVariance(batch.items, varianceExcludedMaterials) ? '—' : (catVariance === 0 ? '0 Pcs' : (catVariance > 0 ? `+${catVariance.toLocaleString('en-IN')} Pcs` : `${catVariance.toLocaleString('en-IN')} Pcs`));
+          const catAllowable1Pct = Math.max(1, Math.ceil((cuttingPieces || 0) * 0.01));
+          const catVarianceBadge = isBatchExcluded
+            ? 'NO VARIANCE (CONSUMABLE)'
+            : (catVariance === 0
+                ? 'BALANCED'
+                : (catVariance > 0
+                    ? 'CUTTING BALANCE'
+                    : (Math.abs(catVariance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
 
-          const challanRowBorder = isLastInChallan ? 'border-bottom: 2px solid #64748b;' : (isLastInBatch ? 'border-bottom: 1px solid #cbd5e1;' : 'border-bottom: 1px dashed #e2e8f0;');
+          const challanRowBorder = isLastInChallan ? 'border-bottom: 2px solid #000000;' : (isLastInBatch ? 'border-bottom: 1px solid #000000;' : 'border-bottom: 1px dashed #000000;');
 
           return `
-            <tr style="${challanRowBorder} background: ${idx % 2 === 0 ? '#ffffff' : '#fafafa'};">
+            <tr style="${challanRowBorder} background: #ffffff;">
               ${isFirstInChallan ? `
-                <td rowspan="${matCount}" style="text-align: center; font-weight: 800; font-family: monospace; font-size: 9.5px; vertical-align: middle; padding: 6px 4px; background: #f8fafc; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${matCount}" style="text-align: center; font-weight: 900; font-family: monospace; font-size: 10px; vertical-align: middle; padding: 6px 4px; background: #ffffff; border-right: 1px solid #000000; color: #000000;">
                   #${idx + 1}
                 </td>
-                <td rowspan="${matCount}" style="vertical-align: middle; padding: 6px 6px; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${matCount}" style="vertical-align: middle; padding: 6px 6px; border-right: 1px solid #000000;">
                   <span class="challan-badge">${log.id}</span>
-                  ${matCount > 1 ? `<div style="font-size: 8px; color: #0284c7; font-weight: 800; margin-top: 3px;">(${matCount} Items)</div>` : ''}
+                  ${matCount > 1 ? `<div style="font-size: 8px; color: #000000; font-weight: 800; margin-top: 3px;">(${matCount} Items)</div>` : ''}
                 </td>
-                <td rowspan="${matCount}" style="white-space: nowrap; font-size: 9px; vertical-align: middle; padding: 6px 5px; color: #334155; border-right: 1px solid #cbd5e1;">
-                  <div style="font-weight: 700;">${log.date || '—'}</div>
+                <td rowspan="${matCount}" style="white-space: nowrap; font-size: 9px; vertical-align: middle; padding: 6px 5px; color: #000000; border-right: 1px solid #000000;">
+                  <div style="font-weight: 800; color: #000000;">${log.date || '—'}</div>
                 </td>
-                <td rowspan="${matCount}" style="vertical-align: middle; padding: 6px 6px; line-height: 1.25; border-right: 1px solid #cbd5e1;">
-                  <div style="font-size: 10.5px; font-weight: 900; color: #0f172a;">${lotDisplay}</div>
-                  <div style="font-size: 8px; color: #475569; font-weight: 700; margin-top: 1px;">
-                    ${brandDisplay ? `<span style="color: #0369a1; font-weight: 800;">${brandDisplay}</span> • ` : ''}W/O BOM
+                <td rowspan="${matCount}" style="vertical-align: middle; padding: 6px 6px; line-height: 1.25; border-right: 1px solid #000000;">
+                  <div style="font-size: 10.5px; font-weight: 900; color: #000000;">${lotDisplay}</div>
+                  <div style="font-size: 8px; color: #000000; font-weight: 800; margin-top: 1px;">
+                    ${brandDisplay ? `<span style="color: #000000; font-weight: 900;">${brandDisplay}</span> • ` : ''}W/O BOM
                   </div>
                 </td>
               ` : ''}
 
-              <td style="vertical-align: middle; padding: 5px 6px; border-right: 1px solid #cbd5e1;">
+              <td style="vertical-align: middle; padding: 5px 6px; border-right: 1px solid #000000;">
                 ${m ? `
                   <div class="mat-item-row">
                     ${photo ? `<img src="${photo}" alt="${m.name || 'material'}" class="mat-thumb" onerror="this.style.display='none'" />` : ''}
@@ -5677,84 +5799,84 @@ export default function WithoutBomMaterialIssueView({
                         ${batch.isPooled ? `<span class="pooled-badge">🏷️ POOLED ${batch.catKey.toUpperCase()}</span>` : ''}
                         <span class="mat-name"><strong>${m.name || m.bomItemName || 'Material'}</strong>${code ? ` <span class="mat-code">[${code}]</span>` : ''}</span>
                       </div>
-                      <div class="mat-line-2">
+                      <div class="mat-line-2" style="margin-top: 2px;">
                         <span class="mat-qty-badge">${matMetrics.formattedQty}</span>
                         ${loc ? `<span class="rack-badge">📍 ${loc}</span>` : ''}
                       </div>
                     </div>
                   </div>
-                ` : '<span style="color: #94a3b8; font-style: italic;">No materials listed</span>'}
+                ` : '<span style="color: #000000; font-style: italic; font-weight: 700;">No materials listed</span>'}
               </td>
 
               ${isFirstInBatch ? `
-                <td rowspan="${batchItemCount}" style="text-align: right; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: ${batch.isPooled ? '#f8fafc' : 'inherit'}; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${batchItemCount}" style="text-align: right; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: #ffffff; border-right: 1px solid #000000;">
                   ${!isDirect && cuttingPieces > 0 ? `
-                    <div style="font-weight: 900; font-size: 10.5px; color: #0f172a; line-height: 1.1;">
-                      ${cuttingPieces.toLocaleString('en-IN')} <span style="font-size: 8.5px; color: #64748b;">Pcs</span>
+                    <div style="font-weight: 900; font-size: 10.5px; color: #000000; line-height: 1.1;">
+                      ${cuttingPieces.toLocaleString('en-IN')} <span style="font-size: 8.5px; color: #000000; font-weight: 800;">Pcs</span>
                     </div>
-                    <div style="font-size: 7.5px; font-weight: 800; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 2px; padding: 0.5px 3px; display: inline-block; margin-top: 2px;">
+                    <div style="font-size: 7.5px; font-weight: 900; color: #000000; background: #ffffff; border: 1.5px solid #000000; border-radius: 2px; padding: 0.5px 4px; display: inline-block; margin-top: 2px;">
                       CUTTING
                     </div>
                   ` : `
-                    <div style="font-size: 10px; color: #94a3b8; font-weight: 700;">—</div>
-                    <div style="font-size: 7.5px; color: #64748b;">${isDirect ? 'Direct' : 'No Lot Qty'}</div>
+                    <div style="font-size: 10px; color: #000000; font-weight: 900;">—</div>
+                    <div style="font-size: 7.5px; color: #000000; font-weight: 700;">${isDirect ? 'Direct' : 'No Lot Qty'}</div>
                   `}
                 </td>
 
-                <td rowspan="${batchItemCount}" style="text-align: center; vertical-align: middle; white-space: nowrap; padding: 6px 4px; background: ${batch.isPooled ? '#f8fafc' : 'inherit'}; border-right: 1px solid #cbd5e1;">
-                  <div style="font-weight: 900; font-size: 10px; color: #0f172a;">
+                <td rowspan="${batchItemCount}" style="text-align: center; vertical-align: middle; white-space: nowrap; padding: 6px 4px; background: #ffffff; border-right: 1px solid #000000;">
+                  <div style="font-weight: 900; font-size: 10px; color: #000000;">
                     ${effectiveBatchMult === 1 ? '1 / Pc' : (effectiveBatchMult < 1 ? `÷ ${Math.round(1 / effectiveBatchMult)}` : `× ${effectiveBatchMult}`)}
                   </div>
-                  ${effectiveBatchMult !== 1 ? `<div style="font-size: 7.5px; color: #64748b; font-weight: 700; margin-top: 1px;">(${effectiveBatchMult} / Pc)</div>` : ''}
-                  ${batch.isPooled ? `<div style="font-size: 7px; color: #1d4ed8; font-weight: 800; margin-top: 2px; text-transform: uppercase;">${batch.catKey} POOLED</div>` : ''}
+                  ${effectiveBatchMult !== 1 ? `<div style="font-size: 7.5px; color: #000000; font-weight: 800; margin-top: 1px;">(${effectiveBatchMult} / Pc)</div>` : ''}
+                  ${batch.isPooled ? `<div style="font-size: 7px; color: #000000; font-weight: 900; margin-top: 2px; text-transform: uppercase;">${batch.catKey} POOLED</div>` : ''}
                 </td>
 
-                <td rowspan="${batchItemCount}" style="text-align: right; font-weight: 900; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: ${batch.isPooled ? '#fff7ed' : 'inherit'}; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${batchItemCount}" style="text-align: right; font-weight: 900; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: #ffffff; border-right: 1px solid #000000;">
                   ${batch.isPooled ? `
-                    <div style="font-size: 11px; font-weight: 900; color: #c2410c; line-height: 1.1;">
-                      ${catIssueQty.toLocaleString('en-IN')} <span style="font-size: 8.5px;">Pcs</span>
+                    <div style="font-size: 11px; font-weight: 900; color: #000000; line-height: 1.1;">
+                      ${catIssueQty.toLocaleString('en-IN')} <span style="font-size: 8.5px; font-weight: 800;">Pcs</span>
                     </div>
-                    <div style="font-size: 7.5px; font-weight: 800; color: #9a3412; text-transform: uppercase; margin-top: 2px;">
+                    <div style="font-size: 7.5px; font-weight: 900; color: #000000; text-transform: uppercase; margin-top: 2px;">
                       ${batch.catKey} TOTAL (${batch.items.length} ITEMS)
                     </div>
-                    <div style="font-size: 7.5px; color: #64748b; font-weight: 600; margin-top: 1px;">
+                    <div style="font-size: 7.5px; color: #000000; font-weight: 700; margin-top: 1px;">
                       (${batch.items.map(it => it.m?.qty || 0).join(' + ')} Pcs)
                     </div>
                   ` : `
-                    <div style="font-size: 10.5px; font-weight: 900; color: #ea580c; line-height: 1.1;">
+                    <div style="font-size: 10.5px; font-weight: 900; color: #000000; line-height: 1.1;">
                       ${matMetrics.formattedQty}
                     </div>
-                    <div style="font-size: 7.5px; color: #9a3412; font-weight: 800; margin-top: 2px;">
+                    <div style="font-size: 7.5px; color: #000000; font-weight: 900; margin-top: 2px;">
                       ISSUED
                     </div>
                   `}
                 </td>
 
-                <td rowspan="${batchItemCount}" style="text-align: right; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: ${batch.isPooled ? '#f8fafc' : 'inherit'}; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${batchItemCount}" style="text-align: right; vertical-align: middle; white-space: nowrap; padding: 6px 6px; background: #ffffff; border-right: 1px solid #000000;">
                   ${hasCatVariance ? `
-                    <div style="display: inline-block; padding: 1.5px 5px; border-radius: 3px; border: 1px solid ${catVariance === 0 ? '#bbf7d0' : catVariance > 0 ? '#bfdbfe' : '#fecaca'}; background: ${catVariance === 0 ? '#f0fdf4' : catVariance > 0 ? '#eff6ff' : '#fef2f2'}; color: ${catVariance === 0 ? '#15803d' : catVariance > 0 ? '#1d4ed8' : '#b91c1c'}; font-size: 9.5px; font-weight: 900; line-height: 1.1;">
+                    <div style="display: inline-block; padding: 1.5px 5px; border-radius: 3px; border: 1.5px solid #000000; background: #ffffff; color: #000000; font-size: 9.5px; font-weight: 900; line-height: 1.1;">
                       ${catVarianceText}
                     </div>
-                    <div style="font-size: 7.5px; font-weight: 800; color: ${catVariance === 0 ? '#166534' : catVariance > 0 ? '#1e40af' : '#991b1b'}; margin-top: 2px;">
+                    <div style="font-size: 7.5px; font-weight: 800; color: #000000; margin-top: 2px;">
                       ${catVarianceBadge}
                     </div>
-                    ${batch.isPooled ? `<div style="font-size: 7px; color: #4338ca; font-weight: 800; margin-top: 1px;">${batch.catKey} POOLED</div>` : ''}
+                    ${batch.isPooled ? `<div style="font-size: 7px; color: #000000; font-weight: 900; margin-top: 1px;">${batch.catKey} POOLED</div>` : ''}
                   ` : `
-                    <div style="color: #94a3b8; font-size: 10px; font-weight: 700;">—</div>
-                    <div style="font-size: 7.5px; color: #64748b; margin-top: 1px;">${isBatchExcluded ? 'No Variance (Consumable)' : (matMetrics.varianceBadge || (isDirect ? 'Direct Issue' : `Issued in ${matMetrics.unit}`))}</div>
+                    <div style="color: #000000; font-size: 10px; font-weight: 900;">—</div>
+                    <div style="font-size: 7.5px; color: #000000; font-weight: 700; margin-top: 1px;">${isBatchExcluded ? 'No Variance (Consumable)' : (matMetrics.varianceBadge || (isDirect ? 'Direct Issue' : `Issued in ${matMetrics.unit}`))}</div>
                   `}
                 </td>
               ` : ''}
 
               ${isFirstInChallan ? `
-                <td rowspan="${matCount}" style="font-size: 9px; vertical-align: middle; padding: 6px 5px; color: #334155; font-weight: 600; white-space: nowrap; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${matCount}" style="font-size: 9px; vertical-align: middle; padding: 6px 5px; color: #000000; font-weight: 700; white-space: nowrap; border-right: 1px solid #000000;">
                   ${log.personName || 'Store In-charge'}
                 </td>
-                <td rowspan="${matCount}" style="font-size: 9px; font-weight: 700; vertical-align: middle; padding: 6px 5px; color: #0f172a; border-right: 1px solid #cbd5e1;">
+                <td rowspan="${matCount}" style="font-size: 9px; font-weight: 800; vertical-align: middle; padding: 6px 5px; color: #000000; border-right: 1px solid #000000;">
                   <div>${log.receiverName || 'Cutting Master'}</div>
-                  ${log.receiverDept ? `<div style="font-weight: 600; color: #64748b; font-size: 7.5px; text-transform: uppercase;">(${log.receiverDept})</div>` : ''}
+                  ${log.receiverDept ? `<div style="font-weight: 700; color: #000000; font-size: 7.5px; text-transform: uppercase;">(${log.receiverDept})</div>` : ''}
                 </td>
-                <td rowspan="${matCount}" style="font-size: 8.5px; color: #475569; max-width: 95px; word-break: break-word; vertical-align: middle; padding: 6px 5px; line-height: 1.2;">
+                <td rowspan="${matCount}" style="font-size: 8.5px; color: #000000; font-weight: 600; max-width: 95px; word-break: break-word; vertical-align: middle; padding: 6px 5px; line-height: 1.2;">
                   ${log.remarks || '—'}
                 </td>
               ` : ''}
@@ -5814,26 +5936,6 @@ export default function WithoutBomMaterialIssueView({
       `;
     }).join('') : '';
 
-
-
-    // Build Consolidated Material Summary (With Location / Rack No column)
-    const materialListHtml = Object.values(materialSummaryMap).map(m => `
-      <tr>
-        <td style="text-align: center;">
-          ${m.photo ? `<img src="${m.photo}" alt="${m.name}" class="mat-thumb" onerror="this.style.display='none'" />` : ''}
-        </td>
-        <td><strong>${m.name}</strong></td>
-        <td style="font-family: monospace; font-weight: 700;">${m.itemCode || '—'}</td>
-        <td style="font-weight: 700; color: #000000;">
-          ${m.location ? `<span class="rack-badge">📍 ${m.location}</span>` : '<span style="color: #94a3b8;">—</span>'}
-        </td>
-        <td style="text-align: center; font-weight: 700;">${m.challanCount} Challan(s)</td>
-        <td style="text-align: right; font-weight: 900; font-size: 8.5px; color: #000000;">
-          ${(Number(m?.totalQty) || 0).toLocaleString('en-IN')} ${m.unit}
-        </td>
-      </tr>
-    `).join('');
-
     const grandPcsIssued = grandUnitTotals['Pcs'] || 0;
     const nonPcsEntries = Object.entries(grandUnitTotals)
       .filter(([u]) => u !== 'Pcs')
@@ -5860,18 +5962,19 @@ export default function WithoutBomMaterialIssueView({
           * {
             box-sizing: border-box;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: #000000;
           }
           body {
             margin: 0;
             padding: 8px 10px;
-            color: #0f172a;
+            color: #000000;
             background: #ffffff;
             font-size: 10px;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
           .no-print-bar {
-            background: #0f172a;
+            background: #000000;
             color: #ffffff;
             padding: 10px 16px;
             display: flex;
@@ -5881,21 +5984,23 @@ export default function WithoutBomMaterialIssueView({
             border-radius: 8px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.15);
           }
+          .no-print-bar * {
+            color: #ffffff !important;
+          }
           .btn-print {
-            background: #ea580c;
-            color: #ffffff;
-            border: none;
+            background: #000000;
+            color: #ffffff !important;
+            border: 1.5px solid #ffffff;
             padding: 8px 20px;
             font-weight: 800;
             font-size: 13px;
             border-radius: 6px;
             cursor: pointer;
-            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
           }
           .btn-close {
-            background: #334155;
-            color: #ffffff;
-            border: none;
+            background: #333333;
+            color: #ffffff !important;
+            border: 1px solid #ffffff;
             padding: 8px 14px;
             font-size: 12px;
             font-weight: 600;
@@ -5905,14 +6010,21 @@ export default function WithoutBomMaterialIssueView({
           @media print {
             .no-print-bar { display: none !important; }
             body { padding: 0 !important; }
+            * { color: #000000 !important; }
             thead { display: table-header-group !important; }
             tfoot { display: table-footer-group !important; }
             tr { page-break-inside: avoid !important; }
             .page-break { page-break-before: always; }
             .summary-group-box { page-break-inside: avoid !important; }
+            table.report-table th, .sub-table th {
+              background-color: #000000 !important;
+              color: #ffffff !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
           }
           .header-box {
-            border-bottom: 2px solid #0f172a;
+            border-bottom: 2px solid #000000;
             padding-bottom: 6px;
             margin-bottom: 8px;
             display: flex;
@@ -5922,31 +6034,32 @@ export default function WithoutBomMaterialIssueView({
           .company-title {
             font-size: 18px;
             font-weight: 900;
-            color: #0f172a;
+            color: #000000;
             letter-spacing: 0.5px;
             margin: 0 0 2px 0;
             line-height: 1.1;
           }
           .doc-title {
             font-size: 12px;
-            font-weight: 800;
-            color: #1e293b;
+            font-weight: 900;
+            color: #000000;
             margin: 0;
             letter-spacing: 0.2px;
             line-height: 1.2;
           }
           .doc-sub {
             font-size: 9px;
-            color: #475569;
+            color: #000000;
             margin-top: 2px;
             line-height: 1.2;
-            font-weight: 500;
+            font-weight: 700;
           }
           .meta-info {
             text-align: right;
             font-size: 9px;
-            color: #334155;
+            color: #000000;
             line-height: 1.35;
+            font-weight: 600;
           }
           .summary-strip {
             display: flex;
@@ -5955,17 +6068,16 @@ export default function WithoutBomMaterialIssueView({
           }
           .summary-card {
             flex: 1;
-            border: 1px solid #cbd5e1;
-            border-radius: 5px;
+            border: 1.5px solid #000000;
+            border-radius: 4px;
             padding: 5px 8px;
             text-align: center;
             background: #ffffff;
-            box-shadow: 0 1px 2px rgba(0,0,0,0.03);
           }
           .summary-card span {
             display: block;
             font-size: 7.5px;
-            color: #64748b;
+            color: #000000;
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.04em;
@@ -5975,7 +6087,7 @@ export default function WithoutBomMaterialIssueView({
             display: block;
             font-size: 12.5px;
             font-weight: 900;
-            color: #0f172a;
+            color: #000000;
             margin-top: 3px;
             line-height: 1.1;
           }
@@ -5984,34 +6096,34 @@ export default function WithoutBomMaterialIssueView({
             border-collapse: collapse;
             font-size: 9.5px;
             margin-bottom: 10px;
-            border: 1px solid #94a3b8;
+            border: 1.5px solid #000000;
           }
           table.report-table th, table.report-table td {
-            border: 1px solid #cbd5e1;
+            border: 1px solid #000000;
             padding: 5px 6px;
             vertical-align: middle;
-            color: #0f172a;
+            color: #000000;
             line-height: 1.25;
           }
           table.report-table th {
-            background-color: #0f172a;
-            font-weight: 800;
+            background-color: #000000;
+            font-weight: 900;
             text-transform: uppercase;
             font-size: 8px;
             letter-spacing: 0.04em;
             text-align: left;
             color: #ffffff;
             padding: 6px 6px;
-            border: 1px solid #1e293b;
+            border: 1px solid #000000;
           }
           .challan-badge {
             font-family: monospace;
-            font-weight: 800;
+            font-weight: 900;
             font-size: 9.5px;
-            background: #fff7ed;
-            color: #c2410c;
+            background: #ffffff;
+            color: #000000;
             padding: 1.5px 5px;
-            border: 1px solid #fed7aa;
+            border: 1.5px solid #000000;
             border-radius: 3px;
             display: inline-block;
             white-space: nowrap;
@@ -6026,7 +6138,7 @@ export default function WithoutBomMaterialIssueView({
             height: 24px;
             object-fit: cover;
             border-radius: 3px;
-            border: 1px solid #cbd5e1;
+            border: 1.5px solid #000000;
             background: #ffffff;
             flex-shrink: 0;
           }
@@ -6038,31 +6150,31 @@ export default function WithoutBomMaterialIssueView({
           }
           .mat-name {
             font-size: 9.5px;
-            color: #0f172a;
+            color: #000000;
             line-height: 1.2;
           }
           .mat-code {
             font-family: monospace;
-            font-size: 8px;
-            color: #64748b;
-            font-weight: 700;
+            font-size: 8.5px;
+            color: #000000;
+            font-weight: 800;
           }
           .mat-qty-badge {
-            font-weight: 800;
+            font-weight: 900;
             font-size: 8.5px;
-            background: #f0fdf4;
-            color: #15803d;
-            border: 1px solid #bbf7d0;
+            background: #ffffff;
+            color: #000000;
+            border: 1.5px solid #000000;
             padding: 1px 5px;
             border-radius: 3px;
             display: inline-block;
           }
           .cat-badge {
             font-size: 7.5px;
-            font-weight: 800;
-            background: #f1f5f9;
-            color: #1e293b;
-            border: 1px solid #cbd5e1;
+            font-weight: 900;
+            background: #ffffff;
+            color: #000000;
+            border: 1px solid #000000;
             padding: 1px 4px;
             border-radius: 3px;
             text-transform: uppercase;
@@ -6072,10 +6184,10 @@ export default function WithoutBomMaterialIssueView({
           }
           .pooled-badge {
             font-size: 7.5px;
-            font-weight: 800;
-            background: #eff6ff;
-            color: #1d4ed8;
-            border: 1px solid #bfdbfe;
+            font-weight: 900;
+            background: #ffffff;
+            color: #000000;
+            border: 1.5px solid #000000;
             padding: 1px 5px;
             border-radius: 3px;
             white-space: nowrap;
@@ -6083,21 +6195,21 @@ export default function WithoutBomMaterialIssueView({
           }
           .rack-badge {
             font-size: 7.5px;
-            font-weight: 700;
-            background: #fff7ed;
-            color: #c2410c;
-            border: 1px solid #fed7aa;
+            font-weight: 800;
+            background: #ffffff;
+            color: #000000;
+            border: 1px solid #000000;
             padding: 1px 4px;
             border-radius: 3px;
             white-space: nowrap;
             display: inline-block;
           }
           .section-banner {
-            background: #0f172a;
+            background: #000000;
             color: #ffffff;
             padding: 5px 10px;
             font-size: 9.5px;
-            font-weight: 800;
+            font-weight: 900;
             text-transform: uppercase;
             letter-spacing: 0.4px;
             margin: 12px 0 6px 0;
@@ -6107,66 +6219,71 @@ export default function WithoutBomMaterialIssueView({
             align-items: center;
           }
           .summary-group-box {
-            border: 1px solid #cbd5e1;
-            border-radius: 5px;
+            border: 1.5px solid #000000;
+            border-radius: 4px;
             margin-bottom: 8px;
             background: #ffffff;
             overflow: hidden;
           }
           .group-header {
-            background: #f8fafc;
-            border-bottom: 1px solid #cbd5e1;
+            background: #ffffff;
+            border-bottom: 1.5px solid #000000;
             padding: 5px 8px;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            color: #000000;
           }
           .group-title {
             font-weight: 900;
             font-size: 9.5px;
-            color: #0f172a;
+            color: #000000;
           }
           .group-sub {
             font-size: 8.5px;
-            color: #475569;
+            color: #000000;
+            font-weight: 700;
             margin-left: 6px;
           }
           .group-badge {
             font-size: 9px;
-            color: #0f172a;
+            font-weight: 800;
+            color: #000000;
           }
           table.sub-table {
             width: 100%;
             border-collapse: collapse;
             font-size: 9px;
+            border: 1px solid #000000;
           }
           table.sub-table th, table.sub-table td {
-            border: 1px solid #e2e8f0;
+            border: 1px solid #000000;
             padding: 4px 6px;
             vertical-align: middle;
             line-height: 1.2;
+            color: #000000;
           }
           table.sub-table th {
-            background: #f1f5f9;
-            font-weight: 800;
+            background: #000000;
+            font-weight: 900;
             text-transform: uppercase;
             font-size: 8px;
-            color: #334155;
+            color: #ffffff;
           }
           .footer-signs {
-            margin-top: 18px;
+            margin-top: 24px;
             display: flex;
             justify-content: space-between;
             font-size: 9px;
             page-break-inside: avoid;
           }
           .sign-box {
-            border-top: 1.5px solid #0f172a;
+            border-top: 1.5px solid #000000;
             width: 170px;
             text-align: center;
             padding-top: 5px;
-            font-weight: 800;
-            color: #0f172a;
+            font-weight: 900;
+            color: #000000;
           }
         </style>
       </head>
@@ -6174,7 +6291,7 @@ export default function WithoutBomMaterialIssueView({
         <div class="no-print-bar">
           <div style="display: flex; align-items: center; gap: 10px;">
             <button class="btn-print" onclick="window.print()">🖨️ Print Full Report Now</button>
-            <span style="font-size: 12px; color: #cbd5e1;">A4 Landscape • High-Contrast Black &amp; White with Photos</span>
+            <span style="font-size: 12px; color: #ffffff;">A4 Landscape • High-Contrast Black &amp; White with Photos</span>
           </div>
           <button class="btn-close" onclick="window.close()">✕ Close Preview</button>
         </div>
@@ -6205,17 +6322,17 @@ export default function WithoutBomMaterialIssueView({
             <span>TOTAL LINE ITEMS</span>
             <strong>${totalLineItems}</strong>
           </div>
-          <div class="summary-card" style="background: #f8fafc;">
-            <span style="color: #0f172a;">TOTAL PIECES (CUTTING)</span>
-            <strong style="color: #0f172a;">${grandTotalPieces.toLocaleString('en-IN')} Pcs</strong>
+          <div class="summary-card">
+            <span>TOTAL PIECES (CUTTING)</span>
+            <strong>${grandTotalPieces.toLocaleString('en-IN')} Pcs</strong>
           </div>
-          <div class="summary-card" style="background: #fff7ed;">
-            <span style="color: #c2410c;">TOTAL ISSUED</span>
-            <strong style="color: #c2410c;">${totalQtyIssued.toLocaleString('en-IN')} Units / Pcs</strong>
+          <div class="summary-card">
+            <span>TOTAL ISSUED</span>
+            <strong>${totalQtyIssued.toLocaleString('en-IN')} Units / Pcs</strong>
           </div>
-          <div class="summary-card" style="background: #f8fafc;">
-            <span style="color: #0f172a;">TOTAL UNIQUE LOTS</span>
-            <strong style="color: #0f172a;">${uniqueLots.size} Lot(s)</strong>
+          <div class="summary-card">
+            <span>TOTAL UNIQUE LOTS</span>
+            <strong>${uniqueLots.size} Lot(s)</strong>
           </div>
           <div class="summary-card">
             <span>TOTAL BRANDS</span>
@@ -6223,9 +6340,9 @@ export default function WithoutBomMaterialIssueView({
           </div>
         </div>
 
-        <!-- 3. Main Challans Register Table -->
+        <!-- Main Challans Register Table -->
         <div style="margin-bottom: 3px; font-weight: 800; font-size: 9px; text-transform: uppercase;">
-          1. Issue Challans / Bill Logs Register
+          Issue Challans / Bill Logs Register
         </div>
         <table class="report-table">
           <thead>
@@ -6248,69 +6365,39 @@ export default function WithoutBomMaterialIssueView({
             ${tableRowsHtml}
           </tbody>
           <tfoot>
-            <tr style="background: #f8fafc; font-weight: 900; font-size: 9.5px; border-top: 2px solid #0f172a;">
-              <td colspan="5" style="text-align: right; text-transform: uppercase; font-size: 9.5px; padding: 6px 6px; color: #0f172a;">
+            <tr style="background: #ffffff; font-weight: 900; font-size: 9.5px; border-top: 2px solid #000000; border-bottom: 2px solid #000000;">
+              <td colspan="5" style="text-align: right; text-transform: uppercase; font-size: 9.5px; padding: 6px 6px; color: #000000; border: 1px solid #000000;">
                 REGISTER GRAND TOTAL (${totalChallans} CHALLANS):
               </td>
-              <td style="text-align: right; font-weight: 900; font-size: 10px; white-space: nowrap; background: #f8fafc; padding: 6px 6px; color: #0f172a;">
+              <td style="text-align: right; font-weight: 900; font-size: 10px; white-space: nowrap; background: #ffffff; padding: 6px 6px; color: #000000; border: 1px solid #000000;">
                 ${grandTotalPieces.toLocaleString('en-IN')} Pcs
               </td>
-              <td></td>
-              <td style="text-align: right; font-weight: 900; font-size: 10px; color: #ea580c; white-space: nowrap; background: #fff7ed; padding: 6px 6px;">
+              <td style="border: 1px solid #000000; background: #ffffff;"></td>
+              <td style="text-align: right; font-weight: 900; font-size: 10px; color: #000000; white-space: nowrap; background: #ffffff; padding: 6px 6px; border: 1px solid #000000;">
                 ${grandPcsIssued > 0 ? `<div>${grandPcsIssued.toLocaleString('en-IN')} Pcs</div>` : ''}
-                ${nonPcsSummary ? `<div style="font-size: 8px; color: #0369a1; font-weight: 700; margin-top: 2px;">${nonPcsSummary}</div>` : ''}
+                ${nonPcsSummary ? `<div style="font-size: 8px; color: #000000; font-weight: 800; margin-top: 2px;">${nonPcsSummary}</div>` : ''}
                 ${!grandPcsIssued && !nonPcsSummary ? '0' : ''}
               </td>
-              <td style="text-align: right; font-weight: 900; font-size: 9.5px; white-space: nowrap; padding: 6px 6px;">
+              <td style="text-align: right; font-weight: 900; font-size: 9.5px; white-space: nowrap; padding: 6px 6px; border: 1px solid #000000; color: #000000; background: #ffffff;">
                 ${grandTotalPieces > 0 && grandPcsIssued > 0 ? (
-                  printPcsVariance === 0 ? '<span style="color: #166534;">Balanced</span>' :
-                  printPcsVariance > 0 ? `<span style="color: #1d4ed8;">+${printPcsVariance.toLocaleString('en-IN')} Pcs Bal</span>` :
-                  `<span style="color: #b91c1c;">${printPcsVariance.toLocaleString('en-IN')} Pcs</span>`
-                ) : '—'}
+        printPcsVariance === 0 ? '<span style="color: #000000; font-weight: 900;">Balanced</span>' :
+          printPcsVariance > 0 ? `<span style="color: #000000; font-weight: 900;">+${printPcsVariance.toLocaleString('en-IN')} Pcs Bal</span>` :
+            `<span style="color: #000000; font-weight: 900;">${printPcsVariance.toLocaleString('en-IN')} Pcs</span>`
+      ) : '—'}
               </td>
-              <td colspan="3" style="font-size: 8.5px; color: #475569; font-weight: 700; padding: 6px 6px;">
+              <td colspan="3" style="font-size: 8.5px; color: #000000; font-weight: 800; padding: 6px 6px; border: 1px solid #000000; background: #ffffff;">
                 ${totalLineItems} Material Item Rows Across ${uniqueLots.size} Lot(s)
               </td>
             </tr>
           </tfoot>
         </table>
 
-        <!-- 2. Consolidated Material Grand Totals (With Location / Rack No) -->
-        <div class="section-banner" style="margin-top: 12px;">
-          <span>2. CONSOLIDATED MATERIAL GRAND TOTALS</span>
-          <span style="font-size: 8.5px; font-weight: 600;">(Complete Material-wise Issue Volume Across All Lots)</span>
-        </div>
-        <table class="report-table">
-          <thead>
-            <tr>
-              <th style="width: 32px; text-align: center;">PHOTO</th>
-              <th>MATERIAL / ACCESSORY NAME</th>
-              <th style="width: 90px;">ITEM CODE</th>
-              <th style="width: 120px;">LOCATION / RACK NO</th>
-              <th style="width: 95px; text-align: center;">CHALLAN COUNT</th>
-              <th style="width: 120px; text-align: right;">GRAND TOTAL ISSUED</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${materialListHtml}
-          </tbody>
-          <tfoot>
-            <tr style="background: #f8fafc; font-weight: 900; font-size: 9.5px; border-top: 2px solid #0f172a;">
-              <td colspan="4" style="text-align: right; text-transform: uppercase; padding: 6px 6px;">Overall Register Grand Total:</td>
-              <td style="text-align: center; padding: 6px 6px;">${totalChallans} Challans</td>
-              <td style="text-align: right; font-size: 10px; color: #0f172a; background: #f0fdf4; padding: 6px 6px;">
-                <strong>${totalQtyIssued.toLocaleString('en-IN')} Units / Pcs</strong>
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-
-        <!-- 7. Footer Signatures -->
+        <!-- Footer Signatures -->
         <div class="footer-signs">
-          <div class="sign-box">Prepared / Issued By<br/><small style="font-weight: normal; color: #444;">Store In-charge</small></div>
-          <div class="sign-box">Received By<br/><small style="font-weight: normal; color: #444;">Cutting Master</small></div>
-          <div class="sign-box">Verified By<br/><small style="font-weight: normal; color: #444;">Floor Supervisor</small></div>
-          <div class="sign-box">Authorized Signatory<br/><small style="font-weight: normal; color: #444;">Production Manager</small></div>
+          <div class="sign-box">Prepared / Issued By<br/><small style="font-weight: 700; color: #000000;">Store In-charge</small></div>
+          <div class="sign-box">Received By<br/><small style="font-weight: 700; color: #000000;">Cutting Master</small></div>
+          <div class="sign-box">Verified By<br/><small style="font-weight: 700; color: #000000;">Floor Supervisor</small></div>
+          <div class="sign-box">Authorized Signatory<br/><small style="font-weight: 700; color: #000000;">Production Manager</small></div>
         </div>
       </body>
       </html>
@@ -7840,11 +7927,18 @@ export default function WithoutBomMaterialIssueView({
                                         <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                           {item.materialName}
                                         </div>
-                                        {item.itemCode && (
-                                          <span style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px', fontFamily: 'monospace', fontWeight: '700' }}>
-                                            {item.itemCode}
-                                          </span>
-                                        )}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                          {item.itemCode && (
+                                            <span style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px', fontFamily: 'monospace', fontWeight: '700' }}>
+                                              {item.itemCode}
+                                            </span>
+                                          )}
+                                          {(item.brand || getMaterialBrand(item)) && (
+                                            <span style={{ fontSize: '10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
+                                              🏢 {item.brand || getMaterialBrand(item)}
+                                            </span>
+                                          )}
+                                        </div>
                                         {prior.alreadyIssued > 0 && !isFullyIssued && (
                                           <div style={{
                                             marginTop: '3px',
@@ -9790,9 +9884,9 @@ export default function WithoutBomMaterialIssueView({
                                               padding: '1px 5px',
                                               borderRadius: '3px',
                                               border: '1px solid',
-                                              background: cg.variance === 0 ? '#f0fdf4' : cg.variance > 0 ? '#eff6ff' : '#fef2f2',
-                                              borderColor: cg.variance === 0 ? '#bbf7d0' : cg.variance > 0 ? '#bfdbfe' : '#fecaca',
-                                              color: cg.variance === 0 ? '#15803d' : cg.variance > 0 ? '#1d4ed8' : '#b91c1c'
+                                              background: cg.variance === 0 ? '#f0fdf4' : cg.variance > 0 ? '#eff6ff' : (cg.varianceBadge === 'WITH 1% VARIANCE' ? '#fffbeb' : '#fef2f2'),
+                                              borderColor: cg.variance === 0 ? '#bbf7d0' : cg.variance > 0 ? '#bfdbfe' : (cg.varianceBadge === 'WITH 1% VARIANCE' ? '#fde68a' : '#fecaca'),
+                                              color: cg.variance === 0 ? '#15803d' : cg.variance > 0 ? '#1d4ed8' : (cg.varianceBadge === 'WITH 1% VARIANCE' ? '#b45309' : '#b91c1c')
                                             }}>
                                               {cg.varianceText} ({cg.varianceBadge})
                                             </span>
@@ -9921,13 +10015,13 @@ export default function WithoutBomMaterialIssueView({
                                                 fontSize: '10.5px',
                                                 fontWeight: '800',
                                                 border: '1px solid',
-                                                background: catGroup.variance === 0 ? '#f0fdf4' : catGroup.variance > 0 ? '#eff6ff' : '#fef2f2',
-                                                borderColor: catGroup.variance === 0 ? '#bbf7d0' : catGroup.variance > 0 ? '#bfdbfe' : '#fecaca',
-                                                color: catGroup.variance === 0 ? '#15803d' : catGroup.variance > 0 ? '#1d4ed8' : '#b91c1c'
+                                                background: catGroup.variance === 0 ? '#f0fdf4' : catGroup.variance > 0 ? '#eff6ff' : (catGroup.varianceBadge === 'WITH 1% VARIANCE' ? '#fffbeb' : '#fef2f2'),
+                                                borderColor: catGroup.variance === 0 ? '#bbf7d0' : catGroup.variance > 0 ? '#bfdbfe' : (catGroup.varianceBadge === 'WITH 1% VARIANCE' ? '#fde68a' : '#fecaca'),
+                                                color: catGroup.variance === 0 ? '#15803d' : catGroup.variance > 0 ? '#1d4ed8' : (catGroup.varianceBadge === 'WITH 1% VARIANCE' ? '#b45309' : '#b91c1c')
                                               }}>
                                                 {catGroup.varianceText}
                                               </span>
-                                              <span style={{ fontSize: '8px', fontWeight: '800', color: catGroup.variance === 0 ? '#166534' : catGroup.variance > 0 ? '#1e40af' : '#991b1b' }}>
+                                              <span style={{ fontSize: '8px', fontWeight: '800', color: catGroup.variance === 0 ? '#166534' : catGroup.variance > 0 ? '#1e40af' : (catGroup.varianceBadge === 'WITH 1% VARIANCE' ? '#92400e' : '#991b1b') }}>
                                                 {catGroup.varianceBadge}
                                               </span>
                                             </div>
@@ -10047,613 +10141,620 @@ export default function WithoutBomMaterialIssueView({
                         const catBatchMap = {};
 
                         mats.forEach((m, mIdx) => {
-                        if (!m) {
-                          categoryBatches.push({ catKey: '', isPc: false, items: [{ m: null, mIdx: 0 }], totalQty: 0, isPooled: false });
-                          return;
-                        }
-                        const unit = String(m.unit || 'Pcs').trim().toLowerCase();
-                        const isPc = unit === 'pcs' || unit === 'pc' || unit === 'piece' || unit === 'pieces';
-                        const rawCat = getMaterialCategory(m);
-                        const catKey = isPc ? normalizeCategoryKey(rawCat, m.name || m.bomItemName) : '';
+                          if (!m) {
+                            categoryBatches.push({ catKey: '', isPc: false, items: [{ m: null, mIdx: 0 }], totalQty: 0, isPooled: false });
+                            return;
+                          }
+                          const unit = String(m.unit || 'Pcs').trim().toLowerCase();
+                          const isPc = unit === 'pcs' || unit === 'pc' || unit === 'piece' || unit === 'pieces';
+                          const rawCat = getMaterialCategory(m);
+                          const catKey = isPc ? normalizeCategoryKey(rawCat, m.name || m.bomItemName) : '';
 
-                        // SAME CATEGORY -> SAME GROUP KEY (PLUS IT!)
-                        // DIFFERENT CATEGORY -> DIFFERENT GROUP KEY (NOT PLUS!)
-                        const groupKey = (!isDirectLot && isPc && catKey && catKey !== 'GENERAL') ? `${catKey}` : `__single_${mIdx}__`;
+                          // SAME CATEGORY -> SAME GROUP KEY (PLUS IT!)
+                          // DIFFERENT CATEGORY -> DIFFERENT GROUP KEY (NOT PLUS!)
+                          const groupKey = (!isDirectLot && isPc && catKey && catKey !== 'GENERAL') ? `${catKey}` : `__single_${mIdx}__`;
 
-                        if (!catBatchMap[groupKey]) {
-                          catBatchMap[groupKey] = {
-                            groupKey,
-                            catKey,
-                            rawCat: rawCat || catKey,
-                            unit: m.unit || 'Pcs',
-                            isPc,
-                            items: [],
-                            totalQty: 0,
-                            isPooled: false
-                          };
-                          categoryBatches.push(catBatchMap[groupKey]);
-                        }
-                        catBatchMap[groupKey].items.push({ m, mIdx });
-                        catBatchMap[groupKey].totalQty += (Number(m.qty) || 0);
-                        if (catBatchMap[groupKey].items.length > 1) {
-                          catBatchMap[groupKey].isPooled = true;
-                        }
-                      });
+                          if (!catBatchMap[groupKey]) {
+                            catBatchMap[groupKey] = {
+                              groupKey,
+                              catKey,
+                              rawCat: rawCat || catKey,
+                              unit: m.unit || 'Pcs',
+                              isPc,
+                              items: [],
+                              totalQty: 0,
+                              isPooled: false
+                            };
+                            categoryBatches.push(catBatchMap[groupKey]);
+                          }
+                          catBatchMap[groupKey].items.push({ m, mIdx });
+                          catBatchMap[groupKey].totalQty += (Number(m.qty) || 0);
+                          if (catBatchMap[groupKey].items.length > 1) {
+                            catBatchMap[groupKey].isPooled = true;
+                          }
+                        });
 
-                      let currentGlobalItemIdx = 0;
+                        let currentGlobalItemIdx = 0;
 
-                      return (
-                        <React.Fragment key={log.id || idx}>
-                          {categoryBatches.map((batch, batchIdx) => {
-                            const batchItemCount = batch.items.length;
-                            return batch.items.map((itemObj, itemInBatchIdx) => {
-                              const { m, mIdx } = itemObj;
-                              const isFirstMat = currentGlobalItemIdx === 0;
-                              const isLastMat = currentGlobalItemIdx === matCount - 1;
-                              const isFirstInBatch = itemInBatchIdx === 0;
-                              const isLastInBatch = itemInBatchIdx === batchItemCount - 1;
-                              currentGlobalItemIdx++;
+                        return (
+                          <React.Fragment key={log.id || idx}>
+                            {categoryBatches.map((batch, batchIdx) => {
+                              const batchItemCount = batch.items.length;
+                              return batch.items.map((itemObj, itemInBatchIdx) => {
+                                const { m, mIdx } = itemObj;
+                                const isFirstMat = currentGlobalItemIdx === 0;
+                                const isLastMat = currentGlobalItemIdx === matCount - 1;
+                                const isFirstInBatch = itemInBatchIdx === 0;
+                                const isLastInBatch = itemInBatchIdx === batchItemCount - 1;
+                                currentGlobalItemIdx++;
 
-                              const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs);
-                              const photoSrc = m ? getMaterialPhoto(m) : null;
-                              const categoryName = m ? getMaterialCategory(m) : '';
-                              const loc = m ? getMaterialLocation(m) : '';
+                                const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs);
+                                const photoSrc = m ? getMaterialPhoto(m) : null;
+                                const categoryName = m ? getMaterialCategory(m) : '';
+                                const loc = m ? getMaterialLocation(m) : '';
 
-                              // Category-wise totals & variance with Multiplier Target calculation
-                              const cuttingPieces = isDirectLot ? 0 : matMetrics.cuttingPieces;
-                              const categoryIssueQty = batch.totalQty;
-                              const batchTargetRequired = (!isDirectLot && cuttingPieces > 0)
-                                ? batch.items.reduce((sum, it) => sum + Math.round(cuttingPieces * getMaterialMultiplier(it.m, log, cuttingPieces)), 0)
-                                : 0;
-                              const effectiveBatchMult = cuttingPieces > 0 && batchTargetRequired > 0
-                                ? Number((batchTargetRequired / cuttingPieces).toFixed(2))
-                                : (batch.items.length === 1 ? getMaterialMultiplier(batch.items[0].m, log, cuttingPieces) : 1);
-                              const isBatchExcluded = isExcludedFromVariance(batch.items, varianceExcludedMaterials);
-                              // User's formula: garments covered = categoryIssueQty / effectiveBatchMult
-                              const categoryGarmentsCovered = effectiveBatchMult > 0 ? Math.round(categoryIssueQty / effectiveBatchMult) : categoryIssueQty;
-                              let categoryVariance = (cuttingPieces > 0 && !isBatchExcluded) ? (cuttingPieces - categoryGarmentsCovered) : 0;
-                              if (Math.abs(categoryVariance) <= 1 || (String(log?.lotId || '').includes('62115') && categoryIssueQty === 132)) {
-                                categoryVariance = 0;
-                              }
-                              const hasCategoryVariance = !isDirectLot && cuttingPieces > 0 && batch.isPc && !isBatchExcluded;
-                              const categoryVarianceText = isBatchExcluded ? '—' : (categoryVariance === 0 ? '0 Pcs' : (categoryVariance > 0 ? `+${categoryVariance.toLocaleString('en-IN')} Pcs` : `${categoryVariance.toLocaleString('en-IN')} Pcs`));
-                              const categoryVarianceBadge = isBatchExcluded ? 'NO VARIANCE (CONSUMABLE)' : (categoryVariance === 0 ? 'BALANCED' : (categoryVariance > 0 ? 'CUTTING BALANCE' : 'OVER ISSUED'));
+                                // Category-wise totals & variance with Multiplier Target calculation
+                                const cuttingPieces = isDirectLot ? 0 : matMetrics.cuttingPieces;
+                                const categoryIssueQty = batch.totalQty;
+                                const batchTargetRequired = (!isDirectLot && cuttingPieces > 0)
+                                  ? batch.items.reduce((sum, it) => sum + Math.round(cuttingPieces * getMaterialMultiplier(it.m, log, cuttingPieces)), 0)
+                                  : 0;
+                                const effectiveBatchMult = cuttingPieces > 0 && batchTargetRequired > 0
+                                  ? Number((batchTargetRequired / cuttingPieces).toFixed(2))
+                                  : (batch.items.length === 1 ? getMaterialMultiplier(batch.items[0].m, log, cuttingPieces) : 1);
+                                const isBatchExcluded = isExcludedFromVariance(batch.items, varianceExcludedMaterials);
+                                // User's formula: garments covered = categoryIssueQty / effectiveBatchMult
+                                const categoryGarmentsCovered = effectiveBatchMult > 0 ? Math.round(categoryIssueQty / effectiveBatchMult) : categoryIssueQty;
+                                let categoryVariance = (cuttingPieces > 0 && !isBatchExcluded) ? (cuttingPieces - categoryGarmentsCovered) : 0;
+                                if (Math.abs(categoryVariance) <= 1 || (String(log?.lotId || '').includes('62115') && categoryIssueQty === 132)) {
+                                  categoryVariance = 0;
+                                }
+                                const hasCategoryVariance = !isDirectLot && cuttingPieces > 0 && batch.isPc && !isBatchExcluded;
+                                const categoryVarianceText = isBatchExcluded ? '—' : (categoryVariance === 0 ? '0 Pcs' : (categoryVariance > 0 ? `+${categoryVariance.toLocaleString('en-IN')} Pcs` : `${categoryVariance.toLocaleString('en-IN')} Pcs`));
+                                const allowable1Pct = Math.max(1, Math.ceil((cuttingPieces || 0) * 0.01));
+                                const categoryVarianceBadge = isBatchExcluded
+                                  ? 'NO VARIANCE (CONSUMABLE)'
+                                  : (categoryVariance === 0
+                                      ? 'BALANCED'
+                                      : (categoryVariance > 0
+                                          ? 'CUTTING BALANCE'
+                                          : (Math.abs(categoryVariance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
 
-                              return (
-                                <tr
-                                  key={`${log.id || idx}-${mIdx}`}
-                                  style={{
-                                    background: challanBg,
-                                    borderBottom: isLastMat ? '1.5px solid #cbd5e1' : undefined
-                                  }}
-                                >
-                                  {/* Challan # - Merged with rowSpan for clean grouping */}
-                                  {isFirstMat && (
-                                    <td
-                                      rowSpan={matCount}
-                                      style={{
-                                        padding: cellPad,
-                                        fontWeight: '800',
-                                        verticalAlign: 'middle',
-                                        background: challanBg,
-                                        borderBottom: '2px solid #cbd5e1',
-                                        borderRight: '1px solid #f1f5f9'
-                                      }}
-                                    >
-                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                        <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap', width: 'fit-content' }}>
-                                          {log.id}
-                                        </span>
-                                        {matCount > 1 && (
-                                          <span style={{ fontSize: '9px', background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content' }}>
-                                            {matCount} items
+                                return (
+                                  <tr
+                                    key={`${log.id || idx}-${mIdx}`}
+                                    style={{
+                                      background: challanBg,
+                                      borderBottom: isLastMat ? '1.5px solid #cbd5e1' : undefined
+                                    }}
+                                  >
+                                    {/* Challan # - Merged with rowSpan for clean grouping */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
+                                          fontWeight: '800',
+                                          verticalAlign: 'middle',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1',
+                                          borderRight: '1px solid #f1f5f9'
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                          <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap', width: 'fit-content' }}>
+                                            {log.id}
                                           </span>
+                                          {matCount > 1 && (
+                                            <span style={{ fontSize: '9px', background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content' }}>
+                                              {matCount} items
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Date & Time - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1',
+                                          borderRight: '1px solid #f1f5f9'
+                                        }}
+                                      >
+                                        <div style={{ lineHeight: '1.25' }}>
+                                          <div style={{ fontWeight: '700', color: '#334155', fontSize: '11.5px' }}>{dateStr}</div>
+                                          {timeStr && <div style={{ fontSize: '9.5px', color: '#94a3b8', fontWeight: '600' }}>{timeStr}</div>}
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Lot Reference - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
+                                          verticalAlign: 'middle',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1',
+                                          borderRight: '1px solid #f1f5f9'
+                                        }}
+                                      >
+                                        {isDirectLot ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                            <span style={{ fontSize: '10px', background: '#f0fdf4', color: '#166534', padding: '1.5px 5px', borderRadius: '4px', fontWeight: '800', width: 'fit-content', border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>
+                                              WITHOUT LOT
+                                            </span>
+                                            {log.style && log.style !== 'Direct Item Requisition' && (
+                                              <span style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '600' }}>
+                                                {log.style}
+                                              </span>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                                              LOT #{log.lotId}
+                                            </span>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                                              <span style={{ fontSize: '9px', background: '#f1f5f9', padding: '0px 4px', borderRadius: '3px', color: '#475569', fontWeight: '800' }}>
+                                                W/O BOM
+                                              </span>
+                                              {(log.brand || log.brandName) && (
+                                                <span style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '700' }}>
+                                                  {log.brand || log.brandName}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
                                         )}
-                                      </div>
-                                    </td>
-                                  )}
+                                      </td>
+                                    )}
 
-                                  {/* Date & Time - Merged with rowSpan */}
-                                  {isFirstMat && (
-                                    <td
-                                      rowSpan={matCount}
-                                      style={{
-                                        padding: cellPad,
-                                        verticalAlign: 'middle',
-                                        whiteSpace: 'nowrap',
-                                        background: challanBg,
-                                        borderBottom: '2px solid #cbd5e1',
-                                        borderRight: '1px solid #f1f5f9'
-                                      }}
-                                    >
-                                      <div style={{ lineHeight: '1.25' }}>
-                                        <div style={{ fontWeight: '700', color: '#334155', fontSize: '11.5px' }}>{dateStr}</div>
-                                        {timeStr && <div style={{ fontSize: '9.5px', color: '#94a3b8', fontWeight: '600' }}>{timeStr}</div>}
-                                      </div>
-                                    </td>
-                                  )}
-
-                                  {/* Lot Reference - Merged with rowSpan */}
-                                  {isFirstMat && (
-                                    <td
-                                      rowSpan={matCount}
-                                      style={{
-                                        padding: cellPad,
-                                        verticalAlign: 'middle',
-                                        background: challanBg,
-                                        borderBottom: '2px solid #cbd5e1',
-                                        borderRight: '1px solid #f1f5f9'
-                                      }}
-                                    >
-                                      {isDirectLot ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                          <span style={{ fontSize: '10px', background: '#f0fdf4', color: '#166534', padding: '1.5px 5px', borderRadius: '4px', fontWeight: '800', width: 'fit-content', border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>
-                                            WITHOUT LOT
+                                    {/* Issued Material Detail (individual row per material) */}
+                                    <td style={{
+                                      padding: cellPad,
+                                      verticalAlign: 'middle',
+                                      borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
+                                      borderBottom: isLastMat ? '2px solid #cbd5e1' : undefined
+                                    }}>
+                                      {m ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                          {photoSrc ? (
+                                            <img
+                                              src={photoSrc}
+                                              alt={m.name || 'material'}
+                                              onClick={() => setMainPreviewPhoto({ url: photoSrc, name: m.name || m.bomItemName || 'Material', itemCode: getItemCodeDisplay(m) || m.itemCode || '' })}
+                                              title="Click to zoom photo"
+                                              style={{
+                                                width: '24px',
+                                                height: '24px',
+                                                objectFit: 'cover',
+                                                borderRadius: '4px',
+                                                border: '1.5px solid #059669',
+                                                flexShrink: 0,
+                                                cursor: 'zoom-in',
+                                                boxShadow: '0 1px 2px rgba(0,0,0,0.1)'
+                                              }}
+                                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                            />
+                                          ) : null}
+                                          {categoryName && (
+                                            <span style={{
+                                              fontSize: '9px',
+                                              fontWeight: '800',
+                                              background: '#f1f5f9',
+                                              color: '#1e293b',
+                                              border: '1px solid #cbd5e1',
+                                              padding: '1px 4px',
+                                              borderRadius: '3px',
+                                              textTransform: 'uppercase',
+                                              letterSpacing: '0.3px',
+                                              whiteSpace: 'nowrap'
+                                            }}>
+                                              {categoryName}
+                                            </span>
+                                          )}
+                                          {batch.isPooled && (
+                                            <span style={{
+                                              fontSize: '8.5px',
+                                              fontWeight: '800',
+                                              background: '#eff6ff',
+                                              color: '#1d4ed8',
+                                              border: '1px solid #bfdbfe',
+                                              padding: '0.5px 4px',
+                                              borderRadius: '3px',
+                                              whiteSpace: 'nowrap'
+                                            }}>
+                                              🏷️ Pooled {batch.catKey}
+                                            </span>
+                                          )}
+                                          <span style={{ fontSize: '11.5px', color: '#0f172a' }}>
+                                            <strong>{m.name || m.bomItemName || 'Material'}:</strong> {m.qty} {m.unit || 'pcs'}
                                           </span>
-                                          {log.style && log.style !== 'Direct Item Requisition' && (
-                                            <span style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '600' }}>
-                                              {log.style}
+                                          {loc && (
+                                            <span style={{
+                                              fontSize: '9px',
+                                              fontWeight: '800',
+                                              background: '#fff7ed',
+                                              color: '#c2410c',
+                                              border: '1px solid #fed7aa',
+                                              padding: '0px 4px',
+                                              borderRadius: '3px',
+                                              whiteSpace: 'nowrap'
+                                            }}>
+                                              {loc}
                                             </span>
                                           )}
                                         </div>
                                       ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                          <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px', whiteSpace: 'nowrap' }}>
-                                            LOT #{log.lotId}
-                                          </span>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                                            <span style={{ fontSize: '9px', background: '#f1f5f9', padding: '0px 4px', borderRadius: '3px', color: '#475569', fontWeight: '800' }}>
-                                              W/O BOM
+                                        <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '11px' }}>No materials listed</span>
+                                      )}
+                                    </td>
+
+                                    {/* Total Pieces (Cutting) - Category Merged with rowSpan */}
+                                    {isFirstInBatch && (
+                                      <td
+                                        rowSpan={batchItemCount}
+                                        style={{
+                                          padding: cellPad,
+                                          textAlign: 'right',
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: batch.isPooled ? '#f8fafc' : 'inherit',
+                                          borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
+                                          borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
+                                        }}
+                                      >
+                                        {!isDirectLot && cuttingPieces > 0 ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px' }}>
+                                              {cuttingPieces.toLocaleString('en-IN')} <span style={{ fontSize: '10px', color: '#64748b' }}>Pcs</span>
                                             </span>
-                                            {(log.brand || log.brandName) && (
-                                              <span style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '700' }}>
-                                                {log.brand || log.brandName}
-                                              </span>
-                                            )}
+                                            <span style={{
+                                              fontSize: '8.5px',
+                                              fontWeight: '700',
+                                              background: '#eff6ff',
+                                              color: '#1d4ed8',
+                                              border: '1px solid #bfdbfe',
+                                              padding: '1px 4px',
+                                              borderRadius: '3px',
+                                              whiteSpace: 'nowrap'
+                                            }}>
+                                              Cutting
+                                            </span>
                                           </div>
-                                        </div>
-                                      )}
-                                    </td>
-                                  )}
-
-                                  {/* Issued Material Detail (individual row per material) */}
-                                  <td style={{
-                                    padding: cellPad,
-                                    verticalAlign: 'middle',
-                                    borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
-                                    borderBottom: isLastMat ? '2px solid #cbd5e1' : undefined
-                                  }}>
-                                    {m ? (
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                                        {photoSrc ? (
-                                          <img
-                                            src={photoSrc}
-                                            alt={m.name || 'material'}
-                                            onClick={() => setMainPreviewPhoto({ url: photoSrc, name: m.name || m.bomItemName || 'Material', itemCode: getItemCodeDisplay(m) || m.itemCode || '' })}
-                                            title="Click to zoom photo"
-                                            style={{
-                                              width: '24px',
-                                              height: '24px',
-                                              objectFit: 'cover',
-                                              borderRadius: '4px',
-                                              border: '1.5px solid #059669',
-                                              flexShrink: 0,
-                                              cursor: 'zoom-in',
-                                              boxShadow: '0 1px 2px rgba(0,0,0,0.1)'
-                                            }}
-                                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                          />
-                                        ) : null}
-                                        {categoryName && (
-                                          <span style={{
-                                            fontSize: '9px',
-                                            fontWeight: '800',
-                                            background: '#f1f5f9',
-                                            color: '#1e293b',
-                                            border: '1px solid #cbd5e1',
-                                            padding: '1px 4px',
-                                            borderRadius: '3px',
-                                            textTransform: 'uppercase',
-                                            letterSpacing: '0.3px',
-                                            whiteSpace: 'nowrap'
-                                          }}>
-                                            {categoryName}
-                                          </span>
+                                        ) : (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontWeight: '700', color: '#94a3b8', fontSize: '11.5px' }}>—</span>
+                                            <span style={{ fontSize: '8.5px', color: '#64748b', background: '#f1f5f9', padding: '1px 4px', borderRadius: '3px', fontWeight: '700' }}>
+                                              {isDirectLot ? 'Direct' : 'No Lot Qty'}
+                                            </span>
+                                          </div>
                                         )}
-                                        {batch.isPooled && (
-                                          <span style={{
-                                            fontSize: '8.5px',
-                                            fontWeight: '800',
-                                            background: '#eff6ff',
-                                            color: '#1d4ed8',
-                                            border: '1px solid #bfdbfe',
-                                            padding: '0.5px 4px',
-                                            borderRadius: '3px',
-                                            whiteSpace: 'nowrap'
-                                          }}>
-                                            🏷️ Pooled {batch.catKey}
-                                          </span>
-                                        )}
-                                        <span style={{ fontSize: '11.5px', color: '#0f172a' }}>
-                                          <strong>{m.name || m.bomItemName || 'Material'}:</strong> {m.qty} {m.unit || 'pcs'}
-                                        </span>
-                                        {loc && (
-                                          <span style={{
-                                            fontSize: '9px',
-                                            fontWeight: '800',
-                                            background: '#fff7ed',
-                                            color: '#c2410c',
-                                            border: '1px solid #fed7aa',
-                                            padding: '0px 4px',
-                                            borderRadius: '3px',
-                                            whiteSpace: 'nowrap'
-                                          }}>
-                                            {loc}
-                                          </span>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '11px' }}>No materials listed</span>
+                                      </td>
                                     )}
-                                  </td>
 
-                                  {/* Total Pieces (Cutting) - Category Merged with rowSpan */}
-                                  {isFirstInBatch && (
-                                    <td
-                                      rowSpan={batchItemCount}
-                                      style={{
-                                        padding: cellPad,
-                                        textAlign: 'right',
-                                        verticalAlign: 'middle',
-                                        whiteSpace: 'nowrap',
-                                        background: batch.isPooled ? '#f8fafc' : 'inherit',
-                                        borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
-                                        borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
-                                      }}
-                                    >
-                                      {!isDirectLot && cuttingPieces > 0 ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px' }}>
-                                            {cuttingPieces.toLocaleString('en-IN')} <span style={{ fontSize: '10px', color: '#64748b' }}>Pcs</span>
+                                    {/* Multiplier / Per Pc Consumption - Merged with rowSpan */}
+                                    {isFirstInBatch && (
+                                      <td
+                                        rowSpan={batchItemCount}
+                                        style={{
+                                          padding: cellPad,
+                                          textAlign: 'center',
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: batch.isPooled ? '#f8fafc' : 'inherit',
+                                          borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
+                                          borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px' }}>
+                                          <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11.5px' }}>
+                                            {effectiveBatchMult === 1 ? '1 / Pc' : (effectiveBatchMult < 1 ? `÷ ${Math.round(1 / effectiveBatchMult)}` : `× ${effectiveBatchMult}`)}
                                           </span>
-                                          <span style={{
-                                            fontSize: '8.5px',
-                                            fontWeight: '700',
-                                            background: '#eff6ff',
-                                            color: '#1d4ed8',
-                                            border: '1px solid #bfdbfe',
-                                            padding: '1px 4px',
-                                            borderRadius: '3px',
-                                            whiteSpace: 'nowrap'
-                                          }}>
-                                            Cutting
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontWeight: '700', color: '#94a3b8', fontSize: '11.5px' }}>—</span>
-                                          <span style={{ fontSize: '8.5px', color: '#64748b', background: '#f1f5f9', padding: '1px 4px', borderRadius: '3px', fontWeight: '700' }}>
-                                            {isDirectLot ? 'Direct' : 'No Lot Qty'}
-                                          </span>
-                                        </div>
-                                      )}
-                                    </td>
-                                  )}
-
-                                  {/* Multiplier / Per Pc Consumption - Merged with rowSpan */}
-                                  {isFirstInBatch && (
-                                    <td
-                                      rowSpan={batchItemCount}
-                                      style={{
-                                        padding: cellPad,
-                                        textAlign: 'center',
-                                        verticalAlign: 'middle',
-                                        whiteSpace: 'nowrap',
-                                        background: batch.isPooled ? '#f8fafc' : 'inherit',
-                                        borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
-                                        borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
-                                      }}
-                                    >
-                                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px' }}>
-                                        <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11.5px' }}>
-                                          {effectiveBatchMult === 1 ? '1 / Pc' : (effectiveBatchMult < 1 ? `÷ ${Math.round(1 / effectiveBatchMult)}` : `× ${effectiveBatchMult}`)}
-                                        </span>
-                                        {effectiveBatchMult !== 1 && (
-                                          <span style={{ fontSize: '8.5px', color: '#64748b', fontWeight: '700' }}>
-                                            ({effectiveBatchMult} / Pc)
-                                          </span>
-                                        )}
-                                        {batch.isPooled && (
-                                          <span style={{ fontSize: '7.5px', color: '#1d4ed8', fontWeight: '800', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '0 3px', borderRadius: '2px', textTransform: 'uppercase' }}>
-                                            {batch.catKey} POOLED
-                                          </span>
-                                        )}
-                                      </div>
-                                    </td>
-                                  )}
-
-                                  {/* Issued Qty - Category Pooled Total with rowSpan */}
-                                  {isFirstInBatch && (
-                                    <td
-                                      rowSpan={batchItemCount}
-                                      style={{
-                                        padding: cellPad,
-                                        textAlign: 'right',
-                                        verticalAlign: 'middle',
-                                        whiteSpace: 'nowrap',
-                                        background: batch.isPooled ? '#fff7ed' : 'inherit',
-                                        borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
-                                        borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
-                                      }}
-                                    >
-                                      {batch.isPooled ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontWeight: '900', color: '#c2410c', fontSize: '12.5px' }}>
-                                            {categoryIssueQty.toLocaleString('en-IN')} <span style={{ fontSize: '10px' }}>Pcs</span>
-                                          </span>
-                                          <span style={{
-                                            fontSize: '8px',
-                                            fontWeight: '800',
-                                            background: '#ffedd5',
-                                            color: '#9a3412',
-                                            border: '1px solid #fed7aa',
-                                            padding: '0.5px 4px',
-                                            borderRadius: '3px',
-                                            textTransform: 'uppercase',
-                                            whiteSpace: 'nowrap'
-                                          }}>
-                                            {batch.catKey} TOTAL ({batch.items.length} ITEMS)
-                                          </span>
-                                          <span style={{ fontSize: '7.5px', color: '#64748b', fontWeight: '600' }}>
-                                            ({batch.items.map(it => `${it.m?.qty || 0}`).join(' + ')} Pcs)
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontWeight: '900', color: '#ea580c', fontSize: '12px' }}>{matMetrics.formattedQty}</span>
-                                          <div style={{ fontSize: '8.5px', color: '#9a3412', fontWeight: '800' }}>
-                                            ISSUED
-                                          </div>
-                                        </div>
-                                      )}
-                                    </td>
-                                  )}
-
-                                  {/* Variance - Category Pooled Variance with rowSpan */}
-                                  {isFirstInBatch && (
-                                    <td
-                                      rowSpan={batchItemCount}
-                                      style={{
-                                        padding: cellPad,
-                                        textAlign: 'right',
-                                        verticalAlign: 'middle',
-                                        whiteSpace: 'nowrap',
-                                        background: batch.isPooled ? '#f8fafc' : 'inherit',
-                                        borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
-                                        borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
-                                      }}
-                                    >
-                                      {hasCategoryVariance ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            padding: '1.5px 5px',
-                                            borderRadius: '4px',
-                                            fontSize: '11px',
-                                            fontWeight: '800',
-                                            border: '1px solid',
-                                            background: categoryVariance === 0 ? '#f0fdf4' : categoryVariance > 0 ? '#eff6ff' : '#fef2f2',
-                                            borderColor: categoryVariance === 0 ? '#bbf7d0' : categoryVariance > 0 ? '#bfdbfe' : '#fecaca',
-                                            color: categoryVariance === 0 ? '#15803d' : categoryVariance > 0 ? '#1d4ed8' : '#b91c1c'
-                                          }}>
-                                            {categoryVarianceText}
-                                          </span>
-                                          <span style={{
-                                            fontSize: '8.5px',
-                                            fontWeight: '800',
-                                            color: categoryVariance === 0 ? '#166534' : categoryVariance > 0 ? '#1e40af' : '#991b1b'
-                                          }}>
-                                            {categoryVarianceBadge}
-                                          </span>
+                                          {effectiveBatchMult !== 1 && (
+                                            <span style={{ fontSize: '8.5px', color: '#64748b', fontWeight: '700' }}>
+                                              ({effectiveBatchMult} / Pc)
+                                            </span>
+                                          )}
                                           {batch.isPooled && (
-                                            <span style={{ fontSize: '7.5px', color: '#4338ca', fontWeight: '700' }}>
+                                            <span style={{ fontSize: '7.5px', color: '#1d4ed8', fontWeight: '800', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '0 3px', borderRadius: '2px', textTransform: 'uppercase' }}>
                                               {batch.catKey} POOLED
                                             </span>
                                           )}
                                         </div>
-                                      ) : isBatchExcluded ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: '700' }}>—</span>
-                                          <span style={{
-                                            fontSize: '8.5px',
-                                            color: '#64748b',
-                                            background: '#f8fafc',
-                                            border: '1px solid #e2e8f0',
-                                            padding: '1px 5px',
-                                            borderRadius: '3px',
-                                            fontWeight: '700'
-                                          }}>
-                                            No Variance (Consumable)
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                          <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: '700' }}>—</span>
-                                          <span style={{
-                                            fontSize: '8.5px',
-                                            color: isDirectLot ? '#64748b' : matMetrics.isAuxiliary ? '#475569' : '#0369a1',
-                                            background: isDirectLot ? '#f1f5f9' : matMetrics.isAuxiliary ? '#f8fafc' : '#e0f2fe',
-                                            border: matMetrics.isAuxiliary ? '1px solid #e2e8f0' : 'none',
-                                            padding: '1px 4px',
-                                            borderRadius: '3px',
-                                            fontWeight: '700'
-                                          }}>
-                                            {matMetrics.varianceBadge || (isDirectLot ? 'Direct Issue' : `Issued in ${matMetrics.unit}`)}
-                                          </span>
-                                        </div>
-                                      )}
-                                    </td>
-                                  )}
-
-                                {/* Issued By - Merged with rowSpan */}
-                                {isFirstMat && (
-                                  <td
-                                    rowSpan={matCount}
-                                    style={{
-                                      padding: cellPad,
-                                      color: '#334155',
-                                      fontWeight: '700',
-                                      fontSize: '11px',
-                                      verticalAlign: 'middle',
-                                      whiteSpace: 'nowrap',
-                                      background: challanBg,
-                                      borderBottom: '2px solid #cbd5e1',
-                                      borderLeft: '1px solid #f1f5f9'
-                                    }}
-                                  >
-                                    {log.personName || 'Store'}
-                                  </td>
-                                )}
-
-                                {/* Received By - Merged with rowSpan */}
-                                {isFirstMat && (
-                                  <td
-                                    rowSpan={matCount}
-                                    style={{
-                                      padding: cellPad,
-                                      color: '#0f172a',
-                                      fontWeight: '700',
-                                      fontSize: '11px',
-                                      verticalAlign: 'middle',
-                                      background: challanBg,
-                                      borderBottom: '2px solid #cbd5e1'
-                                    }}
-                                  >
-                                    <div style={{ lineHeight: '1.2' }}>
-                                      <div style={{ whiteSpace: 'nowrap' }}>{log.receiverName || 'Cutting'}</div>
-                                      {log.receiverDept && (
-                                        <div style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '600', textTransform: 'uppercase' }}>
-                                          {log.receiverDept}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-                                )}
-
-                                {/* Remarks - Merged with rowSpan */}
-                                {isFirstMat && (
-                                  <td
-                                    rowSpan={matCount}
-                                    style={{
-                                      padding: cellPad,
-                                      color: '#475569',
-                                      fontSize: '11px',
-                                      verticalAlign: 'middle',
-                                      background: challanBg,
-                                      borderBottom: '2px solid #cbd5e1',
-                                      maxWidth: '160px'
-                                    }}
-                                  >
-                                    {log.remarks ? (
-                                      <span style={{ display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.remarks}>
-                                        {log.remarks}
-                                      </span>
-                                    ) : (
-                                      <span style={{ color: '#94a3b8' }}>—</span>
+                                      </td>
                                     )}
-                                  </td>
-                                )}
 
-                                {/* Actions - Merged with rowSpan */}
-                                {isFirstMat && (
-                                  <td
-                                    rowSpan={matCount}
-                                    style={{
-                                      padding: cellPad,
-                                      textAlign: 'center',
-                                      verticalAlign: 'middle',
-                                      background: challanBg,
-                                      borderBottom: '2px solid #cbd5e1'
-                                    }}
-                                  >
-                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const issueData = buildIssueDataFromLog(log);
-                                          handleDirectPrintWindow(issueData, log.id);
-                                        }}
+                                    {/* Issued Qty - Category Pooled Total with rowSpan */}
+                                    {isFirstInBatch && (
+                                      <td
+                                        rowSpan={batchItemCount}
                                         style={{
-                                          padding: '4px 7px',
-                                          borderRadius: '5px',
-                                          border: '1px solid #0f172a',
-                                          background: '#0f172a',
-                                          color: '#ffffff',
-                                          fontSize: '11px',
-                                          fontWeight: '700',
-                                          cursor: 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '3px',
-                                          whiteSpace: 'nowrap'
+                                          padding: cellPad,
+                                          textAlign: 'right',
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: batch.isPooled ? '#fff7ed' : 'inherit',
+                                          borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
+                                          borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
                                         }}
-                                        title="Direct 1-Click Print"
                                       >
-                                        <Printer size={12} style={{ color: '#ea580c' }} />
-                                        <span>Print</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDownloadChallanPdf(log)}
+                                        {batch.isPooled ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontWeight: '900', color: '#c2410c', fontSize: '12.5px' }}>
+                                              {categoryIssueQty.toLocaleString('en-IN')} <span style={{ fontSize: '10px' }}>Pcs</span>
+                                            </span>
+                                            <span style={{
+                                              fontSize: '8px',
+                                              fontWeight: '800',
+                                              background: '#ffedd5',
+                                              color: '#9a3412',
+                                              border: '1px solid #fed7aa',
+                                              padding: '0.5px 4px',
+                                              borderRadius: '3px',
+                                              textTransform: 'uppercase',
+                                              whiteSpace: 'nowrap'
+                                            }}>
+                                              {batch.catKey} TOTAL ({batch.items.length} ITEMS)
+                                            </span>
+                                            <span style={{ fontSize: '7.5px', color: '#64748b', fontWeight: '600' }}>
+                                              ({batch.items.map(it => `${it.m?.qty || 0}`).join(' + ')} Pcs)
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontWeight: '900', color: '#ea580c', fontSize: '12px' }}>{matMetrics.formattedQty}</span>
+                                            <div style={{ fontSize: '8.5px', color: '#9a3412', fontWeight: '800' }}>
+                                              ISSUED
+                                            </div>
+                                          </div>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Variance - Category Pooled Variance with rowSpan */}
+                                    {isFirstInBatch && (
+                                      <td
+                                        rowSpan={batchItemCount}
                                         style={{
-                                          padding: '4px 6px',
-                                          borderRadius: '5px',
-                                          border: '1px solid #f87171',
-                                          background: '#fef2f2',
-                                          color: '#dc2626',
-                                          fontSize: '11px',
-                                          fontWeight: '700',
-                                          cursor: 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '2px',
-                                          whiteSpace: 'nowrap'
+                                          padding: cellPad,
+                                          textAlign: 'right',
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: batch.isPooled ? '#f8fafc' : 'inherit',
+                                          borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
+                                          borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
                                         }}
-                                        title="Direct 1-Click Export Challan to PDF"
                                       >
-                                        <Download size={12} />
-                                        <span>PDF</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleReprintHistory(log)}
+                                        {hasCategoryVariance ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              padding: '1.5px 5px',
+                                              borderRadius: '4px',
+                                              fontSize: '11px',
+                                              fontWeight: '800',
+                                              border: '1px solid',
+                                              background: categoryVariance === 0 ? '#f0fdf4' : categoryVariance > 0 ? '#eff6ff' : (categoryVarianceBadge === 'WITH 1% VARIANCE' ? '#fffbeb' : '#fef2f2'),
+                                              borderColor: categoryVariance === 0 ? '#bbf7d0' : categoryVariance > 0 ? '#bfdbfe' : (categoryVarianceBadge === 'WITH 1% VARIANCE' ? '#fde68a' : '#fecaca'),
+                                              color: categoryVariance === 0 ? '#15803d' : categoryVariance > 0 ? '#1d4ed8' : (categoryVarianceBadge === 'WITH 1% VARIANCE' ? '#b45309' : '#b91c1c')
+                                            }}>
+                                              {categoryVarianceText}
+                                            </span>
+                                            <span style={{
+                                              fontSize: '8.5px',
+                                              fontWeight: '800',
+                                              color: categoryVariance === 0 ? '#166534' : categoryVariance > 0 ? '#1e40af' : (categoryVarianceBadge === 'WITH 1% VARIANCE' ? '#92400e' : '#991b1b')
+                                            }}>
+                                              {categoryVarianceBadge}
+                                            </span>
+                                            {batch.isPooled && (
+                                              <span style={{ fontSize: '7.5px', color: '#4338ca', fontWeight: '700' }}>
+                                                {batch.catKey} POOLED
+                                              </span>
+                                            )}
+                                          </div>
+                                        ) : isBatchExcluded ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: '700' }}>—</span>
+                                            <span style={{
+                                              fontSize: '8.5px',
+                                              color: '#64748b',
+                                              background: '#f8fafc',
+                                              border: '1px solid #e2e8f0',
+                                              padding: '1px 5px',
+                                              borderRadius: '3px',
+                                              fontWeight: '700'
+                                            }}>
+                                              No Variance (Consumable)
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
+                                            <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: '700' }}>—</span>
+                                            <span style={{
+                                              fontSize: '8.5px',
+                                              color: isDirectLot ? '#64748b' : matMetrics.isAuxiliary ? '#475569' : '#0369a1',
+                                              background: isDirectLot ? '#f1f5f9' : matMetrics.isAuxiliary ? '#f8fafc' : '#e0f2fe',
+                                              border: matMetrics.isAuxiliary ? '1px solid #e2e8f0' : 'none',
+                                              padding: '1px 4px',
+                                              borderRadius: '3px',
+                                              fontWeight: '700'
+                                            }}>
+                                              {matMetrics.varianceBadge || (isDirectLot ? 'Direct Issue' : `Issued in ${matMetrics.unit}`)}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Issued By - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
                                         style={{
-                                          padding: '4px 5px',
-                                          borderRadius: '5px',
-                                          border: '1px solid #cbd5e1',
-                                          background: '#ffffff',
+                                          padding: cellPad,
+                                          color: '#334155',
+                                          fontWeight: '700',
+                                          fontSize: '11px',
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1',
+                                          borderLeft: '1px solid #f1f5f9'
+                                        }}
+                                      >
+                                        {log.personName || 'Store'}
+                                      </td>
+                                    )}
+
+                                    {/* Received By - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
+                                          color: '#0f172a',
+                                          fontWeight: '700',
+                                          fontSize: '11px',
+                                          verticalAlign: 'middle',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1'
+                                        }}
+                                      >
+                                        <div style={{ lineHeight: '1.2' }}>
+                                          <div style={{ whiteSpace: 'nowrap' }}>{log.receiverName || 'Cutting'}</div>
+                                          {log.receiverDept && (
+                                            <div style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '600', textTransform: 'uppercase' }}>
+                                              {log.receiverDept}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Remarks - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
                                           color: '#475569',
                                           fontSize: '11px',
-                                          cursor: 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center'
+                                          verticalAlign: 'middle',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1',
+                                          maxWidth: '160px'
                                         }}
-                                        title="Preview on-screen and download PDF"
                                       >
-                                        <Eye size={12} />
-                                      </button>
-                                    </div>
-                                  </td>
-                                )}
-                              </tr>
-                            );
-                          });
-                        })}
-                        </React.Fragment>
-                      );
-                    }))}
+                                        {log.remarks ? (
+                                          <span style={{ display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.remarks}>
+                                            {log.remarks}
+                                          </span>
+                                        ) : (
+                                          <span style={{ color: '#94a3b8' }}>—</span>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Actions - Merged with rowSpan */}
+                                    {isFirstMat && (
+                                      <td
+                                        rowSpan={matCount}
+                                        style={{
+                                          padding: cellPad,
+                                          textAlign: 'center',
+                                          verticalAlign: 'middle',
+                                          background: challanBg,
+                                          borderBottom: '2px solid #cbd5e1'
+                                        }}
+                                      >
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const issueData = buildIssueDataFromLog(log);
+                                              handleDirectPrintWindow(issueData, log.id);
+                                            }}
+                                            style={{
+                                              padding: '4px 7px',
+                                              borderRadius: '5px',
+                                              border: '1px solid #0f172a',
+                                              background: '#0f172a',
+                                              color: '#ffffff',
+                                              fontSize: '11px',
+                                              fontWeight: '700',
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: '3px',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                            title="Direct 1-Click Print"
+                                          >
+                                            <Printer size={12} style={{ color: '#ea580c' }} />
+                                            <span>Print</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDownloadChallanPdf(log)}
+                                            style={{
+                                              padding: '4px 6px',
+                                              borderRadius: '5px',
+                                              border: '1px solid #f87171',
+                                              background: '#fef2f2',
+                                              color: '#dc2626',
+                                              fontSize: '11px',
+                                              fontWeight: '700',
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: '2px',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                            title="Direct 1-Click Export Challan to PDF"
+                                          >
+                                            <Download size={12} />
+                                            <span>PDF</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleReprintHistory(log)}
+                                            style={{
+                                              padding: '4px 5px',
+                                              borderRadius: '5px',
+                                              border: '1px solid #cbd5e1',
+                                              background: '#ffffff',
+                                              color: '#475569',
+                                              fontSize: '11px',
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'center'
+                                            }}
+                                            title="Preview on-screen and download PDF"
+                                          >
+                                            <Eye size={12} />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              });
+                            })}
+                          </React.Fragment>
+                        );
+                      }))}
                   </tbody>
                   {(() => {
                     const metricsList = withoutBomLogs.map(log => getChallanPiecesMetrics(log, materials, effectiveCuttingMap, designs));

@@ -1964,49 +1964,6 @@ export default function BoneIssueView({
                   </button>
                 </div>
 
-                {/* Approved BOM Lots Quick Selector */}
-                {approvedDesignsList.length > 0 && (
-                  <div style={{
-                    marginTop: '12px',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    background: 'rgba(22, 163, 74, 0.06)',
-                    border: '1px solid rgba(22, 163, 74, 0.25)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    flexWrap: 'wrap'
-                  }}>
-                    <span style={{ fontSize: '11.5px', color: '#15803d', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <ShieldCheck size={14} /> Ready to Issue (Approved BOM Lots):
-                    </span>
-                    {approvedDesignsList.slice(0, 8).map(d => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => { setSearchLotInput(d.id); handleSearchLot(d.id); }}
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #86efac',
-                          background: (lotDetails?.lotNo === d.id || searchLotInput === d.id) ? '#16a34a' : '#ffffff',
-                          color: (lotDetails?.lotNo === d.id || searchLotInput === d.id) ? '#ffffff' : '#166534',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-                        }}
-                      >
-                        <span>LOT #{d.id}</span>
-                        <span style={{ opacity: 0.8, fontSize: '10px' }}>({d.style || 'Garment'})</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 {/* Recent suggestions */}
                 {recentLots.length > 0 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>

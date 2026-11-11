@@ -44,7 +44,6 @@ const MaterialTransferView = lazy(() => import('./components/MaterialTransferVie
 const POVerificationView = lazy(() => import('./components/POVerificationView'));
 const WarehouseLocationView = lazy(() => import('./components/WarehouseLocationView'));
 const OnlyCutting = lazy(() => import('./components/OnlyCutting'));
-const BoneIssueView = lazy(() => import('./components/BoneIssueView'));
 const ElasticIssueView = lazy(() => import('./components/ElasticIssueView'));
 const ElasticTapeIssueView = lazy(() => import('./components/ElasticTapeIssueView'));
 const ChallanView = lazy(() => import('./components/ChallanView'));
@@ -77,8 +76,6 @@ const hasTabAccess = (tabName, role) => {
       'rgp_without_bom',
       'zip_po',
       'dori_po',
-      'bone_issue',
-      'bone_po',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -88,6 +85,8 @@ const hasTabAccess = (tabName, role) => {
       'weight_capture',
       'manually_weight_capture',
       'material_issue',
+      'bone_issue',
+      'bone_po',
       'barcode_material_issue',
       'without_bom_material_issue',
       'extra_material_issue',
@@ -117,8 +116,6 @@ const hasTabAccess = (tabName, role) => {
       'rgp_without_bom',
       'zip_po',
       'dori_po',
-      'bone_issue',
-      'bone_po',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -144,6 +141,8 @@ const hasTabAccess = (tabName, role) => {
       'weight_capture',
       'manually_weight_capture',
       'material_issue',
+      'bone_issue',
+      'bone_po',
       'barcode_material_issue',
       'without_bom_material_issue',
       'extra_material_issue',
@@ -160,8 +159,6 @@ const hasTabAccess = (tabName, role) => {
       'generate_po',
       're_download',
       'combine_hub',
-      'bone_issue',
-      'bone_po',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -188,8 +185,8 @@ const TAB_ROUTES = {
   combine_hub: '/combine-hub',
   zip_po: '/zip-po',
   dori_po: '/dori-po',
-  bone_issue: '/bone-issue',
-  bone_po: '/bone-issue',
+  bone_issue: '/material-issue',
+  bone_po: '/material-issue',
   elastic_issue: '/elastic-issue',
   elastic_po: '/elastic-issue',
   elastic_tape_issue: '/elastic-issue',
@@ -221,8 +218,10 @@ const PATH_TO_TAB = Object.entries(TAB_ROUTES).reduce((acc, [tab, path]) => {
   '/': 'dashboard',
   '/material-detail': 'material_details',
   '/material_detail': 'material_details',
-  '/bone-po': 'bone_issue',
-  '/bone_po': 'bone_issue',
+  '/bone-po': 'material_issue',
+  '/bone_po': 'material_issue',
+  '/bone-issue': 'material_issue',
+  '/bone_issue': 'material_issue',
   '/elastic-po': 'elastic_issue',
   '/elastic_po': 'elastic_issue',
   '/elastic-tape-issue': 'elastic_issue',
@@ -245,6 +244,16 @@ const PATH_TO_TAB = Object.entries(TAB_ROUTES).reduce((acc, [tab, path]) => {
   '/lot-costing': 'lot_costing',
   '/costing': 'lot_costing'
 });
+
+// Ensure primary canonical tabs always win over secondary/legacy aliases
+PATH_TO_TAB['/material-issue'] = 'material_issue';
+PATH_TO_TAB['/material_issue'] = 'material_issue';
+PATH_TO_TAB['/elastic-issue'] = 'elastic_issue';
+PATH_TO_TAB['/elastic_issue'] = 'elastic_issue';
+PATH_TO_TAB['/bone-issue'] = 'material_issue';
+PATH_TO_TAB['/bone_issue'] = 'material_issue';
+PATH_TO_TAB['/bone-po'] = 'material_issue';
+PATH_TO_TAB['/bone_po'] = 'material_issue';
 
 export default function App() {
   const navigate = useNavigate();
@@ -361,7 +370,7 @@ export default function App() {
     if (type === 'dori') {
       setActiveTab('dori_po');
     } else if (type === 'bone' || type === 'bone_issue') {
-      setActiveTab('bone_issue');
+      setActiveTab('material_issue');
     } else if (type === 'elastic' || type === 'elastic_issue') {
       setActiveTab('elastic_issue');
     } else {
@@ -580,8 +589,8 @@ export default function App() {
       rgp_without_bom: 'Create RGP (Without BOM)',
       zip_po: 'Zip Purcharge Orders',
       dori_po: 'Dori Purcharge Orders',
-      bone_issue: 'Bone Issue',
-      bone_po: 'Bone Issue',
+      bone_issue: 'Material Issue',
+      bone_po: 'Material Issue',
       elastic_issue: 'Elastic Issue',
       elastic_po: 'Elastic Issue',
       elastic_tape_issue: 'Elastic & Tape Issue',
@@ -2215,7 +2224,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['design', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'bone_po', 'generate_po', 'history', 'scanner_logs', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['design', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2257,9 +2266,6 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'dori_po' ? 'active' : ''}`} onClick={() => { handleTabClick('dori_po'); setPrefilledPoType('dori'); }} title="Dori Purcharge Orders">
                       <span className="sidebar-text">Dori Purcharge Orders</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'bone_issue' || activeTab === 'bone_po' ? 'active' : ''}`} onClick={() => { handleTabClick('bone_issue'); }} title="Bone Issue">
-                      <span className="sidebar-text">Bone Issue</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => { handleTabClick('elastic_issue'); }} title="Elastic Issue">
                       <span className="sidebar-text">Elastic Issue</span>
@@ -2313,7 +2319,7 @@ export default function App() {
                     <li className={`sidebar-subitem ${activeTab === 'manually_weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('manually_weight_capture')} title="Manual Material Add">
                       <span className="sidebar-text">Manual Material Add</span>
                     </li>
-                    <li className={`sidebar-subitem ${activeTab === 'material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
+                    <li className={`sidebar-subitem ${['material_issue', 'bone_issue', 'bone_po'].includes(activeTab) ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
                       <span className="sidebar-text">Material Issue</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'barcode_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('barcode_material_issue')} title="Barcode Material Issue">
@@ -2403,10 +2409,6 @@ export default function App() {
                   <FileText size={18} />
                   <span className="sidebar-text">Dori Purcharge Orders</span>
                 </li>
-                <li className={`sidebar-item ${activeTab === 'bone_issue' || activeTab === 'bone_po' ? 'active' : ''}`} onClick={() => { handleTabClick('bone_issue'); }} title="Bone Issue">
-                  <Layers size={18} />
-                  <span className="sidebar-text">Bone Issue</span>
-                </li>
                 <li className={`sidebar-item ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => { handleTabClick('elastic_issue'); }} title="Elastic Issue">
                   <Sliders size={18} />
                   <span className="sidebar-text">Elastic Issue</span>
@@ -2463,7 +2465,7 @@ export default function App() {
                   <Layers size={18} />
                   <span className="sidebar-text">Manual Material Add</span>
                 </li>
-                <li className={`sidebar-item ${activeTab === 'material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
+                <li className={`sidebar-item ${['material_issue', 'bone_issue', 'bone_po'].includes(activeTab) ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
                   <ClipboardList size={18} />
                   <span className="sidebar-text">Material Issue</span>
                 </li>
@@ -2474,10 +2476,6 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'without_bom_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('without_bom_material_issue')} title="Material Issue (Without BOM)">
                   <Zap size={18} />
                   <span className="sidebar-text">Without BOM Issue</span>
-                </li>
-                <li className={`sidebar-item ${activeTab === 'bone_issue' || activeTab === 'bone_po' ? 'active' : ''}`} onClick={() => handleTabClick('bone_issue')} title="Bone Issue">
-                  <Layers size={18} />
-                  <span className="sidebar-text">Bone Issue</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => handleTabClick('elastic_issue')} title="Elastic Issue">
                   <Sliders size={18} />
@@ -2659,7 +2657,6 @@ export default function App() {
                 {activeTab === 'rgp' && 'Returnable Gate Pass'}
                 {activeTab === 'zip_po' && 'Zip Purcharge Orders'}
                 {activeTab === 'dori_po' && 'Dori Purcharge Orders'}
-                {(activeTab === 'bone_issue' || activeTab === 'bone_po') && 'Bone Issue'}
                 {(activeTab === 'elastic_issue' || activeTab === 'elastic_po') && 'Elastic Issue'}
                 {activeTab === 'elastic_tape_issue' && 'Elastic & Tape Issue'}
                 {activeTab === 'challan' && 'Component Issue Challan'}
@@ -2671,7 +2668,7 @@ export default function App() {
                 {activeTab === 'scanner_logs' && 'Scanner Log'}
                 {activeTab === 'weight_capture' && 'Material Add (Scale Inward)'}
                 {activeTab === 'manually_weight_capture' && 'Manual Material Inward Entry'}
-                {activeTab === 'material_issue' && 'Material Issue'}
+                {(activeTab === 'material_issue' || activeTab === 'bone_issue' || activeTab === 'bone_po') && 'Material Issue'}
                 {activeTab === 'barcode_material_issue' && 'Barcode Material Issue'}
                 {activeTab === 'without_bom_material_issue' && 'Without BOM Material Issue'}
                 {activeTab === 'extra_material_issue' && 'Extra Material Issue'}
@@ -2990,7 +2987,7 @@ export default function App() {
 
 
 
-              {activeTab === 'material_issue' && (
+              {(activeTab === 'material_issue' || activeTab === 'bone_issue' || activeTab === 'bone_po') && (
                 <MaterialIssueView
                   designs={designs}
                   materials={materials}
@@ -3094,18 +3091,6 @@ export default function App() {
 
               {activeTab === 'dori_po' && (
                 <PuneetZip prefilledLotNo={prefilledLotNo} setPrefilledLotNo={setPrefilledLotNo} initialTab="dori" />
-              )}
-
-              {(activeTab === 'bone_issue' || activeTab === 'bone_po') && (
-                <BoneIssueView
-                  prefilledLotNo={prefilledLotNo}
-                  setPrefilledLotNo={setPrefilledLotNo}
-                  currentUser={currentUser}
-                  currencySymbol={currencySymbol}
-                  onNavigate={setActiveTab}
-                  materials={materials}
-                  issueLogs={issueLogs}
-                />
               )}
 
               {(activeTab === 'elastic_issue' || activeTab === 'elastic_po' || activeTab === 'elastic_tape_issue') && (

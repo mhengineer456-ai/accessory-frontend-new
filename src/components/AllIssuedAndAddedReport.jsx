@@ -141,6 +141,7 @@ export default function AllIssuedAndAddedReport({
   const [previewImage, setPreviewImage] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [collapsedDays, setCollapsedDays] = useState({});
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   // ── Fetch All Datasets ─────────────────────────────────────────────────────────
   const fetchAllMovementData = async () => {
@@ -347,6 +348,68 @@ export default function AllIssuedAndAddedReport({
     const list = [];
     const seenIssueKeys = new Set();
 
+    // Helper to resolve rate across all materials and item code datasets
+    const resolveItemRate = (code, name, directRate, rawObj) => {
+      if (directRate != null && directRate !== '' && !isNaN(Number(directRate)) && Number(directRate) > 0) {
+        return Number(directRate);
+      }
+      if (rawObj) {
+        const rawRate = rawObj.rate ?? rawObj.price ?? rawObj.cost ?? rawObj.unitPrice ?? rawObj.unit_rate ?? rawObj.itemRate;
+        if (rawRate != null && rawRate !== '' && !isNaN(Number(rawRate)) && Number(rawRate) > 0) {
+          return Number(rawRate);
+        }
+      }
+      const cStr = String(code || '').trim().toLowerCase();
+      const nStr = String(name || '').trim().toLowerCase();
+
+      // 1. Try matching from itemCodesList
+      if (itemCodesList && itemCodesList.length && (cStr || nStr)) {
+        const matched = itemCodesList.find(ic => {
+          const icCode = String(ic.item_code || ic.code || '').trim().toLowerCase();
+          const icName = String(ic.item_name || ic.name || '').trim().toLowerCase();
+          return (cStr && icCode && icCode === cStr) || (nStr && icName && icName === nStr);
+        });
+        if (matched) {
+          const icRate = matched.rate ?? matched.price ?? matched.cost;
+          if (icRate != null && icRate !== '' && !isNaN(Number(icRate)) && Number(icRate) > 0) {
+            return Number(icRate);
+          }
+        }
+      }
+
+      // 2. Try matching from effectiveMaterials
+      if (effectiveMaterials && effectiveMaterials.length && (cStr || nStr)) {
+        const matched = effectiveMaterials.find(m => {
+          const mCode = String(m.itemCode || m.stCode || m.id || '').trim().toLowerCase();
+          const mName = String(m.materialName || m.name || '').trim().toLowerCase();
+          return (cStr && mCode && mCode === cStr) || (nStr && mName && mName === nStr);
+        });
+        if (matched) {
+          const mRate = matched.rate ?? matched.price ?? matched.cost;
+          if (mRate != null && mRate !== '' && !isNaN(Number(mRate)) && Number(mRate) > 0) {
+            return Number(mRate);
+          }
+        }
+      }
+
+      // 3. Try matching from materialsList
+      if (materialsList && materialsList.length && (cStr || nStr)) {
+        const matched = materialsList.find(m => {
+          const mCode = String(m.itemCode || m.stCode || m.id || '').trim().toLowerCase();
+          const mName = String(m.materialName || m.name || '').trim().toLowerCase();
+          return (cStr && mCode && mCode === cStr) || (nStr && mName && mName === nStr);
+        });
+        if (matched) {
+          const mRate = matched.rate ?? matched.price ?? matched.cost;
+          if (mRate != null && mRate !== '' && !isNaN(Number(mRate)) && Number(mRate) > 0) {
+            return Number(mRate);
+          }
+        }
+      }
+
+      return 0;
+    };
+
     // 1. INGEST DEDICATED BONE ISSUES
     (boneIssues || []).forEach(b => {
       const docNo = b.slipNo || b.slip_no || `BONE-${b.id}`;
@@ -378,6 +441,10 @@ export default function AllIssuedAndAddedReport({
         'bone'
       ]);
 
+      const itemMatName = isTape ? 'Drawcord Tape Roll' : (b.style ? `Bone Pocketing (${b.style})` : 'Bone Pocketing Roll');
+      const itemCodeVal = b.shade || b.size || 'BONE-ACC';
+      const resolvedRate = resolveItemRate(itemCodeVal, itemMatName, b.rate, b);
+
       list.push({
         id: `bone-table-${b.id || docNo}`,
         docNo,
@@ -393,11 +460,12 @@ export default function AllIssuedAndAddedReport({
         poNo: b.poNo || b.po_no || '—',
         style: b.style || b.garmentType || b.garment_type || '—',
         brand: b.brand || '—',
-        itemCode: b.shade || b.size || 'BONE-ACC',
-        materialName: isTape ? 'Drawcord Tape Roll' : (b.style ? `Bone Pocketing (${b.style})` : 'Bone Pocketing Roll'),
+        itemCode: itemCodeVal,
+        materialName: itemMatName,
         category: isTape ? 'Tape' : 'Bone',
         qty: Number(b.quantity || b.rolls || 1),
         unit: 'Rolls',
+        rate: resolvedRate,
         extraDetails: {
           rolls: b.rolls || 1,
           quantity: b.quantity || 0,
@@ -525,6 +593,7 @@ export default function AllIssuedAndAddedReport({
         category: itemCategory,
         qty: itemQty,
         unit: itemUnit,
+        rate: resolveItemRate(isOther ? (otherItemCode || 'OTHER-ACC') : (e.elasticWidth || e.width || 'ELASTIC-ACC'), itemMatName, e.rate || payloadObj.rate, e),
         extraDetails: {
           rolls: isOther ? otherRolls : (e.rolls || 1),
           meters: isOther ? 0 : mtr,
@@ -555,8 +624,8 @@ export default function AllIssuedAndAddedReport({
       const matLower = String(matName).toLowerCase();
 
       // Check if item itself is bone, elastic or tape issued as extra
-      let subtype = 'extra_pic_issue';
-      let subtypeLabel = 'Extra Pic Issue';
+      let subtype = 'extra_material_issue';
+      let subtypeLabel = 'Extra Issue Material';
       let subtypeIcon = '➕';
 
       if (catLower.includes('bone') || matLower.includes('bone')) {
@@ -608,6 +677,7 @@ export default function AllIssuedAndAddedReport({
         typeLabel: subtypeLabel,
         typeIcon: subtypeIcon,
         typeGroup: 'issue',
+        isExtra: true,
         dateObj: dObj,
         dateYmd: formatDateToYMD(dObj),
         displayDate: formatDisplayDate(dObj),
@@ -621,6 +691,7 @@ export default function AllIssuedAndAddedReport({
         category: ex.category || 'Extra Accessory',
         qty: Number(ex.extra_qty || ex.extraQty || ex.pieces || 0),
         unit: ex.unit || 'Pcs',
+        rate: resolveItemRate(ex.material_id || ex.materialCode || ex.itemCode, matName, ex.rate, ex),
         extraDetails: {
           pieces: ex.pieces || 0,
           baseQty: ex.base_qty || 0,
@@ -699,8 +770,8 @@ export default function AllIssuedAndAddedReport({
             itemLabel = 'Elastic Issue';
             itemIcon = '🧵';
           } else if (idUpper.startsWith('EMI') || catUpper.includes('EXTRA')) {
-            itemType = 'extra_pic_issue';
-            itemLabel = 'Extra Pic Issue';
+            itemType = 'extra_material_issue';
+            itemLabel = 'Extra Issue Material';
             itemIcon = '➕';
           } else if (idUpper.startsWith('OTHER') || catUpper.includes('OTHER') || matUpper.includes('OTHER')) {
             itemType = 'other_issue';
@@ -745,6 +816,7 @@ export default function AllIssuedAndAddedReport({
             category: mat.category || mat.bomItemName || l.category || 'Trims',
             qty: Number(mat.qty || mat.issuedQty || mat.volume || l.volume || 1),
             unit: mat.unit || 'Pcs',
+            rate: resolveItemRate(mat.itemCode || mat.stCode || mat.id, matName, mat.rate || mat.price || mat.cost, mat),
             extraDetails: {
               requiredQty: mat.requiredQty || mat.totalRequired || 0,
               issuedQty: mat.issuedQty || mat.qty || 0,
@@ -787,8 +859,8 @@ export default function AllIssuedAndAddedReport({
           itemLabel = 'Elastic Issue';
           itemIcon = '🧵';
         } else if (idUpper.startsWith('EMI') || catUpper.includes('EXTRA')) {
-          itemType = 'extra_pic_issue';
-          itemLabel = 'Extra Pic Issue';
+          itemType = 'extra_material_issue';
+          itemLabel = 'Extra Issue Material';
           itemIcon = '➕';
         } else if (idUpper.startsWith('OTHER') || catUpper.includes('OTHER')) {
           itemType = 'other_issue';
@@ -824,6 +896,7 @@ export default function AllIssuedAndAddedReport({
           category: l.category || 'Trims',
           qty: Number(l.volume || 1),
           unit: 'Units',
+          rate: resolveItemRate(l.itemCode || l.stCode, l.category ? `${l.category} Issue` : (l.materialName || l.name), l.rate || l.price || l.cost, l),
           extraDetails: {},
           issuerName: l.personName || '—',
           receiverName: l.receiverName || '—',
@@ -923,7 +996,7 @@ export default function AllIssuedAndAddedReport({
     });
 
     return list;
-  }, [boneIssues, elasticIssues, extraIssues, issueLogs, weightCaptures, materialPhotoMap, itemCodesList, effectiveMaterials]);
+  }, [boneIssues, elasticIssues, extraIssues, issueLogs, weightCaptures, materialPhotoMap, itemCodesList, effectiveMaterials, materialsList]);
 
   // ── Apply Filtering (DAILY WISE, DATE WISE, TYPE, SEARCH) ──────────────────────
 
@@ -981,8 +1054,16 @@ export default function AllIssuedAndAddedReport({
       result = result.filter(r => r.type === 'tape_issue');
     } else if (movementFilter === 'other_issue') {
       result = result.filter(r => r.type === 'other_issue');
-    } else if (movementFilter === 'extra_pic_issue') {
-      result = result.filter(r => r.type === 'extra_pic_issue');
+    } else if (movementFilter === 'extra_material_issue' || movementFilter === 'extra_pic_issue') {
+      result = result.filter(r =>
+        r.type === 'extra_material_issue' ||
+        r.type === 'extra_pic_issue' ||
+        r.isExtra === true ||
+        String(r.docNo).toUpperCase().startsWith('EMI') ||
+        String(r.docNo).toUpperCase().startsWith('AR-') ||
+        String(r.id).startsWith('extra-table') ||
+        String(r.typeLabel || '').toLowerCase().includes('extra')
+      );
     } else if (movementFilter === 'general_issue') {
       result = result.filter(r => r.type === 'general_issue');
     }
@@ -1036,7 +1117,20 @@ export default function AllIssuedAndAddedReport({
     let extraPicQty = 0;
     let generalIssueCount = 0;
 
+    let totalValuation = 0;
+    let rateDecidedCount = 0;
+    let rateNotDecidedCount = 0;
+
     filteredRecords.forEach(r => {
+      const itemRate = Number(r.rate || 0);
+      const itemQty = Number(r.qty || 0);
+      if (itemRate > 0) {
+        rateDecidedCount += 1;
+        totalValuation += itemRate * itemQty;
+      } else {
+        rateNotDecidedCount += 1;
+      }
+
       if (r.type === 'added_material') {
         totalAdded += 1;
         totalAddedPcs += Number(r.extraDetails?.pieces || (r.unit === 'Pcs' ? r.qty : 0));
@@ -1055,9 +1149,9 @@ export default function AllIssuedAndAddedReport({
         } else if (r.type === 'other_issue') {
           otherCount += 1;
           otherQty += Number(r.extraDetails?.rolls || r.extraDetails?.qty || r.qty || 0);
-        } else if (r.type === 'extra_pic_issue') {
+        } else if (r.type === 'extra_material_issue' || r.type === 'extra_pic_issue' || r.isExtra) {
           extraPicCount += 1;
-          extraPicQty += Number(r.extraDetails?.extraQty || r.qty || 0);
+          extraPicQty += Number(r.extraDetails?.extraQty || r.extraDetails?.pieces || r.qty || 0);
         } else if (r.type === 'general_issue') {
           generalIssueCount += 1;
         }
@@ -1080,7 +1174,10 @@ export default function AllIssuedAndAddedReport({
       otherQty: Math.round(otherQty),
       extraPicCount,
       extraPicQty: Math.round(extraPicQty),
-      generalIssueCount
+      generalIssueCount,
+      totalValuation,
+      rateDecidedCount,
+      rateNotDecidedCount
     };
   }, [filteredRecords]);
 
@@ -1112,7 +1209,7 @@ export default function AllIssuedAndAddedReport({
         if (rec.type === 'elastic_issue') groups[key].elasticCount += 1;
         if (rec.type === 'tape_issue') groups[key].tapeCount += 1;
         if (rec.type === 'other_issue') groups[key].otherCount += 1;
-        if (rec.type === 'extra_pic_issue') groups[key].extraPicCount += 1;
+        if (rec.type === 'extra_material_issue' || rec.type === 'extra_pic_issue' || rec.isExtra) groups[key].extraPicCount += 1;
       }
     });
 
@@ -1129,6 +1226,51 @@ export default function AllIssuedAndAddedReport({
       ...prev,
       [dateYmd]: !prev[dateYmd]
     }));
+  };
+
+  // ── Download Comprehensive Rate & Valuation Report (Excel) ──────────────────
+  const exportRateReportExcel = () => {
+    if (filteredRecords.length === 0) {
+      alert('No records available to export.');
+      return;
+    }
+
+    const rows = filteredRecords.map((r, idx) => {
+      const hasRate = r.rate != null && Number(r.rate) > 0;
+      const rateVal = hasRate ? Number(r.rate) : 'Not Decided';
+      const totalVal = hasRate ? Number((Number(r.rate) * Number(r.qty || 0)).toFixed(2)) : 'Not Decided';
+
+      return {
+        'S.No': idx + 1,
+        'Item Code': r.itemCode || '—',
+        'Material Name': r.materialName || '—',
+        'Category': r.category || '—',
+        'Movement Type': r.typeLabel,
+        'Date': r.displayDate,
+        'Time': r.displayTime || '—',
+        'Doc / Slip #': r.docNo,
+        'Lot Number': r.lotNo && r.lotNo !== 'N/A' ? r.lotNo : 'Without Lot',
+        'PO Number': r.poNo && r.poNo !== '—' ? r.poNo : '—',
+        'Quantity': r.qty,
+        'Unit': r.unit,
+        'Rate (₹)': rateVal,
+        'Total Value (₹)': totalVal,
+        'Rate Status': hasRate ? 'Decided' : 'Not Decided',
+        'Brand': r.brand && r.brand !== '—' ? r.brand : '—',
+        'Issued By / Incharge': r.issuerName || '—',
+        'Issued To / Receiver': r.receiverName || '—',
+        'Department': r.receiverDept || '—',
+        'Location': r.location || '—',
+        'Remarks': r.remarks || ''
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Material_Rates');
+
+    const fileName = `Material_Rates_Report_${todayStr}.xlsx`;
+    XLSX.writeFile(wb, fileName);
   };
 
   // ── Export to Excel (.xlsx) with Full Details ──────────────────────────────
@@ -1249,7 +1391,7 @@ export default function AllIssuedAndAddedReport({
     }
     const isAddOnly = movementFilter === 'add_material';
     const headers = isAddOnly
-      ? ['#', 'Date', 'Time', 'Item Code', 'PO #', 'Material Name', 'Category', 'Quantity', 'Unit', 'Packets', 'Rate', 'Total Value', 'Brand', 'Location', 'Incharge', 'Status']
+      ? ['#', 'Date', 'Time', 'Item Code', 'PO #', 'Material Name', 'Category', 'Quantity', 'Unit', 'Packets', 'Brand', 'Location', 'Incharge', 'Status']
       : [
           'S.No', 'Date', 'Time', 'Movement Type', 'Doc / Slip #',
           'Material Name', 'Item Code', 'Category', 'Lot #', 'PO #',
@@ -1269,8 +1411,6 @@ export default function AllIssuedAndAddedReport({
           r.qty,
           `"${r.unit || ''}"`,
           r.extraDetails?.packets || 1,
-          r.rate || 0,
-          (Number(r.rate || 0) * Number(r.qty || 0)).toFixed(2),
           `"${(r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '').replace(/"/g, '""')}"`,
           `"${(r.location || '').replace(/"/g, '""')}"`,
           `"${(r.issuerName || '').replace(/"/g, '""')}"`,
@@ -1474,15 +1614,75 @@ export default function AllIssuedAndAddedReport({
     printWin.document.close();
   };
 
-  // ── Download Entire Filtered Report as B&W PDF ──────────────────────────────
-  const downloadReportPdf = (isBW = true) => {
+  // Helper to convert image URL or data URI to Base64 for jsPDF
+  const getBase64ImageFromUrl = (url) => {
+    if (!url) return Promise.resolve(null);
+    const cleanUrl = getCleanImageUrl(url);
+    if (!cleanUrl) return Promise.resolve(null);
+    if (cleanUrl.startsWith('data:image/')) return Promise.resolve(cleanUrl);
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'Anonymous';
+      const timer = setTimeout(() => resolve(null), 2500);
+
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const canvas = document.createElement('canvas');
+          const maxDim = 80;
+          let w = img.naturalWidth || img.width || maxDim;
+          let h = img.naturalHeight || img.height || maxDim;
+          if (w > h) {
+            if (w > maxDim) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            }
+          } else {
+            if (h > maxDim) {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          resolve(dataUrl);
+        } catch (err) {
+          resolve(null);
+        }
+      };
+
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+
+      img.src = cleanUrl;
+    });
+  };
+
+  // ── Download Entire Filtered Report as B&W PDF (with Photos & Clean Qty) ──────
+  const downloadReportPdf = async (isBW = true) => {
     if (filteredRecords.length === 0) {
       alert('No records available to download.');
       return;
     }
+    setIsGeneratingPdf(true);
     try {
+      // 1. Preload Base64 images for all filtered records in parallel
+      const base64Images = await Promise.all(
+        filteredRecords.map(r => getBase64ImageFromUrl(r.photo))
+      );
+
       const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
       const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const todayStr = new Date().toISOString().slice(0, 10);
 
       // Top Banner
       doc.setFillColor(isBW ? 0 : 15, isBW ? 0 : 23, isBW ? 0 : 42);
@@ -1504,37 +1704,47 @@ export default function AllIssuedAndAddedReport({
 
       const isAddMaterialOnly = movementFilter === 'add_material';
 
+      // Table Headers including Photo column
       const tableHead = isAddMaterialOnly
-        ? [['#', 'Time & Date', 'PO #', 'Material Name', 'Item Code', 'Category', 'Quantity', 'Brand', 'Location', 'Incharge', 'Status']]
-        : [['#', 'Date & Time', 'Type', 'Doc/Slip #', 'Material Item', 'Lot # / PO #', 'Quantity', 'Issued To', 'Issued By', 'Location', 'Remarks']];
+        ? [['#', 'Photo', 'Time & Date', 'PO #', 'Material Name', 'Item Code', 'Category', 'Quantity', 'Brand', 'Location', 'Incharge', 'Status']]
+        : [['#', 'Photo', 'Date & Time', 'Type', 'Doc/Slip #', 'Material Item', 'Lot # / PO #', 'Quantity', 'Issued To', 'Issued By', 'Location', 'Remarks']];
 
       const tableBody = isAddMaterialOnly
-        ? filteredRecords.map((r, i) => [
-            r.rawId || (i + 1),
-            `${r.displayTime || ''}\n${r.displayDate}`,
-            r.poNo && r.poNo !== '—' ? r.poNo : '—',
-            r.materialName || '—',
-            r.itemCode || r.docNo || '—',
-            r.category || '—',
-            `${r.qty} ${r.unit}${Number(r.rate) > 0 ? `\n@ ₹${r.rate}` : ''}`,
-            r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '—',
-            r.location || '—',
-            r.issuerName || '—',
-            (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'
-          ])
-        : filteredRecords.map((r, i) => [
-            i + 1,
-            `${r.displayDate}\n${r.displayTime || ''}`,
-            r.typeLabel,
-            r.docNo,
-            `${r.materialName}\nCode: ${r.itemCode}`,
-            r.lotNo !== 'N/A' && r.lotNo !== '—' ? `Lot ${r.lotNo}${r.poNo !== '—' ? `\nPO: ${r.poNo}` : ''}` : '—',
-            `${r.qty} ${r.unit}${r.extraDetails?.rolls ? `\n(${r.extraDetails.rolls} Rolls)` : ''}`,
-            `${r.receiverName || '—'}\n${r.receiverDept || ''}`,
-            r.issuerName || '—',
-            r.location || '—',
-            r.remarks || ''
-          ]);
+        ? filteredRecords.map((r, i) => {
+            const qtyDisplay = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}`;
+
+            return [
+              r.rawId || (i + 1),
+              '', // Drawn by didDrawCell
+              `${r.displayTime || ''}\n${r.displayDate}`,
+              r.poNo && r.poNo !== '—' ? r.poNo : '—',
+              r.materialName || '—',
+              r.itemCode || r.docNo || '—',
+              r.category || '—',
+              qtyDisplay,
+              r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '—',
+              r.location || '—',
+              r.issuerName || '—',
+              (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'
+            ];
+          })
+        : filteredRecords.map((r, i) => {
+            const formattedQty = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}${r.extraDetails?.rolls ? `\n(${r.extraDetails.rolls} Rolls)` : ''}`;
+            return [
+              i + 1,
+              '', // Drawn by didDrawCell
+              `${r.displayDate}\n${r.displayTime || ''}`,
+              r.typeLabel,
+              r.docNo,
+              `${r.materialName}\nCode: ${r.itemCode}`,
+              r.lotNo !== 'N/A' && r.lotNo !== '—' ? `Lot ${r.lotNo}${r.poNo !== '—' ? `\nPO: ${r.poNo}` : ''}` : '—',
+              formattedQty,
+              `${r.receiverName || '—'}\n${r.receiverDept || ''}`,
+              r.issuerName || '—',
+              r.location || '—',
+              r.remarks || ''
+            ];
+          });
 
       autoTable(doc, {
         startY: 56,
@@ -1546,7 +1756,8 @@ export default function AllIssuedAndAddedReport({
           fontStyle: 'bold',
           fontSize: 8,
           lineColor: isBW ? [0, 0, 0] : [200, 200, 200],
-          lineWidth: isBW ? 0.8 : 0.5
+          lineWidth: isBW ? 0.8 : 0.5,
+          valign: 'middle'
         },
         styles: {
           font: 'helvetica',
@@ -1554,33 +1765,60 @@ export default function AllIssuedAndAddedReport({
           textColor: [0, 0, 0],
           lineColor: isBW ? [0, 0, 0] : [220, 220, 220],
           lineWidth: isBW ? 0.6 : 0.4,
-          cellPadding: 4,
+          cellPadding: 3,
+          valign: 'middle',
+          minCellHeight: 26,
           overflow: 'linebreak'
         },
         columnStyles: isAddMaterialOnly ? {
-          0: { cellWidth: 28, halign: 'center' },
-          1: { cellWidth: 55 },
-          2: { cellWidth: 45, halign: 'center' },
-          3: { cellWidth: 110 },
-          4: { cellWidth: 65 },
-          5: { cellWidth: 65 },
-          6: { cellWidth: 65, halign: 'right' },
-          7: { cellWidth: 65 },
-          8: { cellWidth: 70 },
-          9: { cellWidth: 55 },
-          10: { cellWidth: 'auto', halign: 'center' }
+          0: { cellWidth: 26, halign: 'center' },
+          1: { cellWidth: 32, halign: 'center' }, // Photo Thumbnail
+          2: { cellWidth: 54 },
+          3: { cellWidth: 44, halign: 'center' },
+          4: { cellWidth: 'auto' }, // Material Name expands gracefully
+          5: { cellWidth: 58 },
+          6: { cellWidth: 58 },
+          7: { cellWidth: 74, halign: 'center', fontStyle: 'bold' }, // Quantity & Rate properly centered without clipping
+          8: { cellWidth: 60 },
+          9: { cellWidth: 70 },
+          10: { cellWidth: 50 },
+          11: { cellWidth: 56, halign: 'center' }
         } : {
           0: { cellWidth: 24, halign: 'center' },
-          1: { cellWidth: 58 },
-          2: { cellWidth: 62 },
-          3: { cellWidth: 70 },
-          4: { cellWidth: 120 },
-          5: { cellWidth: 65 },
-          6: { cellWidth: 55, halign: 'center' },
-          7: { cellWidth: 80 },
-          8: { cellWidth: 65 },
-          9: { cellWidth: 65 },
-          10: { cellWidth: 'auto' }
+          1: { cellWidth: 32, halign: 'center' }, // Photo Thumbnail
+          2: { cellWidth: 56 },
+          3: { cellWidth: 60 },
+          4: { cellWidth: 65 },
+          5: { cellWidth: 'auto' }, // Material Item expands gracefully
+          6: { cellWidth: 62 },
+          7: { cellWidth: 68, halign: 'center', fontStyle: 'bold' }, // Quantity
+          8: { cellWidth: 75 },
+          9: { cellWidth: 60 },
+          10: { cellWidth: 65 },
+          11: { cellWidth: 80 }
+        },
+        didDrawCell: (data) => {
+          // Draw Material Photo Thumbnail in Column 1
+          if (data.section === 'body' && data.column.index === 1) {
+            const photoBase64 = base64Images[data.row.index];
+            if (photoBase64) {
+              try {
+                const imgSize = 20;
+                const imgX = data.cell.x + (data.cell.width - imgSize) / 2;
+                const imgY = data.cell.y + (data.cell.height - imgSize) / 2;
+                doc.addImage(photoBase64, 'JPEG', imgX, imgY, imgSize, imgSize);
+                doc.setDrawColor(isBW ? 0 : 203, isBW ? 0 : 213, isBW ? 0 : 225);
+                doc.setLineWidth(0.5);
+                doc.rect(imgX, imgY, imgSize, imgSize, 'S');
+              } catch (err) {
+                // Ignore draw error
+              }
+            } else {
+              doc.setFontSize(7);
+              doc.setTextColor(148, 163, 184);
+              doc.text('—', data.cell.x + data.cell.width / 2, data.cell.y + data.cell.height / 2 + 2, { align: 'center' });
+            }
+          }
         },
         head: tableHead,
         body: tableBody
@@ -1598,6 +1836,8 @@ export default function AllIssuedAndAddedReport({
     } catch (err) {
       console.error('Failed to generate report PDF:', err);
       alert('Error generating PDF report: ' + err.message);
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -1653,7 +1893,6 @@ export default function AllIssuedAndAddedReport({
           </td>
           <td style="text-align: right; font-weight: 800; white-space: nowrap; vertical-align: middle;">
             <span style="color: #2563eb; font-size: 11px;">${Number(r.qty).toLocaleString('en-IN')} ${r.unit}</span>
-            ${Number(r.rate) > 0 ? `<br/><small style="color:#059669;">@ ₹${r.rate}/unit</small>` : ''}
           </td>
           <td style="white-space: nowrap; vertical-align: middle;">
             ${r.brand && r.brand !== '—' && r.brand !== 'General' ? `<span class="badge" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">🏢 ${r.brand}</span>` : '—'}
@@ -1914,7 +2153,7 @@ export default function AllIssuedAndAddedReport({
                 <th style="width: 55px; text-align: center;">PO NUMBER</th>
                 <th>MATERIAL NAME</th>
                 <th style="width: 75px;">CATEGORY</th>
-                <th style="width: 85px; text-align: right;">QUANTITY</th>
+                <th style="width: 75px; text-align: right;">QUANTITY</th>
                 <th style="width: 75px;">BRAND NAME</th>
                 <th style="width: 90px;">LOCATION</th>
                 <th style="width: 80px; text-align: center;">STATUS</th>
@@ -1995,6 +2234,7 @@ export default function AllIssuedAndAddedReport({
           color: '#7c3aed',
           glow: 'rgba(124, 58, 237, 0.15)'
         };
+      case 'extra_material_issue':
       case 'extra_pic_issue':
         return {
           bg: '#fff1f2',
@@ -2032,7 +2272,10 @@ export default function AllIssuedAndAddedReport({
       flexDirection: 'column',
       gap: '20px',
       color: 'var(--text-main, #0f172a)',
-      fontFamily: 'inherit'
+      fontFamily: 'inherit',
+      minWidth: 0,
+      width: '100%',
+      overflowX: 'hidden'
     }}>
       {/* ── PRINT STYLES FOR CRISP BLACK & WHITE INK-SAVER PRINTING ────────── */}
       <style>{`
@@ -2325,6 +2568,7 @@ export default function AllIssuedAndAddedReport({
 
           <button
             onClick={() => downloadReportPdf(true)}
+            disabled={isGeneratingPdf}
             style={{
               background: '#dc2626',
               border: 'none',
@@ -2333,17 +2577,18 @@ export default function AllIssuedAndAddedReport({
               borderRadius: '10px',
               fontSize: '13px',
               fontWeight: '700',
-              cursor: 'pointer',
+              cursor: isGeneratingPdf ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
               boxShadow: '0 4px 12px rgba(220, 38, 38, 0.35)',
+              opacity: isGeneratingPdf ? 0.75 : 1,
               transition: 'all 0.2s'
             }}
-            title="Download full report as Black & White PDF"
+            title="Download full report with material photos as Black & White PDF"
           >
-            <FileText size={15} />
-            <span>Download B&amp;W PDF</span>
+            <FileText size={15} className={isGeneratingPdf ? 'animate-spin' : ''} />
+            <span>{isGeneratingPdf ? 'Preparing PDF...' : 'Download B&W PDF'}</span>
           </button>
 
           <button
@@ -2422,6 +2667,7 @@ export default function AllIssuedAndAddedReport({
             {summaryKpis.totalIssued} Issued &bull; {summaryKpis.totalAdded} Added
           </span>
         </div>
+
 
         {/* Metric 2: Added Material (Inward) */}
         <div style={{
@@ -2537,6 +2783,29 @@ export default function AllIssuedAndAddedReport({
             {summaryKpis.tapeMeters.toLocaleString()} meters issued
           </span>
         </div>
+
+        {/* Metric 7: Extra Issue Material */}
+        <div style={{
+          background: 'var(--bg-secondary, #ffffff)',
+          border: '1px solid #fda4af',
+          borderRadius: '14px',
+          padding: '16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+          boxShadow: '0 2px 6px rgba(225, 29, 72, 0.08)'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '12px', fontWeight: '700', color: '#be123c', textTransform: 'uppercase' }}>➕ Extra Issue Material</span>
+            <span style={{ fontSize: '16px' }}>➕</span>
+          </div>
+          <div style={{ fontSize: '24px', fontWeight: '800', color: '#e11d48' }}>
+            {summaryKpis.extraPicCount}
+          </div>
+          <span style={{ fontSize: '11px', color: '#9f1239' }}>
+            {summaryKpis.extraPicQty.toLocaleString()} items extra issued
+          </span>
+        </div>
       </div>
 
       {/* ── FILTER CONTROL PANEL (SCREEN ONLY) ─────────────────────────────────── */}
@@ -2544,339 +2813,361 @@ export default function AllIssuedAndAddedReport({
         background: 'var(--bg-secondary, #ffffff)',
         border: '1px solid var(--border-color, #e2e8f0)',
         borderRadius: '14px',
-        padding: '20px',
+        padding: '16px 20px',
         boxShadow: 'var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.05))',
         display: 'flex',
         flexDirection: 'column',
-        gap: '16px'
+        gap: '14px',
+        width: '100%',
+        boxSizing: 'border-box'
       }}>
-        {/* ROW 1: Movement Type Filter Pills (Scroll-wise) */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', width: '100%' }}>
-          <div
-            className="filter-scroll-container"
-            onWheel={(e) => {
-              if (e.deltaY !== 0 && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              overflowX: 'auto',
-              overflowY: 'hidden',
-              flexWrap: 'nowrap',
-              padding: '4px 2px 8px 2px',
-              flex: '1 1 auto',
-              minWidth: 0,
-              WebkitOverflowScrolling: 'touch',
-              scrollbarWidth: 'thin'
-            }}
-          >
-            <span style={{
-              fontSize: '12px',
-              fontWeight: '700',
-              color: '#64748b',
-              textTransform: 'uppercase',
-              marginRight: '4px',
-              flexShrink: 0,
-              whiteSpace: 'nowrap'
-            }}>
-              Filter By Type:
-            </span>
-
-            {[
-              { id: 'material_issue', label: 'Material Issue', icon: '⚡' },
-              { id: 'all', label: 'All Transactions', icon: '📋' },
-              { id: 'add_material', label: 'Add Material (Inward)', icon: '📥' },
-              { id: 'all_issues', label: 'All Issued Material', icon: '📤' },
-              { id: 'return_material', label: 'Material Return', icon: '🔄' },
-              { id: 'bone_issue', label: 'Bone Issue', icon: '🦴' },
-              { id: 'elastic_issue', label: 'Elastic Issue', icon: '🧵' },
-              { id: 'tape_issue', label: 'Tape Issue', icon: '📏' }
-            ].map(tab => {
-              const active = movementFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setMovementFilter(tab.id)}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: '20px',
-                    fontSize: '12px',
-                    fontWeight: active ? '700' : '600',
-                    border: active ? '1px solid #2563eb' : '1px solid var(--border-color, #cbd5e1)',
-                    background: active ? '#2563eb' : 'var(--bg-primary, #ffffff)',
-                    color: active ? '#ffffff' : 'var(--text-main, #334155)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    flexShrink: 0,
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s',
-                    boxShadow: active ? '0 2px 6px rgba(37, 99, 235, 0.25)' : 'none'
-                  }}
-                >
-                  <span>{tab.icon}</span>
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* View Mode Toggle: Table Register vs Daily Wise Grouped Accordion */}
-          {movementFilter !== 'material_issue' && (
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              flexShrink: 0,
-              background: 'var(--bg-primary, #f1f5f9)',
-              padding: '3px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-color, #e2e8f0)'
-            }}>
-              <button
-                onClick={() => setViewLayout('table')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: viewLayout === 'table' ? 'var(--bg-secondary, #ffffff)' : 'transparent',
-                  color: viewLayout === 'table' ? '#2563eb' : '#64748b',
-                  fontWeight: viewLayout === 'table' ? '700' : '600',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  boxShadow: viewLayout === 'table' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
-                }}
-              >
-                <LayoutGrid size={14} />
-                <span>Table View</span>
-              </button>
-
-              <button
-                onClick={() => setViewLayout('daily_grouped')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: viewLayout === 'daily_grouped' ? 'var(--bg-secondary, #ffffff)' : 'transparent',
-                  color: viewLayout === 'daily_grouped' ? '#2563eb' : '#64748b',
-                  fontWeight: viewLayout === 'daily_grouped' ? '700' : '600',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  boxShadow: viewLayout === 'daily_grouped' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
-                }}
-              >
-                <CalendarDays size={14} />
-                <span>Daily Wise Breakdown ({dailyGroups.length} Days)</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* ROW 2: DAILY WISE & DATE WISE FILTERS */}
-        {movementFilter !== 'material_issue' && (
-          <>
-          <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '14px',
-          paddingTop: '12px',
-          borderTop: '1px dashed var(--border-color, #e2e8f0)'
-        }}>
-          {/* Quick Date Pills (Scroll-wise) */}
-          <div
-            className="filter-scroll-container"
-            onWheel={(e) => {
-              if (e.deltaY !== 0 && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              overflowX: 'auto',
-              overflowY: 'hidden',
-              flexWrap: 'nowrap',
-              padding: '2px 2px 6px 2px',
-              flex: '1 1 auto',
-              minWidth: 0,
-              WebkitOverflowScrolling: 'touch',
-              scrollbarWidth: 'thin'
-            }}
-          >
-            <span style={{
-              fontSize: '12px',
-              fontWeight: '700',
-              color: '#64748b',
-              textTransform: 'uppercase',
-              marginRight: '4px',
-              flexShrink: 0,
-              whiteSpace: 'nowrap'
-            }}>
-              Daily / Date Wise:
-            </span>
-
-            {[
-              { id: 'all', label: 'All Dates' },
-              { id: 'today', label: 'Today (Daily)' },
-              { id: 'yesterday', label: 'Yesterday' },
-              { id: 'last7', label: 'Last 7 Days' },
-              { id: 'thisMonth', label: 'This Month' }
-            ].map(q => {
-              const active = quickDateFilter === q.id && !specificDate && !dateFrom && !dateTo;
-              return (
-                <button
-                  key={q.id}
-                  onClick={() => {
-                    setQuickDateFilter(q.id);
-                    setSpecificDate('');
-                    setDateFrom('');
-                    setDateTo('');
-                  }}
-                  style={{
-                    padding: '5px 12px',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    fontWeight: active ? '700' : '500',
-                    border: active ? '1px solid #0284c7' : '1px solid var(--border-color, #e2e8f0)',
-                    background: active ? '#0284c7' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--text-main, #334155)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    flexShrink: 0,
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s'
-                  }}
-                >
-                  {q.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Specific Day Picker & Custom Range Inputs */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            {/* Specific Single Day */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Specific Day:</span>
-              <input
-                type="date"
-                value={specificDate}
-                onChange={(e) => {
-                  setSpecificDate(e.target.value);
-                  setQuickDateFilter('custom');
-                }}
-                style={{
-                  height: '34px',
-                  padding: '0 8px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
-                  background: 'var(--bg-primary, #ffffff)',
-                  color: 'var(--text-main, #0f172a)',
-                  fontSize: '12px'
-                }}
-              />
-            </div>
-
-            {/* Custom Range: From -> To */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>From:</span>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
-                  setQuickDateFilter('custom');
-                  setSpecificDate('');
-                }}
-                style={{
-                  height: '34px',
-                  padding: '0 8px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
-                  background: 'var(--bg-primary, #ffffff)',
-                  color: 'var(--text-main, #0f172a)',
-                  fontSize: '12px'
-                }}
-              />
-              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>To:</span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setQuickDateFilter('custom');
-                  setSpecificDate('');
-                }}
-                style={{
-                  height: '34px',
-                  padding: '0 8px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
-                  background: 'var(--bg-primary, #ffffff)',
-                  color: 'var(--text-main, #0f172a)',
-                  fontSize: '12px'
-                }}
-              />
-            </div>
-
-            {(specificDate || dateFrom || dateTo || quickDateFilter !== 'all') && (
-              <button
-                onClick={() => {
-                  setQuickDateFilter('all');
-                  setSpecificDate('');
-                  setDateFrom('');
-                  setDateTo('');
-                }}
-                style={{
-                  height: '34px',
-                  padding: '0 10px',
-                  borderRadius: '8px',
-                  border: '1px solid #fecaca',
-                  background: '#fef2f2',
-                  color: '#dc2626',
-                  fontSize: '12px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
-                title="Reset Date Filters"
-              >
-                <X size={13} />
-                <span>Reset Dates</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* ROW 3: SEARCH BAR, DOWNLOAD DETAILS & SORT */}
+        {/* ROW 1: PRIMARY FILTERS (VERTICAL SELECT DROPDOWNS) & VIEW TOGGLE */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '12px',
-          paddingTop: '10px'
+          width: '100%'
+        }}>
+          {/* Left: Dropdown Select Filters */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}>
+            {/* 1. MOVEMENT TYPE - VERTICAL SELECT DROPDOWN */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                color: '#475569',
+                textTransform: 'uppercase',
+                letterSpacing: '0.6px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}>
+                <Filter size={13} color="#2563eb" />
+                <span>Filter By Type:</span>
+              </label>
+              <div style={{ position: 'relative' }}>
+                <select
+                  value={movementFilter}
+                  onChange={(e) => setMovementFilter(e.target.value)}
+                  style={{
+                    height: '38px',
+                    padding: '0 32px 0 12px',
+                    borderRadius: '10px',
+                    border: '2px solid #2563eb',
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    fontSize: '13px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    appearance: 'none',
+                    WebkitAppearance: 'none',
+                    boxShadow: '0 2px 5px rgba(37, 99, 235, 0.15)'
+                  }}
+                >
+                  <option value="material_issue">⚡ Material Issue (Floor Issue)</option>
+                  <option value="all">📋 All Transactions</option>
+                  <option value="add_material">📥 Add Material (Inward Stock)</option>
+                  <option value="all_issues">📤 All Issued Material</option>
+                  <option value="return_material">🔄 Material Return</option>
+                  <option value="extra_material_issue">➕ Extra Issue Material</option>
+                  <option value="bone_issue">🦴 Bone Issue</option>
+                  <option value="elastic_issue">🧵 Elastic Issue</option>
+                  <option value="tape_issue">📏 Tape Issue</option>
+                </select>
+                <ChevronDown size={14} color="#1d4ed8" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              </div>
+            </div>
+
+            {/* 2. DATE RANGE - VERTICAL SELECT DROPDOWN */}
+            {movementFilter !== 'material_issue' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <label style={{
+                  fontSize: '11px',
+                  fontWeight: '800',
+                  color: '#475569',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <CalendarIcon size={13} color="#0284c7" />
+                  <span>Date Range:</span>
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <select
+                    value={quickDateFilter}
+                    onChange={(e) => {
+                      setQuickDateFilter(e.target.value);
+                      if (e.target.value !== 'custom') {
+                        setSpecificDate('');
+                        setDateFrom('');
+                        setDateTo('');
+                      }
+                    }}
+                    style={{
+                      height: '38px',
+                      padding: '0 30px 0 12px',
+                      borderRadius: '10px',
+                      border: '1.5px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#0f172a',
+                      fontSize: '13px',
+                      fontWeight: '600',
+                      cursor: 'pointer',
+                      outline: 'none',
+                      appearance: 'none',
+                      WebkitAppearance: 'none'
+                    }}
+                  >
+                    <option value="all">📅 All Dates</option>
+                    <option value="today">📅 Today (Daily)</option>
+                    <option value="yesterday">📅 Yesterday</option>
+                    <option value="last7">📅 Last 7 Days</option>
+                    <option value="thisMonth">📅 This Month</option>
+                    <option value="custom">📅 Custom Date / Range</option>
+                  </select>
+                  <ChevronDown size={14} color="#64748b" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                </div>
+              </div>
+            )}
+
+            {/* 3. SORT SELECTOR */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '800', textTransform: 'uppercase' }}>Sort:</span>
+              <div style={{ position: 'relative' }}>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  style={{
+                    height: '38px',
+                    padding: '0 28px 0 10px',
+                    borderRadius: '10px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: '12.5px',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    appearance: 'none',
+                    WebkitAppearance: 'none'
+                  }}
+                >
+                  <option value="desc">Latest First</option>
+                  <option value="asc">Oldest First</option>
+                </select>
+                <ChevronDown size={13} color="#64748b" style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              </div>
+            </div>
+          </div>
+
+          {/* Right: View Mode Toggle (Table View vs Daily Breakdown) */}
+          {movementFilter !== 'material_issue' && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              background: '#f1f5f9',
+              padding: '3px',
+              borderRadius: '11px',
+              border: '1px solid #e2e8f0'
+            }}>
+              <button
+                onClick={() => setViewLayout('table')}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: viewLayout === 'table' ? '#ffffff' : 'transparent',
+                  color: viewLayout === 'table' ? '#2563eb' : '#64748b',
+                  fontWeight: viewLayout === 'table' ? '700' : '600',
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: viewLayout === 'table' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s'
+                }}
+              >
+                <LayoutGrid size={15} />
+                <span>Table View</span>
+              </button>
+
+              <button
+                onClick={() => setViewLayout('daily_grouped')}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: viewLayout === 'daily_grouped' ? '#ffffff' : 'transparent',
+                  color: viewLayout === 'daily_grouped' ? '#2563eb' : '#64748b',
+                  fontWeight: viewLayout === 'daily_grouped' ? '700' : '600',
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: viewLayout === 'daily_grouped' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s'
+                }}
+              >
+                <CalendarDays size={15} />
+                <span>Daily Wise ({dailyGroups.length} Days)</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* ROW 2: CUSTOM DATE INPUTS & ACTIVE FILTER BAR */}
+        {movementFilter !== 'material_issue' && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+            paddingTop: '10px',
+            borderTop: '1px dashed #e2e8f0'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              {/* Specific Single Day */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '700' }}>Specific Day:</span>
+                <input
+                  type="date"
+                  value={specificDate}
+                  onChange={(e) => {
+                    setSpecificDate(e.target.value);
+                    setQuickDateFilter('custom');
+                  }}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: '12.5px',
+                    fontWeight: '600'
+                  }}
+                />
+              </div>
+
+              <div style={{ width: '1px', height: '20px', background: '#e2e8f0' }} />
+
+              {/* Custom Range: From -> To */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '700' }}>From:</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    setQuickDateFilter('custom');
+                    setSpecificDate('');
+                  }}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: '12.5px',
+                    fontWeight: '600'
+                  }}
+                />
+                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '700' }}>To:</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setQuickDateFilter('custom');
+                    setSpecificDate('');
+                  }}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: '12.5px',
+                    fontWeight: '600'
+                  }}
+                />
+              </div>
+
+              {(specificDate || dateFrom || dateTo || quickDateFilter !== 'all') && (
+                <button
+                  onClick={() => {
+                    setQuickDateFilter('all');
+                    setSpecificDate('');
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  style={{
+                    height: '34px',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #fecaca',
+                    background: '#fef2f2',
+                    color: '#dc2626',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px'
+                  }}
+                  title="Reset Date Filters"
+                >
+                  <X size={13} />
+                  <span>Reset Dates</span>
+                </button>
+              )}
+            </div>
+
+            {/* Showing Record Badge */}
+            <div style={{
+              fontSize: '12px',
+              fontWeight: '700',
+              color: '#475569',
+              background: '#f8fafc',
+              padding: '6px 14px',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0'
+            }}>
+              Filtered: <strong style={{ color: '#2563eb' }}>{filteredRecords.length}</strong> records
+            </div>
+          </div>
+        )}
+
+        {/* ROW 3: SEARCH BAR & EXPORT / PRINT ACTIONS */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px',
+          paddingTop: '6px'
         }}>
           {/* Live Search Input */}
           <div style={{
             position: 'relative',
-            flex: '1 1 260px',
-            maxWidth: '460px'
+            flex: '1 1 280px',
+            minWidth: '220px',
+            maxWidth: '480px'
           }}>
             <Search size={16} style={{
               position: 'absolute',
@@ -2887,7 +3178,7 @@ export default function AllIssuedAndAddedReport({
             }} />
             <input
               type="text"
-              placeholder="Search by Material Name, Item Code, Lot #, PO #, Slip #, Receiver, Issuer, Supplier..."
+              placeholder="Search by Material Name, Item Code, Lot #, PO #, Slip #, Receiver, Issuer..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -2896,9 +3187,9 @@ export default function AllIssuedAndAddedReport({
                 paddingLeft: '36px',
                 paddingRight: searchQuery ? '32px' : '12px',
                 borderRadius: '10px',
-                border: '1px solid var(--border-color, #cbd5e1)',
-                background: 'var(--bg-primary, #ffffff)',
-                color: 'var(--text-main, #0f172a)',
+                border: '1.5px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#0f172a',
                 fontSize: '13px',
                 outline: 'none',
                 boxSizing: 'border-box'
@@ -2923,129 +3214,7 @@ export default function AllIssuedAndAddedReport({
               </button>
             )}
           </div>
-
-          {/* DOWNLOAD DETAILS BUTTONS (Directly on Toolbar!) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              onClick={exportToExcel}
-              style={{
-                height: '38px',
-                padding: '0 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#10b981',
-                color: '#ffffff',
-                fontSize: '13px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                boxShadow: '0 2px 8px rgba(16, 185, 129, 0.35)',
-                transition: 'all 0.15s'
-              }}
-              title="Download all filtered transaction details to Excel (.xlsx)"
-            >
-              <FileSpreadsheet size={16} />
-              <span>Download Details (Excel)</span>
-            </button>
-
-            <button
-              onClick={() => downloadReportPdf(true)}
-              style={{
-                height: '38px',
-                padding: '0 14px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#dc2626',
-                color: '#ffffff',
-                fontSize: '13px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 2px 8px rgba(220, 38, 38, 0.3)',
-                transition: 'all 0.15s'
-              }}
-              title="Download full report as Black & White Ink-Saver PDF"
-            >
-              <FileText size={15} />
-              <span>Download B&amp;W PDF</span>
-            </button>
-
-            <button
-              onClick={() => handlePrint(true)}
-              style={{
-                height: '38px',
-                padding: '0 14px',
-                borderRadius: '10px',
-                border: '1px solid #000000',
-                background: '#000000',
-                color: '#ffffff',
-                fontSize: '13px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
-                transition: 'all 0.15s'
-              }}
-              title="Print report in high-contrast Black & White"
-            >
-              <Printer size={15} />
-              <span>Print Report (B&amp;W)</span>
-            </button>
-
-            <button
-              onClick={exportToCsv}
-              style={{
-                height: '38px',
-                padding: '0 12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color, #cbd5e1)',
-                background: 'var(--bg-secondary, #ffffff)',
-                color: 'var(--text-main, #334155)',
-                fontSize: '12px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}
-              title="Download details as CSV"
-            >
-              <Download size={14} />
-              <span>CSV</span>
-            </button>
-          </div>
-
-          {/* Sort Order Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Sort:</span>
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value)}
-              style={{
-                height: '38px',
-                padding: '0 12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color, #cbd5e1)',
-                background: 'var(--bg-secondary, #ffffff)',
-                color: 'var(--text-main, #0f172a)',
-                fontSize: '13px',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              <option value="desc">Latest First (Newest)</option>
-              <option value="asc">Oldest First</option>
-            </select>
-          </div>
         </div>
-        </>
-      )}
       </div>
 
       {/* ── REPORT CONTENT (TABLE OR DAILY ACCORDION VIEW OR MATERIAL ISSUE CHALLAN REGISTER) ── */}
@@ -3306,11 +3475,14 @@ export default function AllIssuedAndAddedReport({
                   className={`daily-group-body ${isCollapsed ? 'collapsed-screen-only' : ''}`}
                   style={{
                     display: isCollapsed ? 'none' : 'block',
-                    overflowX: 'auto'
+                    overflowX: 'auto',
+                    width: '100%',
+                    WebkitOverflowScrolling: 'touch'
                   }}
                 >
                   <table style={{
                     width: '100%',
+                    minWidth: '1100px',
                     borderCollapse: 'collapse',
                     fontSize: '12px',
                     textAlign: 'left'
@@ -3326,17 +3498,17 @@ export default function AllIssuedAndAddedReport({
                           textTransform: 'uppercase',
                           letterSpacing: '0.6px'
                         }}>
-                          <th style={{ padding: '10px 14px', width: '110px' }}># / ITEM CODE</th>
-                          <th style={{ padding: '10px 14px', width: '50px' }}>IMAGE</th>
-                          <th style={{ padding: '10px 14px', width: '120px' }}>TIME</th>
-                          <th style={{ padding: '10px 14px', width: '90px' }}>PO NUMBER</th>
-                          <th style={{ padding: '10px 14px', minWidth: '180px' }}>MATERIAL NAME</th>
-                          <th style={{ padding: '10px 14px', width: '130px' }}>CATEGORY</th>
-                          <th style={{ padding: '10px 14px', width: '160px' }}>QUANTITY (PIECES)</th>
-                          <th style={{ padding: '10px 14px', width: '130px' }}>BRAND NAME</th>
-                          <th style={{ padding: '10px 14px', width: '160px' }}>LOCATION</th>
-                          <th style={{ padding: '10px 14px', width: '120px', textAlign: 'center' }}>STATUS</th>
-                          <th className="no-print action-col" style={{ padding: '10px 14px', width: '90px', textAlign: 'center' }}>ACTION</th>
+                          <th style={{ padding: '10px 14px', width: '110px', whiteSpace: 'nowrap' }}># / ITEM CODE</th>
+                          <th style={{ padding: '10px 14px', width: '50px', whiteSpace: 'nowrap' }}>IMAGE</th>
+                          <th style={{ padding: '10px 14px', width: '120px', whiteSpace: 'nowrap' }}>TIME</th>
+                          <th style={{ padding: '10px 14px', width: '90px', whiteSpace: 'nowrap' }}>PO NUMBER</th>
+                          <th style={{ padding: '10px 14px', minWidth: '180px', whiteSpace: 'nowrap' }}>MATERIAL NAME</th>
+                          <th style={{ padding: '10px 14px', width: '130px', whiteSpace: 'nowrap' }}>CATEGORY</th>
+                          <th style={{ padding: '10px 14px', width: '140px', whiteSpace: 'nowrap' }}>QUANTITY</th>
+                          <th style={{ padding: '10px 14px', width: '130px', whiteSpace: 'nowrap' }}>BRAND NAME</th>
+                          <th style={{ padding: '10px 14px', width: '160px', whiteSpace: 'nowrap' }}>LOCATION</th>
+                          <th style={{ padding: '10px 14px', width: '120px', textAlign: 'center', whiteSpace: 'nowrap' }}>STATUS</th>
+                          <th className="no-print action-col" style={{ padding: '10px 14px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>ACTION</th>
                         </tr>
                       ) : (
                         <tr style={{
@@ -3348,16 +3520,16 @@ export default function AllIssuedAndAddedReport({
                           textTransform: 'uppercase',
                           letterSpacing: '0.05em'
                         }}>
-                          <th style={{ padding: '10px 14px' }}>Time</th>
-                          <th style={{ padding: '10px 14px' }}>Type</th>
-                          <th style={{ padding: '10px 14px' }}>Doc / Slip #</th>
-                          <th style={{ padding: '10px 14px' }}>Material Item</th>
-                          <th style={{ padding: '10px 14px' }}>Lot # / PO #</th>
-                          <th style={{ padding: '10px 14px' }}>Quantity</th>
-                          <th style={{ padding: '10px 14px' }}>Issued To / Receiver</th>
-                          <th style={{ padding: '10px 14px' }}>Issued By / Incharge</th>
-                          <th style={{ padding: '10px 14px' }}>Remarks</th>
-                          <th className="no-print action-col" style={{ padding: '10px 14px', textAlign: 'center' }}>Action</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Time</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Type</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Doc / Slip #</th>
+                          <th style={{ padding: '10px 14px', minWidth: '180px', whiteSpace: 'nowrap' }}>Material Item</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Lot # / PO #</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Quantity</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Issued To / Receiver</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Issued By / Incharge</th>
+                          <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Remarks</th>
+                          <th className="no-print action-col" style={{ padding: '10px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                         </tr>
                       )}
                     </thead>
@@ -3527,12 +3699,6 @@ export default function AllIssuedAndAddedReport({
                                   {Number(r.extraDetails?.packets || r.raw?.packets) > 1 && (
                                     <div style={{ fontSize: '10px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
                                       📦 {r.extraDetails?.packets || r.raw?.packets} Pkts
-                                    </div>
-                                  )}
-                                  {itemRate > 0 && (
-                                    <div style={{ fontSize: '10.5px', color: '#059669', fontWeight: '700', marginTop: '2px' }}>
-                                      @ ₹{itemRate}/unit
-                                      {itemQty > 0 && ` (₹${itemTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })})`}
                                     </div>
                                   )}
                                 </td>
@@ -3852,9 +4018,10 @@ export default function AllIssuedAndAddedReport({
             </div>
           </div>
 
-          <div style={{ overflowX: 'auto', maxHeight: '720px' }}>
+          <div style={{ overflowX: 'auto', maxHeight: '720px', width: '100%', WebkitOverflowScrolling: 'touch' }}>
             <table style={{
               width: '100%',
+              minWidth: '1100px',
               borderCollapse: 'collapse',
               fontSize: '12px',
               textAlign: 'left'
@@ -3870,17 +4037,17 @@ export default function AllIssuedAndAddedReport({
                     textTransform: 'uppercase',
                     letterSpacing: '0.6px'
                   }}>
-                    <th style={{ padding: '14px 16px', width: '120px' }}># / ITEM CODE</th>
-                    <th style={{ padding: '10px 14px', width: '60px' }}>IMAGE</th>
-                    <th style={{ padding: '14px 16px', width: '130px' }}>TIME</th>
-                    <th style={{ padding: '14px 16px', width: '100px' }}>PO NUMBER</th>
-                    <th style={{ padding: '14px 16px', minWidth: '190px' }}>MATERIAL NAME</th>
-                    <th style={{ padding: '14px 16px', width: '140px' }}>CATEGORY</th>
-                    <th style={{ padding: '14px 16px', width: '170px' }}>QUANTITY (PIECES)</th>
-                    <th style={{ padding: '14px 16px', width: '140px' }}>BRAND NAME</th>
-                    <th style={{ padding: '14px 16px', width: '180px' }}>LOCATION</th>
-                    <th style={{ padding: '14px 16px', width: '130px', textAlign: 'center' }}>STATUS</th>
-                    <th className="no-print action-col" style={{ padding: '14px 16px', width: '90px', textAlign: 'center' }}>ACTION</th>
+                    <th style={{ padding: '14px 16px', width: '120px', whiteSpace: 'nowrap' }}># / ITEM CODE</th>
+                    <th style={{ padding: '10px 14px', width: '60px', whiteSpace: 'nowrap' }}>IMAGE</th>
+                    <th style={{ padding: '14px 16px', width: '130px', whiteSpace: 'nowrap' }}>TIME</th>
+                    <th style={{ padding: '14px 16px', width: '100px', whiteSpace: 'nowrap' }}>PO NUMBER</th>
+                    <th style={{ padding: '14px 16px', minWidth: '190px', whiteSpace: 'nowrap' }}>MATERIAL NAME</th>
+                    <th style={{ padding: '14px 16px', width: '140px', whiteSpace: 'nowrap' }}>CATEGORY</th>
+                    <th style={{ padding: '14px 16px', width: '170px', whiteSpace: 'nowrap' }}>QUANTITY</th>
+                    <th style={{ padding: '14px 16px', width: '140px', whiteSpace: 'nowrap' }}>BRAND NAME</th>
+                    <th style={{ padding: '14px 16px', width: '180px', whiteSpace: 'nowrap' }}>LOCATION</th>
+                    <th style={{ padding: '14px 16px', width: '130px', textAlign: 'center', whiteSpace: 'nowrap' }}>STATUS</th>
+                    <th className="no-print action-col" style={{ padding: '14px 16px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>ACTION</th>
                   </tr>
                 ) : (
                   <tr style={{
@@ -4073,12 +4240,6 @@ export default function AllIssuedAndAddedReport({
                           {Number(r.extraDetails?.packets || r.raw?.packets) > 1 && (
                             <div style={{ fontSize: '10.5px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
                               📦 {r.extraDetails?.packets || r.raw?.packets} Pkts
-                            </div>
-                          )}
-                          {itemRate > 0 && (
-                            <div style={{ fontSize: '11px', color: '#059669', fontWeight: '700', marginTop: '2px' }}>
-                              @ ₹{itemRate}/unit
-                              {itemQty > 0 && ` (₹${itemTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })})`}
                             </div>
                           )}
                         </td>
@@ -4616,12 +4777,6 @@ export default function AllIssuedAndAddedReport({
                   </div>
                 )}
 
-                {Number(selectedRecord.rate) > 0 && (
-                  <div style={{ padding: '10px', background: 'var(--bg-primary, #f8fafc)', borderRadius: '8px' }}>
-                    <span style={{ color: '#64748b', fontSize: '11px', display: 'block' }}>Unit Rate &amp; Total</span>
-                    <strong style={{ color: '#059669' }}>₹{selectedRecord.rate}/unit (Total: ₹{(Number(selectedRecord.rate) * Number(selectedRecord.qty || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })})</strong>
-                  </div>
-                )}
               </div>
 
               {/* Remarks / Reason */}

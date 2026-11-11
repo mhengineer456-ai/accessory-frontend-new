@@ -11,7 +11,7 @@ import { jsPDF } from 'jspdf';
 import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl, computeEffectiveFactor, getMultiplierFormulaText } from '../utils/designHelpers';
 import SmartSelectWithManual from './SmartSelectWithManual';
-import { SearchableMaterialDropdown } from './WithoutBomMaterialIssueView';
+import { SearchableMaterialDropdown, getMaterialBrand } from './WithoutBomMaterialIssueView';
 
 // ── Accessory Unit Normalizer: Mtr, Roll, Pcs, Box, Pkt, Cone, Kg, etc. ──
 export const normalizeAccUnit = (rawUnit) => {
@@ -1579,6 +1579,20 @@ export default function ElasticIssueView({
     }));
   };
 
+  // Get Material Photo for display
+  const getMaterialPhoto = (m) => {
+    if (!m) return '';
+    const direct = m.imageUrl || m.photo || m.image || m.imgUrl || m.pic;
+    if (direct) return getCleanImageUrl(direct);
+    const mId = m.materialId || m.id;
+    const match = (materials || []).find(mat => String(mat.id) === String(mId));
+    if (match) {
+      const mDirect = match.imageUrl || match.photo || match.image || match.imgUrl || match.pic;
+      if (mDirect) return getCleanImageUrl(mDirect);
+    }
+    return '';
+  };
+
   // Handle Material Selection for Row
   const handleSelectOtherRowMaterial = (rowId, materialId) => {
     const mat = (materials || []).find(m => String(m.id) === String(materialId));
@@ -1590,6 +1604,7 @@ export default function ElasticIssueView({
           materialId: '',
           materialName: '',
           itemCode: '',
+          brand: '',
           imageUrl: '',
           color: '',
           unit: 'Mtr',
@@ -1604,6 +1619,7 @@ export default function ElasticIssueView({
         materialName: mat.name,
         itemCode: formatItemCode(mat, null, materials) || mat.itemCode || '',
         imageUrl: mat.imageUrl || mat.image || mat.photo || mat.imgUrl || '',
+        brand: getMaterialBrand(mat) || mat.brand || '',
         color: mat.color || mat.shade || '',
         unit: mat.unit || 'Mtr',
         availableStock: rackStock,
@@ -4912,49 +4928,6 @@ export default function ElasticIssueView({
                   </button>
                 </div>
 
-                {/* Approved BOM Lots Quick Selector */}
-                {approvedDesignsList.length > 0 && (
-                  <div style={{
-                    marginTop: '12px',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    background: 'rgba(5, 150, 105, 0.06)',
-                    border: '1px solid rgba(5, 150, 105, 0.25)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    flexWrap: 'wrap'
-                  }}>
-                    <span style={{ fontSize: '11.5px', color: '#047857', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <ShieldCheck size={14} /> Ready to Issue (Approved BOM Lots):
-                    </span>
-                    {approvedDesignsList.slice(0, 8).map(d => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => { setSearchLotInput(d.id); handleSearchLot(d.id); }}
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #86efac',
-                          background: (lotDetails?.lotNo === d.id || searchLotInput === d.id) ? '#059669' : '#ffffff',
-                          color: (lotDetails?.lotNo === d.id || searchLotInput === d.id) ? '#ffffff' : '#047857',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-                        }}
-                      >
-                        <span>LOT #{d.id}</span>
-                        <span style={{ opacity: 0.8, fontSize: '10px' }}>({d.style || 'Garment'})</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 {/* Recent suggestions */}
                 {recentLots.length > 0 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
@@ -5964,10 +5937,11 @@ export default function ElasticIssueView({
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
                         <thead>
                           <tr style={{ background: '#0f172a', color: '#ffffff', fontWeight: '800', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
-                            <th style={{ padding: '10px 12px', width: '38px', textAlign: 'center' }}>#</th>
-                            <th style={{ padding: '10px 12px', width: '160px' }}>
+                            <th style={{ padding: '10px 8px', width: '38px', textAlign: 'center', verticalAlign: 'middle' }}>#</th>
+                            <th style={{ padding: '10px 12px', minWidth: '260px', verticalAlign: 'middle' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span>COMPONENT / TYPE</span>
+                                <span style={{ fontSize: '10px', color: '#cbd5e1', fontWeight: '700' }}>({otherItems.length})</span>
                                 {customOtherComponentTypes.length > 0 && (
                                   <button
                                     type="button"
@@ -5993,39 +5967,42 @@ export default function ElasticIssueView({
                                 )}
                               </div>
                             </th>
-                            <th style={{ padding: '10px 10px', minWidth: '260px' }}>STORE MATERIAL ITEM</th>
-                            <th style={{ padding: '10px 8px', width: '105px', textAlign: 'center' }}>CURRENT STOCK</th>
-                            <th style={{ padding: '10px 8px', width: '110px', textAlign: 'center' }}>
+                            <th style={{ padding: '10px 8px', width: '120px', textAlign: 'center', verticalAlign: 'middle' }}>CURRENT STOCK</th>
+                            <th style={{ padding: '10px 8px', width: '110px', textAlign: 'center', verticalAlign: 'middle' }}>
                               <div>CUTTING QTY</div>
                               <div style={{ fontSize: '9px', opacity: 0.85, fontWeight: '600', textTransform: 'none' }}>(Cutting Pcs)</div>
                             </th>
-                            <th style={{ padding: '10px 8px', width: '135px', textAlign: 'center' }}>
+                            <th style={{ padding: '10px 8px', width: '135px', textAlign: 'center', verticalAlign: 'middle' }}>
                               <div>MULTIPLIER / DIVIDE</div>
                               <div style={{ fontSize: '9px', opacity: 0.85, fontWeight: '600', textTransform: 'none' }}>(&times; or &divide; | e.g. 1/12)</div>
                             </th>
-                            <th style={{ padding: '10px 8px', width: '140px', textAlign: 'right' }}>
+                            <th style={{ padding: '10px 8px', width: '130px', textAlign: 'center', verticalAlign: 'middle' }}>
                               <div>TOTAL ISSUE QTY</div>
                               <div style={{ fontSize: '9px', color: '#a5b4fc', fontWeight: '700', textTransform: 'none' }}>(Base &times; Mult / Div)</div>
                             </th>
-                            <th style={{ padding: '10px 8px', width: '75px', textAlign: 'center' }}>UNIT</th>
-                            <th style={{ padding: '10px 8px', width: '100px', textAlign: 'right' }}>BALANCE</th>
-                            <th style={{ padding: '10px 8px', width: '42px', textAlign: 'center' }}></th>
+                            <th style={{ padding: '10px 8px', width: '80px', textAlign: 'center', verticalAlign: 'middle' }}>UNIT</th>
+                            <th style={{ padding: '10px 8px', width: '120px', textAlign: 'center', verticalAlign: 'middle' }}>BALANCE</th>
+                            <th style={{ padding: '10px 8px', width: '50px', textAlign: 'center', verticalAlign: 'middle' }}>ACTION</th>
                           </tr>
                         </thead>
                         <tbody>
                           {otherItems.map((item, idx) => {
                             const balance = Math.round(((item.availableStock || 0) - (Number(item.totalQty) || 0)) * 100) / 100;
                             const isShortage = item.materialId && balance < 0;
+                            const photoUrl = getMaterialPhoto(item);
 
                             return (
                               <tr key={item.id} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
                                 {/* Sequence # */}
-                                <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: '800', color: '#94a3b8' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 12px', textAlign: 'center', fontWeight: '800', color: '#94a3b8' }}>
                                   {idx + 1}
                                 </td>
 
-                                {/* Component Type */}
-                                <td style={{ padding: '10px 12px' }}>
+                                {/* Component / Type & Store Material Item */}
+                                <td style={{ verticalAlign: 'middle', padding: '10px 12px' }}>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    {/* Row 1: Component Selector OR Custom Type Input */}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                   {item.isCustomType ? (
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                                       <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
@@ -6050,7 +6027,8 @@ export default function ElasticIssueView({
                                           }}
                                           style={{
                                             width: '100%',
-                                            padding: '6px 8px',
+                                            height: '36px',
+                                            padding: '0 8px',
                                             borderRadius: '6px',
                                             border: '1.5px solid #ea580c',
                                             background: '#fff7ed',
@@ -6071,13 +6049,15 @@ export default function ElasticIssueView({
                                             border: 'none',
                                             borderRadius: '5px',
                                             cursor: 'pointer',
-                                            padding: '5px 8px',
+                                            padding: '0 10px',
+                                            height: '36px',
                                             fontSize: '11px',
                                             fontWeight: '800',
                                             whiteSpace: 'nowrap',
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: '2px'
+                                            gap: '2px',
+                                            boxSizing: 'border-box'
                                           }}
                                         >
                                           ✓ Add
@@ -6095,9 +6075,14 @@ export default function ElasticIssueView({
                                             border: '1px solid #cbd5e1',
                                             borderRadius: '5px',
                                             cursor: 'pointer',
-                                            padding: '5px 7px',
-                                            fontSize: '11px',
-                                            color: '#64748b'
+                                            padding: '0 8px',
+                                            height: '36px',
+                                            fontSize: '12px',
+                                            color: '#64748b',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            boxSizing: 'border-box'
                                           }}
                                         >
                                           ✕
@@ -6133,14 +6118,17 @@ export default function ElasticIssueView({
                                       }}
                                       style={{
                                         width: '100%',
-                                        padding: '6px 8px',
+                                        height: '36px',
+                                        minHeight: '36px',
+                                        padding: '0 8px',
                                         borderRadius: '6px',
                                         border: !item.componentType ? '1.5px dashed #ea580c' : '1.5px solid #cbd5e1',
                                         fontSize: '12px',
                                         fontWeight: '700',
                                         background: !item.componentType ? '#fff7ed' : '#ffffff',
                                         color: !item.componentType ? '#c2410c' : '#0f172a',
-                                        boxSizing: 'border-box'
+                                        boxSizing: 'border-box',
+                                        cursor: 'pointer'
                                       }}
                                     >
                                       {otherComponentTypeOptions.map(opt => (
@@ -6157,165 +6145,243 @@ export default function ElasticIssueView({
                                       ))}
                                     </select>
                                   )}
-                                </td>
+                                </div>
 
-                                {/* Material Item Selector or Manual Entry */}
-                                <td style={{ padding: '8px 12px' }}>
-                                  {item.entryMode === 'manual' ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                        <input
-                                          type="text"
-                                          placeholder="✏️ Type Material Name (e.g. 5mm White Dori)..."
-                                          value={item.materialName || ''}
-                                          onChange={(e) => handleUpdateOtherItem(item.id, 'materialName', e.target.value)}
-                                          style={{
-                                            flex: 1,
-                                            padding: '6px 8px',
-                                            borderRadius: '6px',
-                                            border: '1.5px solid #ea580c',
-                                            background: '#fff7ed',
-                                            fontSize: '12px',
-                                            fontWeight: '700',
-                                            color: '#0f172a',
-                                            boxSizing: 'border-box'
-                                          }}
-                                          autoFocus
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            handleUpdateOtherItem(item.id, 'entryMode', 'choose');
-                                            handleUpdateOtherItem(item.id, 'materialName', '');
-                                          }}
-                                          title="Switch back to Store Inventory"
-                                          style={{
-                                            padding: '5px 8px',
-                                            fontSize: '11px',
-                                            borderRadius: '6px',
-                                            border: '1px solid #cbd5e1',
-                                            background: '#f8fafc',
-                                            color: '#475569',
-                                            cursor: 'pointer',
-                                            fontWeight: '700',
-                                            whiteSpace: 'nowrap'
-                                          }}
-                                        >
-                                          📋 Inventory
-                                        </button>
-                                      </div>
-                                      <div style={{ display: 'flex', gap: '4px' }}>
-                                        <input
-                                          type="text"
-                                          placeholder="Color / Shade (optional)"
-                                          value={item.color || ''}
-                                          onChange={(e) => handleUpdateOtherItem(item.id, 'color', e.target.value)}
-                                          style={{
-                                            flex: 1,
-                                            padding: '4px 6px',
-                                            borderRadius: '4px',
-                                            border: '1px solid #cbd5e1',
-                                            fontSize: '11px',
-                                            background: '#ffffff',
-                                            boxSizing: 'border-box'
-                                          }}
-                                        />
-                                        <input
-                                          type="text"
-                                          placeholder="Item Code (optional)"
-                                          value={item.itemCode || ''}
-                                          onChange={(e) => handleUpdateOtherItem(item.id, 'itemCode', e.target.value)}
-                                          style={{
-                                            flex: 1,
-                                            padding: '4px 6px',
-                                            borderRadius: '4px',
-                                            border: '1px solid #cbd5e1',
-                                            fontSize: '11px',
-                                            background: '#ffffff',
-                                            boxSizing: 'border-box'
-                                          }}
-                                        />
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        <SearchableMaterialDropdown
-                                          materials={materials}
-                                          value={item.materialId}
-                                          componentType={item.isCustomType ? (item.customComponentType || '') : item.componentType}
-                                          onChange={(matId) => handleSelectOtherRowMaterial(item.id, matId)}
-                                          onSwitchToManual={() => {
-                                            handleUpdateOtherItem(item.id, 'entryMode', 'manual');
-                                            handleUpdateOtherItem(item.id, 'materialId', '');
-                                            handleUpdateOtherItem(item.id, 'availableStock', 0);
-                                          }}
-                                          placeholder="🔍 Search & Choose Material (Name / Code)..."
-                                        />
-                                      </div>
+                                {/* Row 2: Searchable Material Dropdown OR Manual Entry OR Selected Material Card */}
+                                {item.entryMode === 'manual' ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                      <input
+                                        type="text"
+                                        placeholder="✏️ Type Material Name (e.g. 5mm White Dori)..."
+                                        value={item.materialName || ''}
+                                        onChange={(e) => handleUpdateOtherItem(item.id, 'materialName', e.target.value)}
+                                        style={{
+                                          flex: 1,
+                                          height: '32px',
+                                          padding: '0 8px',
+                                          borderRadius: '6px',
+                                          border: '1.5px solid #ea580c',
+                                          background: '#fff7ed',
+                                          fontSize: '12px',
+                                          fontWeight: '700',
+                                          color: '#0f172a',
+                                          boxSizing: 'border-box'
+                                        }}
+                                        autoFocus
+                                      />
                                       <button
                                         type="button"
                                         onClick={() => {
+                                          handleUpdateOtherItem(item.id, 'entryMode', 'choose');
+                                          handleUpdateOtherItem(item.id, 'materialName', '');
+                                          handleUpdateOtherItem(item.id, 'materialId', '');
+                                          handleUpdateOtherItem(item.id, 'itemCode', '');
+                                        }}
+                                        title="Switch back to Store Inventory"
+                                        style={{
+                                          padding: '0 8px',
+                                          height: '32px',
+                                          fontSize: '10.5px',
+                                          borderRadius: '5px',
+                                          border: '1.5px solid #cbd5e1',
+                                          background: '#ffffff',
+                                          color: '#0284c7',
+                                          cursor: 'pointer',
+                                          fontWeight: '700',
+                                          whiteSpace: 'nowrap'
+                                        }}
+                                      >
+                                        📋 Choose Stock
+                                      </button>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '4px' }}>
+                                      <input
+                                        type="text"
+                                        placeholder="Color / Shade (optional)"
+                                        value={item.color || ''}
+                                        onChange={(e) => handleUpdateOtherItem(item.id, 'color', e.target.value)}
+                                        style={{
+                                          flex: 1,
+                                          padding: '4px 6px',
+                                          borderRadius: '4px',
+                                          border: '1px solid #cbd5e1',
+                                          fontSize: '11px',
+                                          background: '#ffffff',
+                                          boxSizing: 'border-box'
+                                        }}
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Item Code (optional)"
+                                        value={item.itemCode || ''}
+                                        onChange={(e) => handleUpdateOtherItem(item.id, 'itemCode', e.target.value)}
+                                        style={{
+                                          flex: 1,
+                                          padding: '4px 6px',
+                                          borderRadius: '4px',
+                                          border: '1px solid #cbd5e1',
+                                          fontSize: '11px',
+                                          background: '#ffffff',
+                                          boxSizing: 'border-box'
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : item.materialId ? (
+                                  <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    background: '#f8fafc',
+                                    border: '1px solid #cbd5e1',
+                                    borderRadius: '6px',
+                                    padding: '4px 8px',
+                                    gap: '8px'
+                                  }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                                      {photoUrl ? (
+                                        <img
+                                          src={photoUrl}
+                                          alt={item.materialName}
+                                          style={{ width: '28px', height: '28px', borderRadius: '4px', objectFit: 'cover', border: '1px solid #cbd5e1' }}
+                                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                        />
+                                      ) : (
+                                        <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', flexShrink: 0 }}>
+                                          <Package size={14} />
+                                        </div>
+                                      )}
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                          {item.materialName}
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                          {item.itemCode && (
+                                            <span style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px', fontFamily: 'monospace', fontWeight: '700' }}>
+                                              {item.itemCode}
+                                            </span>
+                                          )}
+                                          {(item.brand || getMaterialBrand(item)) && (
+                                            <span style={{ fontSize: '10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
+                                              🏢 {item.brand || getMaterialBrand(item)}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleUpdateOtherItem(item.id, 'materialId', '');
+                                        handleUpdateOtherItem(item.id, 'materialName', '');
+                                        handleUpdateOtherItem(item.id, 'itemCode', '');
+                                        handleUpdateOtherItem(item.id, 'imageUrl', '');
+                                        handleUpdateOtherItem(item.id, 'availableStock', 0);
+                                      }}
+                                      title="Change material"
+                                      style={{
+                                        fontSize: '10.5px',
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        border: '1px solid #cbd5e1',
+                                        background: '#ffffff',
+                                        color: '#0284c7',
+                                        cursor: 'pointer',
+                                        fontWeight: '700',
+                                        flexShrink: 0
+                                      }}
+                                    >
+                                      Change
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <SearchableMaterialDropdown
+                                        materials={materials}
+                                        value={item.materialId}
+                                        componentType={item.isCustomType ? (item.customComponentType || '') : item.componentType}
+                                        onChange={(matId) => handleSelectOtherRowMaterial(item.id, matId)}
+                                        onSwitchToManual={() => {
                                           handleUpdateOtherItem(item.id, 'entryMode', 'manual');
                                           handleUpdateOtherItem(item.id, 'materialId', '');
                                           handleUpdateOtherItem(item.id, 'availableStock', 0);
                                         }}
-                                        title="Type custom material manually"
-                                        style={{
-                                          padding: '5px 8px',
-                                          fontSize: '11px',
-                                          borderRadius: '6px',
-                                          border: '1.5px dashed #ea580c',
-                                          background: '#fff7ed',
-                                          color: '#c2410c',
-                                          cursor: 'pointer',
-                                          fontWeight: '700',
-                                          whiteSpace: 'nowrap',
-                                          flexShrink: 0
-                                        }}
-                                      >
-                                        ✏️ Manual
-                                      </button>
+                                        placeholder={item.componentType ? `🔍 Select ${item.componentType}...` : "⚠️ Choose Category / Component First..."}
+                                      />
                                     </div>
-                                  )}
-                                </td>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleUpdateOtherItem(item.id, 'entryMode', 'manual');
+                                        handleUpdateOtherItem(item.id, 'materialId', '');
+                                        handleUpdateOtherItem(item.id, 'availableStock', 0);
+                                      }}
+                                      title="Type custom material manually"
+                                      style={{
+                                        padding: '0 10px',
+                                        height: '36px',
+                                        fontSize: '11px',
+                                        borderRadius: '6px',
+                                        border: '1.5px dashed #ea580c',
+                                        background: '#fff7ed',
+                                        color: '#c2410c',
+                                        cursor: 'pointer',
+                                        fontWeight: '700',
+                                        whiteSpace: 'nowrap',
+                                        flexShrink: 0,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    >
+                                      ✏️ Manual
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
 
                                 {/* Current Stock */}
-                                <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
                                   {item.entryMode === 'manual' ? (
                                     <span style={{
                                       fontWeight: '700',
                                       color: '#c2410c',
                                       background: '#fff7ed',
-                                      padding: '3px 7px',
-                                      borderRadius: '5px',
+                                      padding: '5px 8px',
+                                      borderRadius: '6px',
                                       fontSize: '11px',
-                                      border: '1px dashed #fed7aa',
-                                      whiteSpace: 'nowrap'
+                                      border: '1.5px dashed #fed7aa',
+                                      whiteSpace: 'nowrap',
+                                      display: 'inline-block'
                                     }}>
                                       ✏️ Manual Item
                                     </span>
                                   ) : item.materialId ? (
                                     <span style={{
                                       fontWeight: '800',
-                                      color: item.availableStock > 0 ? '#059669' : '#dc2626',
+                                      color: item.availableStock > 0 ? '#15803d' : '#dc2626',
                                       background: item.availableStock > 0 ? '#f0fdf4' : '#fef2f2',
-                                      border: item.availableStock > 0 ? '1px solid #bbf7d0' : '1px solid #fecaca',
-                                      padding: '3px 8px',
+                                      border: item.availableStock > 0 ? '1.5px solid #bbf7d0' : '1.5px solid #fecaca',
+                                      padding: '5px 10px',
                                       borderRadius: '6px',
-                                      fontSize: '11.5px',
-                                      whiteSpace: 'nowrap'
+                                      fontSize: '12px',
+                                      whiteSpace: 'nowrap',
+                                      display: 'inline-block'
                                     }}>
                                       {item.availableStock} {item.unit}
                                     </span>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>—</span>
+                                    <span style={{ color: '#94a3b8', fontWeight: '700', fontSize: '14px' }}>—</span>
                                   )}
                                 </td>
 
                                 {/* Cutting Qty (Base) */}
-                                <td style={{ verticalAlign: 'top', padding: '10px 8px', textAlign: 'center' }}>
-                                  <div style={{ height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                     <input
                                       type="number"
                                       step="1"
@@ -6325,82 +6391,80 @@ export default function ElasticIssueView({
                                       value={item.baseQty !== undefined && item.baseQty !== null && item.baseQty !== '' ? item.baseQty : (activeLotCutting?.totalPieces || lotDetails?.quantity || 1)}
                                       onChange={(e) => handleUpdateOtherItem(item.id, 'baseQty', e.target.value)}
                                       style={{
-                                        width: '80px',
+                                        width: '84px',
                                         height: '36px',
                                         padding: '0 8px',
-                                        borderRadius: '7px',
+                                        borderRadius: '6px',
                                         border: '1.5px solid #cbd5e1',
                                         background: '#ffffff',
                                         textAlign: 'center',
-                                        fontSize: '13px',
+                                        fontSize: '14px',
                                         fontWeight: '800',
                                         color: '#0f172a',
                                         boxSizing: 'border-box',
                                         outline: 'none',
                                         MozAppearance: 'textfield'
                                       }}
-                                      title="Base Quantity (Default: 1)"
                                     />
                                   </div>
                                 </td>
 
                                 {/* Multiplier / Divide */}
-                                <td style={{ verticalAlign: 'top', padding: '10px 8px', textAlign: 'center' }}>
-                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                                    <div style={{ height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const nextOp = item.multiplierOp === 'divide' ? 'multiply' : 'divide';
-                                          handleUpdateOtherItem(item.id, 'multiplierOp', nextOp);
-                                        }}
-                                        title={`Click to toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
-                                        style={{
-                                          border: '1.5px solid #cbd5e1',
-                                           background: item.multiplierOp === 'divide' ? '#f1f5f9' : '#f8fafc',
-                                           color: '#0f172a',
-                                          borderRadius: '6px',
-                                          padding: '0 4px',
-                                          fontSize: '13px',
-                                          fontWeight: '900',
-                                          cursor: 'pointer',
-                                          height: '32px',
-                                          minWidth: '22px',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          transition: 'all 0.15s ease'
-                                        }}
-                                      >
-                                        {item.multiplierOp === 'divide' ? '÷' : '×'}
-                                      </button>
-                                      <input
-                                        type="text"
-                                        placeholder={item.multiplierOp === 'divide' ? '÷12' : '1'}
-                                        value={item.multiplier !== undefined && item.multiplier !== null ? item.multiplier : ''}
-                                        onChange={(e) => handleUpdateOtherItem(item.id, 'multiplier', e.target.value)}
-                                        style={{
-                                          width: '64px',
-                                          height: '36px',
-                                          padding: '0 6px',
-                                          borderRadius: '6px',
-                                          border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #8b5cf6',
-                                          background: item.multiplierOp === 'divide' ? '#fffbeb' : '#f5f3ff',
-                                          fontSize: '14px',
-                                          fontWeight: '800',
-                                          color: item.multiplierOp === 'divide' ? '#b45309' : '#6d28d9',
-                                          textAlign: 'center',
-                                          boxSizing: 'border-box',
-                                          outline: 'none'
-                                        }}
-                                        title="Multiplier factor or fraction (e.g. 1, 2, 10, 1/12)"
-                                      />
-                                    </div>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextOp = item.multiplierOp === 'divide' ? 'multiply' : 'divide';
+                                        handleUpdateOtherItem(item.id, 'multiplierOp', nextOp);
+                                      }}
+                                      title={`Click to toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
+                                      style={{
+                                        border: '1.5px solid #cbd5e1',
+                                        background: item.multiplierOp === 'divide' ? '#f1f5f9' : '#f8fafc',
+                                        color: '#0f172a',
+                                        borderRadius: '6px',
+                                        padding: '0',
+                                        width: '32px',
+                                        height: '36px',
+                                        fontSize: '15px',
+                                        fontWeight: '900',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        transition: 'all 0.15s ease',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    >
+                                      {item.multiplierOp === 'divide' ? '÷' : '×'}
+                                    </button>
+                                    <input
+                                      type="text"
+                                      placeholder={item.multiplierOp === 'divide' ? '÷12' : '1'}
+                                      value={item.multiplier !== undefined && item.multiplier !== null ? item.multiplier : ''}
+                                      onChange={(e) => handleUpdateOtherItem(item.id, 'multiplier', e.target.value)}
+                                      style={{
+                                        width: '64px',
+                                        height: '36px',
+                                        padding: '0 6px',
+                                        borderRadius: '6px',
+                                        border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #8b5cf6',
+                                        background: item.multiplierOp === 'divide' ? '#fffbeb' : '#f5f3ff',
+                                        fontSize: '14px',
+                                        fontWeight: '800',
+                                        color: item.multiplierOp === 'divide' ? '#b45309' : '#6d28d9',
+                                        textAlign: 'center',
+                                        boxSizing: 'border-box',
+                                        outline: 'none'
+                                      }}
+                                      title="Multiplier factor or fraction (e.g. 1, 2, 10, 1/12)"
+                                    />
                                   </div>
                                 </td>
 
                                 {/* Total Issue Qty */}
-                                <td style={{ verticalAlign: 'top', padding: '10px 8px', textAlign: 'right' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
                                   {(() => {
                                     const qty = Number(item.totalQty) || 0;
                                     const liveMat = (materials || []).find(m => String(m.id) === String(item.materialId));
@@ -6412,37 +6476,35 @@ export default function ElasticIssueView({
                                       : 1;
 
                                     return (
-                                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                                        <div style={{ height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                                          <input
-                                            type="number"
-                                            step="any"
-                                            min="0.01"
-                                            value={item.totalQty === '' ? '' : item.totalQty}
-                                            onChange={(e) => handleUpdateOtherItem(item.id, 'totalQty', e.target.value === '' ? '' : (parseFloat(e.target.value) || 0))}
-                                            style={{
-                                              width: '90px',
-                                              height: '36px',
-                                              padding: '0 8px',
-                                              borderRadius: '7px',
-                                              border: isStockShortage ? '2px solid #dc2626' : '1.5px solid #cbd5e1',
-                                              background: isStockShortage ? '#fef2f2' : '#ffffff',
-                                              textAlign: 'right',
-                                              fontSize: '13px',
-                                              fontWeight: '800',
-                                              color: isStockShortage ? '#b91c1c' : '#0f172a',
-                                              boxSizing: 'border-box',
-                                              outline: 'none',
-                                              MozAppearance: 'textfield'
-                                            }}
-                                          />
-                                        </div>
-                                        <div style={{ fontSize: '9.5px', color: item.multiplierOp === 'divide' ? '#b45309' : '#6d28d9', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                      <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          min="0.01"
+                                          value={item.totalQty === '' ? '' : item.totalQty}
+                                          onChange={(e) => handleUpdateOtherItem(item.id, 'totalQty', e.target.value === '' ? '' : (parseFloat(e.target.value) || 0))}
+                                          style={{
+                                            width: '84px',
+                                            height: '36px',
+                                            padding: '0 8px',
+                                            borderRadius: '6px',
+                                            border: isStockShortage ? '2px solid #dc2626' : '1.5px solid #cbd5e1',
+                                            background: isStockShortage ? '#fef2f2' : '#ffffff',
+                                            textAlign: 'center',
+                                            fontSize: '14px',
+                                            fontWeight: '800',
+                                            color: isStockShortage ? '#b91c1c' : '#0f172a',
+                                            boxSizing: 'border-box',
+                                            outline: 'none',
+                                            MozAppearance: 'textfield'
+                                          }}
+                                        />
+                                        <div style={{ fontSize: '9.5px', color: item.multiplierOp === 'divide' ? '#b45309' : '#6d28d9', fontWeight: '700', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                           {getMultiplierFormulaText(baseVal, item.multiplier, item.multiplierOp, qty)}
                                         </div>
                                         {isStockShortage && (
                                           <span style={{
-                                            fontSize: '9.5px',
+                                            fontSize: '9px',
                                             fontWeight: '800',
                                             color: '#991b1b',
                                             background: '#fee2e2',
@@ -6460,22 +6522,26 @@ export default function ElasticIssueView({
                                 </td>
 
                                 {/* Unit (Locked / Read-Only from material inventory) */}
-                                <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
                                   <span
                                     style={{
                                       minWidth: '55px',
-                                      padding: '5px 8px',
+                                      height: '36px',
+                                      padding: '0 10px',
                                       borderRadius: '6px',
-                                      border: '1px solid #cbd5e1',
+                                      border: '1.5px solid #cbd5e1',
                                       background: '#f8fafc',
-                                      color: '#334155',
-                                      fontSize: '11.5px',
+                                      color: '#1e293b',
+                                      fontSize: '12px',
                                       fontWeight: '800',
                                       textAlign: 'center',
-                                      display: 'inline-block',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
                                       userSelect: 'none',
                                       cursor: 'not-allowed',
-                                      whiteSpace: 'nowrap'
+                                      whiteSpace: 'nowrap',
+                                      boxSizing: 'border-box'
                                     }}
                                     title="Unit is locked from material inventory and cannot be changed"
                                   >
@@ -6484,44 +6550,59 @@ export default function ElasticIssueView({
                                 </td>
 
                                 {/* Balance */}
-                                <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
                                   {item.entryMode === 'manual' ? (
                                     <span style={{ color: '#64748b', fontSize: '11px', fontWeight: '600' }}>Custom Issue</span>
                                   ) : item.materialId ? (
                                     <span style={{
                                       fontWeight: '800',
-                                      color: isShortage ? '#dc2626' : '#059669',
+                                      color: isShortage ? '#dc2626' : '#15803d',
                                       background: isShortage ? '#fef2f2' : '#f0fdf4',
-                                      padding: '3px 7px',
-                                      borderRadius: '5px',
-                                      fontSize: '11.5px'
+                                      border: isShortage ? '1.5px solid #fecaca' : '1.5px solid #bbf7d0',
+                                      padding: '5px 10px',
+                                      borderRadius: '6px',
+                                      fontSize: '12px',
+                                      whiteSpace: 'nowrap',
+                                      display: 'inline-block'
                                     }}>
                                       {balance} {item.unit}
                                     </span>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>—</span>
+                                    <span style={{ color: '#94a3b8', fontWeight: '700', fontSize: '14px' }}>—</span>
                                   )}
                                 </td>
 
                                 {/* Action: Delete Row */}
-                                <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                                <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveOtherItemRow(item.id)}
                                     style={{
-                                      background: 'transparent',
-                                      border: 'none',
+                                      background: '#f8fafc',
+                                      border: '1px solid #e2e8f0',
                                       color: '#94a3b8',
                                       cursor: 'pointer',
-                                      padding: '4px',
-                                      borderRadius: '4px',
-                                      transition: 'color 0.15s ease'
+                                      width: '34px',
+                                      height: '34px',
+                                      borderRadius: '6px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'all 0.15s ease'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.color = '#ef4444'}
-                                    onMouseLeave={(e) => e.currentTarget.style.color = '#94a3b8'}
+                                    onMouseEnter={(e) => {
+                                      e.currentTarget.style.color = '#ef4444';
+                                      e.currentTarget.style.background = '#fef2f2';
+                                      e.currentTarget.style.borderColor = '#fca5a5';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.currentTarget.style.color = '#94a3b8';
+                                      e.currentTarget.style.background = '#f8fafc';
+                                      e.currentTarget.style.borderColor = '#e2e8f0';
+                                    }}
                                     title="Remove row"
                                   >
-                                    <Trash2 size={15} />
+                                    <Trash2 size={16} />
                                   </button>
                                 </td>
                               </tr>

@@ -327,7 +327,8 @@ export function buildPoQrUrls({ base, poNo, orderDate, expectedDate, supervisorN
   const resolvedBase = base && (base.includes("/exec") || base.startsWith("http")) ? base : `${window.location.origin}/`;
   const gateUrl = `${resolvedBase}?action=gate&po=${enc(poNo)}&date=${enc(orderDate || "")}${who}`;
   const recvUrl = `${resolvedBase}?action=receive&po=${enc(poNo)}&rdate=${enc(expectedDate || "")}${who}`;
-  return { gateUrl, recvUrl };
+  const storeUrl = `${resolvedBase}?action=store&po=${enc(poNo)}&rdate=${enc(expectedDate || "")}${who}`;
+  return { gateUrl, recvUrl, storeUrl };
 }
 
 export async function toDataURL_QR(qrText, size = 320) {
@@ -380,6 +381,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
   const {
     qrGateImage = null,
     qrRecvImage = null,
+    qrStoreImage = null,
     qrSide = 96,
     brandEnabled = false,
     shadeEnabled = false,
@@ -467,6 +469,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const sigTop = page.h - page.m - SIG_H;
       const blockTop = sigTop - 12 - BOTTOM_QR_H;
 
+      // 1. MATERIAL RECEIVED Scanner Box
       roundRect(x1, blockTop, colW, BOTTOM_QR_H, 7, "S");
       setSize(10);
       bold(); text("MATERIAL RECEIVED", x1 + 10, blockTop + 14); normal();
@@ -477,14 +480,26 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         try { doc.addImage(qrRecvImage, "PNG", qx, qy, QR_SIDE, QR_SIDE); } catch { }
       }
 
-      const bigW = colW * 2 + page.gap;
-      roundRect(x2, blockTop, bigW, BOTTOM_QR_H, 7, "S");
+      // 2. STORE SCANNER Box
+      roundRect(x2, blockTop, colW, BOTTOM_QR_H, 7, "S");
       setSize(10);
-      bold(); ctext("REMARKS", x2 + bigW / 2, blockTop + 14); normal();
-      line(x2 + 10, blockTop + 18, x2 + bigW - 10, blockTop + 18);
+      bold(); text("STORE SCANNER", x2 + 10, blockTop + 14); normal();
+      line(x2 + 10, blockTop + 18, x2 + colW - 10, blockTop + 18);
+      const storeQR = qrStoreImage || qrRecvImage;
+      if (storeQR) {
+        const qx = x2 + 10 + (colW - 20 - QR_SIDE) / 2;
+        const qy = blockTop + 18 + 10;
+        try { doc.addImage(storeQR, "PNG", qx, qy, QR_SIDE, QR_SIDE); } catch { }
+      }
+
+      // 3. REMARKS Box
+      roundRect(x3, blockTop, colW, BOTTOM_QR_H, 7, "S");
+      setSize(10);
+      bold(); ctext("REMARKS", x3 + colW / 2, blockTop + 14); normal();
+      line(x3 + 10, blockTop + 18, x3 + colW - 10, blockTop + 18);
 
       if (payload.meta?.remarks && payload.meta.remarks.trim() !== "") {
-        const remarksLines = doc.splitTextToSize(payload.meta.remarks, bigW - 60);
+        const remarksLines = doc.splitTextToSize(payload.meta.remarks, colW - 20);
         const totalTextHeight = remarksLines.length * 12;
         const boxCenterY = blockTop + BOTTOM_QR_H / 2;
         const textStartY = boxCenterY - totalTextHeight / 2 + 6;
@@ -494,13 +509,13 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         let ry = actualStartY;
         remarksLines.forEach(lineText => {
           if (ry < blockTop + BOTTOM_QR_H - 10) {
-            ctext(lineText.trim(), x2 + bigW / 2, ry);
+            ctext(lineText.trim(), x3 + colW / 2, ry);
             ry += 12;
           }
         });
       } else {
         const boxCenterY = blockTop + BOTTOM_QR_H / 2;
-        ctext("No remarks provided", x2 + bigW / 2, boxCenterY, { fontStyle: "italic", opacity: 0.5 });
+        ctext("No remarks provided", x3 + colW / 2, boxCenterY, { fontStyle: "italic", opacity: 0.5 });
       }
 
       const sigColWidth = (innerW - page.gap * 3) / 4;
@@ -1766,7 +1781,7 @@ export default function GeneratePOView({
     };
 
     const systemBaseUrl = await resolveLocalSystemUrl();
-    const { gateUrl, recvUrl } = buildPoQrUrls({
+    const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
       base: systemBaseUrl || WEB_APP_BASE,
       poNo: po.poNumber,
       orderDate: payload.meta.orderDate,
@@ -1774,9 +1789,10 @@ export default function GeneratePOView({
       supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || '').trim() || po.preparedBy || po.approvedBy,
     });
 
-    const [gateQR, recvQR] = await Promise.all([
+    const [gateQR, recvQR, storeQR] = await Promise.all([
       toDataURL_QR(gateUrl, 320),
       toDataURL_QR(recvUrl, 320),
+      toDataURL_QR(storeUrl, 320),
     ]);
 
     const doc = generatePurchaseOrderPDF({
@@ -1784,6 +1800,7 @@ export default function GeneratePOView({
       options: {
         qrGateImage: gateQR,
         qrRecvImage: recvQR,
+        qrStoreImage: storeQR,
         qrSide: 96,
         brandEnabled: payload.meta.brandEnabled,
         shadeEnabled: payload.meta.shadeEnabled,
@@ -3235,7 +3252,7 @@ export default function GeneratePOView({
 
       // Generate local scanner QR code URLs using local server address
       const systemBaseUrl = await resolveLocalSystemUrl();
-      const { gateUrl, recvUrl } = buildPoQrUrls({
+      const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
         base: systemBaseUrl || WEB_APP_BASE,
         poNo: payload.meta.poNumber,
         orderDate: payload.meta.orderDate,
@@ -3243,9 +3260,10 @@ export default function GeneratePOView({
         supervisorName: (supervisorName || '').trim() || preparedBy || approvedBy,
       });
 
-      const [gateQR, recvQR] = await Promise.all([
+      const [gateQR, recvQR, storeQR] = await Promise.all([
         toDataURL_QR(gateUrl, 320),
         toDataURL_QR(recvUrl, 320),
+        toDataURL_QR(storeUrl, 320),
       ]);
 
       const doc = generatePurchaseOrderPDF({
@@ -3253,6 +3271,7 @@ export default function GeneratePOView({
         options: {
           qrGateImage: gateQR,
           qrRecvImage: recvQR,
+          qrStoreImage: storeQR,
           qrSide: 96,
           brandEnabled,
           shadeEnabled,
@@ -3278,7 +3297,7 @@ export default function GeneratePOView({
     const payload = makePayload();
 
     const systemBaseUrl = await resolveLocalSystemUrl();
-    const { gateUrl, recvUrl } = buildPoQrUrls({
+    const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
       base: systemBaseUrl || WEB_APP_BASE,
       poNo: payload.meta.poNumber,
       orderDate: payload.meta.orderDate,
@@ -3286,9 +3305,10 @@ export default function GeneratePOView({
       supervisorName: (supervisorName || '').trim() || preparedBy || approvedBy,
     });
 
-    const [gateQR, recvQR] = await Promise.all([
+    const [gateQR, recvQR, storeQR] = await Promise.all([
       toDataURL_QR(gateUrl, 320),
       toDataURL_QR(recvUrl, 320),
+      toDataURL_QR(storeUrl, 320),
     ]);
 
     const doc = generatePurchaseOrderPDF({
@@ -3296,6 +3316,7 @@ export default function GeneratePOView({
       options: {
         qrGateImage: gateQR,
         qrRecvImage: recvQR,
+        qrStoreImage: storeQR,
         qrSide: 96,
         brandEnabled,
         shadeEnabled,
