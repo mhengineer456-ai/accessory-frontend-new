@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { getBackendUrl } from "../utils/api";
 import {
   generateRgpPDF,
   generateQRCode,
@@ -32,6 +33,9 @@ export default function RgpRedownload({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncedAt, setSyncedAt] = useState(null);
+  const [syncMessage, setSyncMessage] = useState("");
   const [error, setError] = useState("");
   
   const [rgpMainData, setRgpMainData] = useState([]);
@@ -42,11 +46,93 @@ export default function RgpRedownload({
   const [previewPdfUrl, setPreviewPdfUrl] = useState(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
-  // Fetch all Fabric_RGP & Fabric_RGP_Items on load
-  const fetchAllData = async () => {
+  // Fetch all Fabric_RGP & Fabric_RGP_Items from fast MySQL database (with auto-sync from Google Sheets)
+  const fetchAllData = async (forceSync = false) => {
     setLoading(true);
     setError("");
+    setSyncMessage("");
+
     try {
+      if (forceSync) {
+        setIsSyncing(true);
+        setSyncMessage("Syncing latest entries from Google Sheet into database...");
+        try {
+          const syncRes = await fetch(`${getBackendUrl()}/api/old-rgp/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ apiKey, spreadsheetId })
+          });
+          if (syncRes.ok) {
+            const syncData = await syncRes.json();
+            setSyncMessage(`Synced ${syncData.syncedCount || 0} RGPs successfully!`);
+          }
+        } catch (syncErr) {
+          console.warn("[Old RGP] Sync trigger warning:", syncErr.message);
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      // 1. Primary: Fast instant fetch from MySQL old_rgp table (< 50ms)
+      try {
+        const dbRes = await fetch(`${getBackendUrl()}/api/old-rgp?limit=3500`);
+        if (dbRes.ok) {
+          const dbData = await dbRes.json();
+          if (dbData.records && dbData.records.length > 0) {
+            setRgpMainData(dbData.mainRecords || dbData.records);
+            setRgpItemsData(dbData.itemsRecords || dbData.records.flatMap(r => r.items || []));
+            if (dbData.lastSyncedAt || dbData.records[0]?.synced_at) {
+              setSyncedAt(dbData.lastSyncedAt || dbData.records[0].synced_at);
+            }
+            if (!selectedRgpNo) {
+              const lastRec = dbData.mainRecords?.[dbData.mainRecords.length - 1] || dbData.records[dbData.records.length - 1];
+              setSelectedRgpNo(lastRec?.["RGP No"] || lastRec?.["RGP No."] || lastRec?.rgp_no || "");
+            }
+            setLoading(false);
+            return;
+          }
+        }
+      } catch (dbErr) {
+        console.warn("[Old RGP] MySQL fetch failed, checking sync fallback:", dbErr.message);
+      }
+
+      // 2. If MySQL table was empty, auto-sync from Google Sheets to MySQL
+      if (!forceSync) {
+        setIsSyncing(true);
+        try {
+          const syncRes = await fetch(`${getBackendUrl()}/api/old-rgp/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ apiKey, spreadsheetId })
+          });
+          if (syncRes.ok) {
+            const refetchRes = await fetch(`${getBackendUrl()}/api/old-rgp?limit=3500`);
+            if (refetchRes.ok) {
+              const refData = await refetchRes.json();
+              if (refData.records && refData.records.length > 0) {
+                setRgpMainData(refData.mainRecords || refData.records);
+                setRgpItemsData(refData.itemsRecords || refData.records.flatMap(r => r.items || []));
+                if (refData.lastSyncedAt || refData.records[0]?.synced_at) {
+                  setSyncedAt(refData.lastSyncedAt || refData.records[0].synced_at);
+                }
+                if (!selectedRgpNo) {
+                  const lastRec = refData.mainRecords?.[refData.mainRecords.length - 1] || refData.records[refData.records.length - 1];
+                  setSelectedRgpNo(lastRec?.["RGP No"] || lastRec?.["RGP No."] || lastRec?.rgp_no || "");
+                }
+                setLoading(false);
+                setIsSyncing(false);
+                return;
+              }
+            }
+          }
+        } catch (syncErr) {
+          console.warn("[Old RGP] Auto sync failed, falling back to direct sheets API:", syncErr.message);
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      // 3. Fallback: Direct Google Sheets API if server cannot be reached
       const mainUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(
         "Fabric_RGP!A1:Z"
       )}?key=${apiKey}`;
@@ -102,8 +188,8 @@ export default function RgpRedownload({
         setSelectedRgpNo(parsedMain[parsedMain.length - 1]["RGP No"] || parsedMain[parsedMain.length - 1]["RGP No."]);
       }
     } catch (err) {
-      console.error("Error fetching RGP sheets:", err);
-      setError(err.message || "Failed to load RGP data from Google Sheets.");
+      console.error("Error fetching RGP data:", err);
+      setError(err.message || "Failed to load RGP data.");
     } finally {
       setLoading(false);
     }
@@ -728,6 +814,54 @@ export default function RgpRedownload({
           </div>
         )}
 
+        {/* Database Status & Sync Banner */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px',
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          borderRadius: '8px',
+          padding: '8px 14px',
+          marginBottom: '12px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{
+              fontSize: '12px',
+              background: '#ecfdf5',
+              color: '#047857',
+              border: '1px solid #a7f3d0',
+              padding: '2px 8px',
+              borderRadius: '6px',
+              fontWeight: '800',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}>
+              ⚡ Fast Database ({rgpMainData.length.toLocaleString('en-IN')} RGPs)
+            </span>
+            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>
+              Auto-syncs every 30m {syncedAt ? `• Synced: ${new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${new Date(syncedAt).toLocaleDateString()})` : ''}
+            </span>
+            {syncMessage && (
+              <span style={{ fontSize: '11px', color: '#0369a1', background: '#e0f2fe', border: '1px solid #bae6fd', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
+                {syncMessage}
+              </span>
+            )}
+          </div>
+          <button
+            className="btn-rgp-action"
+            style={{ fontSize: '12px', padding: '5px 12px', cursor: (loading || isSyncing) ? 'wait' : 'pointer' }}
+            onClick={() => fetchAllData(true)}
+            disabled={loading || isSyncing}
+            title="Fetch new entries from Google Sheet and update database"
+          >
+            {isSyncing ? "⏳ Syncing Sheet..." : (loading ? "⏳ Loading..." : "🔄 Sync Google Sheet")}
+          </button>
+        </div>
+
         {/* Search & Selector Control Panel */}
         <div className="rgp-control-panel">
           <div className="rgp-field-group">
@@ -762,10 +896,11 @@ export default function RgpRedownload({
 
           <button
             className="btn-rgp-action"
-            onClick={fetchAllData}
-            disabled={loading}
+            onClick={() => fetchAllData(true)}
+            disabled={loading || isSyncing}
+            title="Sync new entries from Google Sheet into database"
           >
-            {loading ? "⏳ Syncing..." : "🔄 Refresh Sheet"}
+            {isSyncing ? "⏳ Syncing..." : "🔄 Refresh Sheet"}
           </button>
 
           <button

@@ -5,7 +5,7 @@ import {
   Trash2, ClipboardCheck, CheckCircle, Activity, FileText, QrCode, Truck,
   Scissors, RotateCcw, Download, ExternalLink, ShieldCheck, CheckCircle2,
   PackageCheck, Package, Box, Tag, Filter, RefreshCw, Hash,
-  Camera, Upload, Eye, Image as ImageIcon, X
+  Camera, Upload, Eye, Image as ImageIcon, X, Clock
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -532,11 +532,11 @@ export default function MaterialDetailsView({
 
   // Traceability Modal State & Handlers
   const [traceModalData, setTraceModalData] = useState(null); // { material, traceInfo, loading }
-  const [traceActiveTab, setTraceActiveTab] = useState('lifecycle'); // 'lifecycle' | 'packets' | 'issues' | 'transfers'
+  const [traceActiveTab, setTraceActiveTab] = useState('issues'); // 'issues' | 'lifecycle' | 'packets' | 'transfers'
 
   const handleOpenTraceability = async (material) => {
     setTraceModalData({ material, traceInfo: null, loading: true });
-    setTraceActiveTab('lifecycle');
+    setTraceActiveTab('issues');
     try {
       const res = await fetch(`${getBackendUrl()}/api/materials/traceability?query=${encodeURIComponent(material.id || material.name)}`);
       const data = await res.json();
@@ -678,21 +678,24 @@ export default function MaterialDetailsView({
           </tbody>
         </table>
 
-        <div class="section-title">2. Cutting Lot Issuance & Production Consumption</div>
+        <div class="section-title">2. Cutting Lot Issuance & Production Consumption (Latest on Top)</div>
         <table>
           <thead>
-            <tr><th>Issue ID</th><th>Cutting Lot #</th><th>Garment Style</th><th>Fabric</th><th>Quantity Issued</th><th>Issued To / Supervisor</th><th>Date</th></tr>
+            <tr><th>#</th><th>Date & Time</th><th>Quantity Issued</th><th>Lot #</th><th>Issue ID / Slip</th><th>Channel</th><th>Garment Style</th><th>Issued To</th><th>Supervisor</th><th>Remarks</th></tr>
           </thead>
           <tbody>
-            ${issues.length === 0 ? '<tr><td colspan="7" style="text-align:center;">No production issues recorded yet</td></tr>' : issues.map(i => `
+            ${issues.length === 0 ? '<tr><td colspan="10" style="text-align:center;">No production issues recorded yet</td></tr>' : issues.map((i, idx) => `
               <tr>
+                <td style="text-align:center;">${idx === 0 ? '<strong>#1 LATEST</strong>' : (idx + 1)}</td>
+                <td><strong>${i.date}</strong></td>
+                <td style="color:${i.isReturn ? '#047857' : '#b45309'}; font-weight:bold;">${i.isReturn ? `+${i.qtyIssued} (Return)` : `-${i.qtyIssued}`} ${i.unit}</td>
+                <td><strong>${String(i.lotId).startsWith('Lot') ? i.lotId : `Lot #${i.lotId}`}</strong></td>
                 <td>${i.issueId}</td>
-                <td><strong>Lot #${i.lotId}</strong></td>
-                <td>${i.garmentType} - ${i.style}</td>
-                <td>${i.fabric}</td>
-                <td style="color:${i.isReturn ? '#047857' : '#000'}; font-weight:bold;">${i.isReturn ? `+${i.qtyIssued} (Return)` : `-${i.qtyIssued}`} ${i.unit}</td>
-                <td>${i.personName} (${i.supervisor})</td>
-                <td>${i.date}</td>
+                <td>${i.issueType || 'Floor Issue'}</td>
+                <td>${i.garmentType || 'Garment'} ${i.style ? `(${i.style})` : ''}</td>
+                <td>${i.receiverName || i.personName || '—'}</td>
+                <td>${i.supervisor || '—'}</td>
+                <td>${i.remarks || '—'}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -741,55 +744,64 @@ export default function MaterialDetailsView({
     let active = true;
     let socket = null;
     let reconnectTimeout = null;
+    let retries = 0;
+    const maxRetries = 1; // Try initial connect; if daemon is offline, do not keep spamming
 
     const connect = () => {
       if (!active) return;
-      console.log("Connecting to Fabric Print Service WebSocket...");
       setPrintServiceStatus('connecting');
 
-      socket = new WebSocket('ws://localhost:8765');
-      wsRef.current = socket;
+      try {
+        socket = new WebSocket('ws://localhost:8765');
+        wsRef.current = socket;
 
-      socket.onopen = () => {
-        if (!active) return;
-        socket.send(JSON.stringify({
-          type: 'auth',
-          token: 'fabric-print-secret-key-2024'
-        }));
-        setPrintServiceStatus('connected');
-        console.log("Print Service WebSocket connected");
-      };
+        socket.onopen = () => {
+          if (!active) return;
+          retries = 0;
+          socket.send(JSON.stringify({
+            type: 'auth',
+            token: 'fabric-print-secret-key-2024'
+          }));
+          setPrintServiceStatus('connected');
+        };
 
-      socket.onclose = () => {
-        if (!active) return;
-        setPrintServiceStatus('disconnected');
-        reconnectTimeout = setTimeout(connect, 5000);
-        console.log("Print Service WebSocket disconnected - reconnecting in 5s");
-      };
-
-      socket.onerror = () => {
-        if (!active) return;
-        setPrintServiceStatus('error');
-      };
-
-      socket.onmessage = (e) => {
-        if (!active) return;
-        try {
-          const res = JSON.parse(e.data);
-          console.log("Print Service Response:", res);
-          if (res.type === 'auth_success') {
-            socket.send(JSON.stringify({ type: 'status' }));
-          } else if (res.type === 'status') {
-            setPrinterName(res.printerName || 'USB Printer');
+        socket.onclose = () => {
+          if (!active) return;
+          setPrintServiceStatus('disconnected');
+          retries++;
+          if (retries < maxRetries) {
+            reconnectTimeout = setTimeout(connect, 10000);
           }
-        } catch (err) {
-          console.error("Error parsing message:", err);
-        }
-      };
+        };
+
+        socket.onerror = () => {
+          if (!active) return;
+          setPrintServiceStatus('disconnected');
+        };
+
+        socket.onmessage = (e) => {
+          if (!active) return;
+          try {
+            const res = JSON.parse(e.data);
+            if (res.type === 'auth_success') {
+              socket.send(JSON.stringify({ type: 'status' }));
+            } else if (res.type === 'status') {
+              setPrinterName(res.printerName || 'USB Printer');
+            }
+          } catch (err) {
+            // Ignore parse errors
+          }
+        };
+      } catch (err) {
+        setPrintServiceStatus('disconnected');
+      }
     };
 
     connect();
-    connectRef.current = connect;
+    connectRef.current = () => {
+      retries = 0;
+      connect();
+    };
 
     return () => {
       active = false;
@@ -3402,6 +3414,25 @@ export default function MaterialDetailsView({
                 {/* Sub Tab Navigation */}
                 <div style={{ display: 'flex', borderBottom: '2px solid var(--border-color)', marginBottom: '18px', gap: '8px' }}>
                   <button
+                    onClick={() => setTraceActiveTab('issues')}
+                    style={{
+                      padding: '8px 16px',
+                      border: 'none',
+                      background: 'none',
+                      borderBottom: traceActiveTab === 'issues' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
+                      color: traceActiveTab === 'issues' ? 'var(--accent-color)' : 'var(--text-muted)',
+                      fontWeight: '800',
+                      fontSize: '13px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <Scissors size={15} />
+                    <span>📦 Issue History ({traceModalData.traceInfo.issues?.length || 0})</span>
+                  </button>
+                  <button
                     onClick={() => setTraceActiveTab('lifecycle')}
                     style={{
                       padding: '8px 16px',
@@ -3438,25 +3469,6 @@ export default function MaterialDetailsView({
                   >
                     <Barcode size={15} />
                     <span>Packet Barcodes ({traceModalData.traceInfo.packets?.length || 0})</span>
-                  </button>
-                  <button
-                    onClick={() => setTraceActiveTab('issues')}
-                    style={{
-                      padding: '8px 16px',
-                      border: 'none',
-                      background: 'none',
-                      borderBottom: traceActiveTab === 'issues' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
-                      color: traceActiveTab === 'issues' ? 'var(--accent-color)' : 'var(--text-muted)',
-                      fontWeight: '700',
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <Scissors size={15} />
-                    <span>Lot Consumption ({traceModalData.traceInfo.issues?.length || 0})</span>
                   </button>
                   <button
                     onClick={() => setTraceActiveTab('transfers')}
@@ -3558,11 +3570,28 @@ export default function MaterialDetailsView({
                         {traceModalData.traceInfo.issues.length === 0 ? (
                           <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No material issued to cutting lots yet.</div>
                         ) : (
-                          traceModalData.traceInfo.issues.slice(0, 3).map((iss, idx) => (
-                            <div key={idx} style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '4px 0' }}>
-                              • <strong>{iss.issueId}</strong>: Issued <strong>{iss.qtyIssued} {iss.unit}</strong> to Lot <strong>#{iss.lotId}</strong> ({iss.garmentType} - {iss.style}) • Supervisor: <strong>{iss.supervisor}</strong> ({iss.date})
-                            </div>
-                          ))
+                          <div>
+                            {traceModalData.traceInfo.issues.slice(0, 10).map((iss, idx) => (
+                              <div key={idx} style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '5px 0', borderBottom: idx < Math.min(10, traceModalData.traceInfo.issues.length) - 1 ? '1px dashed var(--border-color)' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                                <div>
+                                  {idx === 0 && <span style={{ fontSize: '9px', fontWeight: '800', background: '#f59e0b', color: '#fff', padding: '1px 4px', borderRadius: '3px', marginRight: '5px' }}>LATEST</span>}
+                                  <strong>{iss.issueId}</strong>: Issued <strong>{iss.qtyIssued} {iss.unit}</strong> to Lot <strong>#{iss.lotId}</strong> ({iss.garmentType} {iss.style ? `- ${iss.style}` : ''})
+                                  {iss.receiverName && <span style={{ color: 'var(--text-muted)' }}> • Receiver: <strong>{iss.receiverName}</strong></span>}
+                                </div>
+                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>
+                                  📅 {iss.date}
+                                </div>
+                              </div>
+                            ))}
+                            {traceModalData.traceInfo.issues.length > 10 && (
+                              <button
+                                onClick={() => setTraceActiveTab('issues')}
+                                style={{ marginTop: '8px', fontSize: '11.5px', color: 'var(--accent-color)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '700', padding: 0 }}
+                              >
+                                View all {traceModalData.traceInfo.issues.length} issues in Issue History tab →
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -3650,45 +3679,230 @@ export default function MaterialDetailsView({
                   </div>
                 )}
 
-                {/* Tab 3: Lot Consumption Table */}
+                {/* Tab: Material Issues & Consumption History */}
                 {traceActiveTab === 'issues' && (
-                  <div className="table-responsive">
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left' }}>
-                          <th style={{ padding: '8px' }}>Issue ID</th>
-                          <th style={{ padding: '8px' }}>Cutting Lot #</th>
-                          <th style={{ padding: '8px' }}>Garment Style</th>
-                          <th style={{ padding: '8px' }}>Fabric</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Quantity</th>
-                          <th style={{ padding: '8px' }}>Issued To / Supervisor</th>
-                          <th style={{ padding: '8px' }}>Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {traceModalData.traceInfo.issues?.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                              No lot consumption logs recorded for this material.
-                            </td>
+                  <div>
+                    {/* Header Banner with Key Insights */}
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      padding: '12px 16px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      marginBottom: '14px'
+                    }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '13.5px', fontWeight: '800', color: 'var(--text-main)' }}>
+                            📋 All Issues & Dispatches for {traceModalData.material.name}
+                          </span>
+                          <span style={{
+                            fontSize: '11px',
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            fontWeight: '800'
+                          }}>
+                            {traceModalData.traceInfo.issues?.length || 0} Issue Events
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          Showing all issues of this material • <strong>Latest issue is at the top</strong>
+                        </div>
+                      </div>
+
+                      {traceModalData.traceInfo.issues && traceModalData.traceInfo.issues.length > 0 && (
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <div style={{
+                            padding: '5px 12px',
+                            borderRadius: '6px',
+                            background: '#fef3c7',
+                            border: '1.5px solid #fde68a',
+                            fontSize: '12px',
+                            color: '#92400e',
+                            fontWeight: '800',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}>
+                            ⚡ Latest Issue: <strong>{traceModalData.traceInfo.issues[0].qtyIssued} {traceModalData.traceInfo.issues[0].unit}</strong> ({traceModalData.traceInfo.issues[0].date})
+                          </div>
+                          <div style={{
+                            padding: '5px 12px',
+                            borderRadius: '6px',
+                            background: '#f1f5f9',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '12px',
+                            color: '#0f172a',
+                            fontWeight: '800'
+                          }}>
+                            Total Dispatched: <strong>{traceModalData.traceInfo.totalIssuedPieces} {traceModalData.material.unit}</strong>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="table-responsive" style={{ maxHeight: '480px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                        <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-secondary)', zIndex: 2 }}>
+                          <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                            <th style={{ padding: '9px 10px', width: '70px', textAlign: 'center' }}>#</th>
+                            <th style={{ padding: '9px 10px', minWidth: '135px' }}>Kab Issue Hua (Date & Time)</th>
+                            <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '115px' }}>Kitna (Quantity)</th>
+                            <th style={{ padding: '9px 10px', minWidth: '105px' }}>Lot #</th>
+                            <th style={{ padding: '9px 10px', minWidth: '115px' }}>Challan / Slip #</th>
+                            <th style={{ padding: '9px 10px', minWidth: '115px' }}>Issue Channel</th>
+                            <th style={{ padding: '9px 10px', minWidth: '140px' }}>Garment Style & Fabric</th>
+                            <th style={{ padding: '9px 10px', minWidth: '135px' }}>Issued To / Dept</th>
+                            <th style={{ padding: '9px 10px', minWidth: '100px' }}>Issued By</th>
+                            <th style={{ padding: '9px 10px', minWidth: '130px' }}>Remarks</th>
                           </tr>
-                        ) : (
-                          traceModalData.traceInfo.issues.map((iss, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '8px', fontWeight: 'bold' }}>{iss.issueId}</td>
-                              <td style={{ padding: '8px', color: 'var(--accent-color)', fontWeight: 'bold' }}>Lot #{iss.lotId}</td>
-                              <td style={{ padding: '8px' }}>{iss.garmentType} ({iss.style})</td>
-                              <td style={{ padding: '8px' }}>{iss.fabric}</td>
-                              <td style={{ padding: '8px', textAlign: 'center', fontWeight: 'bold', color: iss.isReturn ? '#047857' : 'var(--text-main)' }}>
-                                {iss.isReturn ? `+${iss.qtyIssued} (Return)` : `-${iss.qtyIssued}`} {iss.unit}
+                        </thead>
+                        <tbody>
+                          {traceModalData.traceInfo.issues?.length === 0 ? (
+                            <tr>
+                              <td colSpan={10} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: '24px', marginBottom: '6px' }}>📋</div>
+                                <strong style={{ fontSize: '14px', color: 'var(--text-main)' }}>No Issue History Recorded Yet</strong>
+                                <p style={{ fontSize: '12px', margin: '4px 0 0 0' }}>This material has not been dispatched to any cutting lot or floor requisition yet.</p>
                               </td>
-                              <td style={{ padding: '8px' }}>{iss.personName} ({iss.supervisor})</td>
-                              <td style={{ padding: '8px', color: 'var(--text-muted)' }}>{iss.date}</td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                          ) : (
+                            traceModalData.traceInfo.issues.map((iss, idx) => (
+                              <tr
+                                key={idx}
+                                style={{
+                                  borderBottom: '1px solid var(--border-color)',
+                                  backgroundColor: idx === 0 ? 'rgba(245, 158, 11, 0.06)' : (idx % 2 === 0 ? 'var(--bg-primary)' : 'var(--bg-secondary)'),
+                                  transition: 'background-color 0.15s ease'
+                                }}
+                              >
+                                {/* Row # & Latest Badge */}
+                                <td style={{ padding: '8px 10px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                  {idx === 0 ? (
+                                    <span style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: '900',
+                                      background: '#f59e0b',
+                                      color: '#ffffff',
+                                      padding: '2.5px 6px',
+                                      borderRadius: '4px',
+                                      whiteSpace: 'nowrap'
+                                    }}>
+                                      #1 LATEST
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontWeight: '700', color: 'var(--text-muted)', fontSize: '11px' }}>
+                                      #{idx + 1}
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* Kab Issue Hua (Date & Time) */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                    <Clock size={13} style={{ color: idx === 0 ? '#d97706' : 'var(--text-muted)', flexShrink: 0 }} />
+                                    <strong style={{ color: idx === 0 ? '#92400e' : 'var(--text-main)', fontSize: '12px' }}>
+                                      {iss.date}
+                                    </strong>
+                                  </div>
+                                </td>
+
+                                {/* Kitna Issue Hua (Quantity) */}
+                                <td style={{ padding: '8px 10px', textAlign: 'right', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                  <span style={{
+                                    display: 'inline-block',
+                                    padding: '2.5px 8px',
+                                    borderRadius: '5px',
+                                    fontWeight: '900',
+                                    fontSize: '12.5px',
+                                    background: iss.isReturn ? '#d1fae5' : (idx === 0 ? '#fef3c7' : '#fee2e2'),
+                                    color: iss.isReturn ? '#047857' : (idx === 0 ? '#b45309' : '#dc2626'),
+                                    border: `1px solid ${iss.isReturn ? '#a7f3d0' : (idx === 0 ? '#fde68a' : '#fecaca')}`
+                                  }}>
+                                    {iss.isReturn ? `+${iss.qtyIssued}` : `-${iss.qtyIssued}`} {iss.unit}
+                                  </span>
+                                </td>
+
+                                {/* Lot # */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                  <span style={{
+                                    fontWeight: '800',
+                                    color: 'var(--accent-color)',
+                                    background: 'var(--accent-light)',
+                                    padding: '2px 7px',
+                                    borderRadius: '4px',
+                                    fontSize: '11.5px'
+                                  }}>
+                                    {String(iss.lotId).startsWith('Lot') ? iss.lotId : `Lot #${iss.lotId}`}
+                                  </span>
+                                </td>
+
+                                {/* Challan / Slip # */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                  <span style={{ fontFamily: 'monospace', fontWeight: '800', color: '#1e293b', background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '1.5px 6px', borderRadius: '4px', fontSize: '11px' }}>
+                                    {iss.issueId}
+                                  </span>
+                                </td>
+
+                                {/* Issue Channel */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                  <span style={{
+                                    fontSize: '10.5px',
+                                    fontWeight: '700',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    background: '#f8fafc',
+                                    border: '1px solid #e2e8f0',
+                                    color: '#475569'
+                                  }}>
+                                    {iss.issueType || 'Floor Issue'}
+                                  </span>
+                                </td>
+
+                                {/* Garment Style & Fabric */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle' }}>
+                                  <div style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '11.5px' }}>
+                                    {iss.garmentType || 'Garment'} {iss.style ? `• ${iss.style}` : ''}
+                                  </div>
+                                  {iss.fabric && iss.fabric !== 'Standard' && (
+                                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Fabric: {iss.fabric}</div>
+                                  )}
+                                </td>
+
+                                {/* Issued To / Dept */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle' }}>
+                                  <div style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '11.5px' }}>
+                                    {iss.receiverName || iss.supervisor || 'Production Floor'}
+                                  </div>
+                                  {iss.receiverDept && (
+                                    <div style={{ fontSize: '10px', color: 'var(--accent-color)', fontWeight: '600' }}>
+                                      {iss.receiverDept}
+                                    </div>
+                                  )}
+                                </td>
+
+                                {/* Issued By */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', color: 'var(--text-muted)', fontSize: '11.5px' }}>
+                                  {iss.personName || 'Store'}
+                                </td>
+
+                                {/* Remarks */}
+                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', color: 'var(--text-muted)', fontSize: '11px', maxWidth: '180px', wordBreak: 'break-word' }}>
+                                  {iss.remarks || '—'}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
 

@@ -1153,7 +1153,22 @@ export default function DesignView({
       if (data.brand) setBrand(data.brand);
       if (data.style) setStyle(data.style);
       if (data.fabric) setFabricType(data.fabric);
-      if (data.quantity) setQuantity(Number(data.quantity) || 100);
+
+      // Prioritize actual cutting quantity from cutting sheet
+      let cuttingSheetQty = data.cuttingQuantity || null;
+      if (!cuttingSheetQty) {
+        try {
+          const cutRes = await fetch(`${getBackendUrl()}/api/cutting/${targetLot}`);
+          if (cutRes.ok) {
+            const cutData = await cutRes.json();
+            if (cutData && Number(cutData.cuttingQty) > 0) {
+              cuttingSheetQty = Number(cutData.cuttingQty);
+            }
+          }
+        } catch (_) {}
+      }
+      const finalQuantityToSet = cuttingSheetQty || data.quantity || 100;
+      setQuantity(Number(finalQuantityToSet));
 
       setImageUrl(data.imageUrl || '');
       setFormImageError(false);
@@ -1287,9 +1302,10 @@ export default function DesignView({
           text: `Specs loaded for Lot #${matchedLot}. Note: BOM exists with status "${existing.status}" (Not Approved). You can edit and update it.`
         });
       } else {
+        const cutQtyDisplay = (data.cuttingQuantity || cuttingSheetQty) ? ` • Cutting Qty: ${Number(data.cuttingQuantity || cuttingSheetQty).toLocaleString()} pcs` : '';
         setFetchMessage({
           type: 'success',
-          text: `Specs for Lot #${data.lotNo || targetLot} loaded successfully! (${data.brand || 'Brand'} — ${data.garmentType || 'Garment'})`
+          text: `Specs for Lot #${data.lotNo || targetLot} loaded successfully! (${data.brand || 'Brand'} — ${data.garmentType || 'Garment'}${cutQtyDisplay})`
         });
       }
 
