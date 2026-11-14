@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Layers, FileSpreadsheet, PlusCircle, AlertCircle, TrendingDown, DollarSign,
   Search, Printer, Barcode, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   Trash2, ClipboardCheck, CheckCircle, Activity, FileText, QrCode, Truck,
   Scissors, RotateCcw, Download, ExternalLink, ShieldCheck, CheckCircle2,
   PackageCheck, Package, Box, Tag, Filter, RefreshCw, Hash,
-  Camera, Upload, Eye, Image as ImageIcon, X, Clock
+  Camera, Upload, Eye, Image as ImageIcon, X, Clock,
+  ArrowDownLeft, ArrowUpRight, ArrowRightLeft, ClipboardList
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -198,6 +200,78 @@ const formatDateTime = (rawDate) => {
   return `${day}-${mon}-${year} ${String(hours).padStart(2, '0')}:${mins} ${ampm}`;
 };
 
+// ─── Precise Ledger Date Parser & Formatter (Identical to Item Code Master) ───
+const parseToDateObject = (dateVal) => {
+  if (!dateVal) return new Date(0);
+  const str = String(dateVal).trim();
+  const dmyRegex = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?)?(?:\s*(AM|PM))?/i;
+  const match = str.match(dmyRegex);
+
+  if (match) {
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10) - 1;
+    const year = parseInt(match[3], 10);
+    let hour = match[4] ? parseInt(match[4], 10) : 0;
+    const minute = match[5] ? parseInt(match[5], 10) : 0;
+    const ampm = match[6];
+
+    if (ampm) {
+      if (ampm.toUpperCase() === 'PM' && hour < 12) hour += 12;
+      if (ampm.toUpperCase() === 'AM' && hour === 12) hour = 0;
+    }
+    return new Date(year, month, day, hour, minute);
+  }
+
+  const parsed = new Date(dateVal);
+  if (!isNaN(parsed.getTime())) return parsed;
+  return new Date(0);
+};
+
+const formatLedgerDateTime = (dateVal) => {
+  if (!dateVal) return '—';
+  const str = String(dateVal).trim();
+
+  const dmyRegex = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?)?(?:\s*(AM|PM))?/i;
+  const match = str.match(dmyRegex);
+
+  if (match) {
+    const day = match[1].padStart(2, '0');
+    const month = match[2].padStart(2, '0');
+    const year = match[3];
+    const hour = match[4];
+    const minute = match[5];
+    const ampm = match[6];
+
+    if (hour && minute) {
+      if (ampm) {
+        return `${day}/${month}/${year} ${hour.padStart(2, '0')}:${minute} ${ampm.toUpperCase()}`;
+      }
+      let hr = parseInt(hour, 10);
+      const calculatedAmPm = hr >= 12 ? 'PM' : 'AM';
+      hr = hr % 12;
+      hr = hr ? hr : 12;
+      return `${day}/${month}/${year} ${String(hr).padStart(2, '0')}:${minute} ${calculatedAmPm}`;
+    }
+    return `${day}/${month}/${year}`;
+  }
+
+  try {
+    const parsed = new Date(dateVal);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      }).replace(',', '');
+    }
+  } catch (e) { }
+
+  return str;
+};
+
 // ─── Pagination Bar Component ──────────────────────────────────────────────────
 const PaginationBar = ({ page, setPage, rpp, setRpp, totalItems, rppOptions = [5, 10, 20, 50, 100] }) => {
   const totalPages = Math.max(1, Math.ceil(totalItems / rpp));
@@ -356,6 +430,7 @@ const BarcodeVisual = ({ code }) => {
 
 export default function MaterialDetailsView({
   materials = [],
+  issueLogs = [],
   onAddMaterial,
   onDeleteMaterial,
   onUpdateMaterial = null,
@@ -532,25 +607,414 @@ export default function MaterialDetailsView({
 
   // Traceability Modal State & Handlers
   const [traceModalData, setTraceModalData] = useState(null); // { material, traceInfo, loading }
-  const [traceActiveTab, setTraceActiveTab] = useState('issues'); // 'issues' | 'lifecycle' | 'packets' | 'transfers'
+  const [traceActiveTab, setTraceActiveTab] = useState('statement'); // 'statement' | 'packets' | 'lifecycle'
+  const [traceLedgerSubTab, setTraceLedgerSubTab] = useState('all'); // 'all' | 'inward' | 'issue' | 'transfer'
+  const [traceSearch, setTraceSearch] = useState('');
+  const [traceSort, setTraceSort] = useState('newest'); // 'newest' | 'oldest'
+
+  // Close Trace Modal on ESC
+  useEffect(() => {
+    if (!traceModalData) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setTraceModalData(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [traceModalData]);
+
+  const formatIssueDateTime = (iss) => {
+    if (!iss) return { datePart: 'N/A', timePart: '' };
+    const rawDate = String(iss.date || '').trim();
+
+    // Check if rawDate already contains date and time (e.g. "05/11/2026, 06:03 pm" or "14/11/2026 11:18")
+    const dtMatch = rawDate.match(/^(\d{1,4}[/-]\d{1,2}[/-]\d{1,4})(?:[,\s]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?))?/);
+    if (dtMatch && dtMatch[2]) {
+      return {
+        datePart: dtMatch[1],
+        timePart: dtMatch[2]
+      };
+    }
+
+    // If timestamp is available
+    if (iss.timestamp && typeof iss.timestamp === 'number') {
+      const d = new Date(iss.timestamp);
+      if (!isNaN(d.getTime())) {
+        const datePart = d.toLocaleDateString('en-GB'); // DD/MM/YYYY
+        const hr = d.getHours();
+        const min = d.getMinutes();
+        if (hr !== 0 || min !== 0) {
+          const timePart = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          return { datePart, timePart };
+        }
+        return { datePart: rawDate || datePart, timePart: '' };
+      }
+    }
+
+    return { datePart: rawDate || 'N/A', timePart: '' };
+  };
 
   const handleOpenTraceability = async (material) => {
     setTraceModalData({ material, traceInfo: null, loading: true });
-    setTraceActiveTab('issues');
+    setTraceActiveTab('statement');
+    setTraceLedgerSubTab('all');
+    setTraceSearch('');
+    setTraceSort('newest');
+
     try {
-      const res = await fetch(`${getBackendUrl()}/api/materials/traceability?query=${encodeURIComponent(material.id || material.name)}`);
-      const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.data) && data.data.length > 0) {
-        const exact = data.data.find(d => String(d.material.id).toLowerCase() === String(material.id).toLowerCase()) || data.data[0];
-        setTraceModalData({ material, traceInfo: exact, loading: false });
-      } else {
-        setTraceModalData({ material, traceInfo: null, loading: false });
+      const backendUrl = getBackendUrl();
+      const targetQuery = material.itemCode || material.id || material.name;
+      const [icRes, wcRes, issRes, trRes, traceRes] = await Promise.all([
+        fetch(`${backendUrl}/api/item-codes`).catch(() => null),
+        fetch(`${backendUrl}/api/weight-capture`).catch(() => null),
+        fetch(`${backendUrl}/api/issue-logs`).catch(() => null),
+        fetch(`${backendUrl}/api/transfers`).catch(() => null),
+        fetch(`${backendUrl}/api/materials/traceability?query=${encodeURIComponent(targetQuery)}&itemCode=${encodeURIComponent(material.itemCode || '')}&id=${encodeURIComponent(material.id || '')}`).catch(() => null)
+      ]);
+
+      let itemCodesList = [];
+      if (icRes && icRes.ok) {
+        try {
+          const icData = await icRes.json();
+          itemCodesList = icData.success && Array.isArray(icData.data) ? icData.data : (Array.isArray(icData) ? icData : []);
+        } catch (_) {}
       }
+
+      let rawWeightCaptures = [];
+      if (wcRes && wcRes.ok) {
+        try {
+          const wData = await wcRes.json();
+          rawWeightCaptures = wData.success && Array.isArray(wData.data) ? wData.data : (Array.isArray(wData) ? wData : []);
+        } catch (_) {}
+      }
+
+      let allIssueLogs = [];
+      if (issRes && issRes.ok) {
+        try {
+          const iData = await issRes.json();
+          allIssueLogs = Array.isArray(iData) ? iData : (iData.data || []);
+        } catch (_) {}
+      }
+      if (!allIssueLogs.length && Array.isArray(issueLogs) && issueLogs.length > 0) {
+        allIssueLogs = issueLogs;
+      }
+
+      let rawTransfers = [];
+      if (trRes && trRes.ok) {
+        try {
+          const tData = await trRes.json();
+          rawTransfers = Array.isArray(tData) ? tData : (tData.data || []);
+        } catch (_) {}
+      }
+
+      let traceBackendData = null;
+      if (traceRes && traceRes.ok) {
+        try {
+          traceBackendData = await traceRes.json();
+        } catch (_) {}
+      }
+
+      // Match Item Code record strictly like ItemCodeReportView
+      const mItemCode = String(material.itemCode || '').trim();
+      const mId = String(material.id || '').trim();
+      const mName = String(material.name || '').trim();
+
+      const matchedItemCode = itemCodesList.find(ic => {
+        const icCode = String(ic.item_code || '').trim().toLowerCase();
+        const icMt = String(ic.mt_code || '').trim().toLowerCase();
+        const icName = String(ic.item_name || '').trim().toLowerCase();
+
+        if (mItemCode && icCode === mItemCode.toLowerCase()) return true;
+        if (mId && (icCode === mId.toLowerCase() || icMt === mId.toLowerCase())) return true;
+        if (mName && icName && icName === mName.toLowerCase()) return true;
+        return false;
+      });
+
+      const code = matchedItemCode?.item_code || mItemCode || (mId.toUpperCase().startsWith('ST') ? mId : '');
+      const mt = matchedItemCode?.mt_code || (mId.toUpperCase().startsWith('M') ? mId : (material.legacyCode || ''));
+      const name = matchedItemCode?.item_name || mName;
+      const uom = matchedItemCode?.uom || material.unit || 'Pcs';
+
+      const norm = (val) => String(val || '').trim().toLowerCase();
+      const normCode = norm(code);
+      const normMt = norm(mt);
+      const normName = norm(name);
+
+      // 1. Inwards Matching (strictly identical to ItemCodeReportView)
+      const matchedInwards = rawWeightCaptures.filter(w => {
+        const wCode = norm(w.itemCode);
+        const wMatCode = norm(w.materialCode || w.materialId);
+        const wMatName = norm(w.materialName);
+
+        if (normCode && (wCode === normCode || wMatCode === normCode)) return true;
+        if (normMt && (wMatCode === normMt || wCode === normMt)) return true;
+        if (normName && wMatName && wMatName === normName) return true;
+        return false;
+      });
+
+      // 2. Issues & Returns Matching (strictly identical to ItemCodeReportView)
+      const matchedIssues = [];
+      allIssueLogs.forEach(log => {
+        let matItems = [];
+        try {
+          matItems = typeof log.materials === 'string' ? JSON.parse(log.materials) : (log.materials || []);
+        } catch (_) { matItems = []; }
+
+        matItems.forEach(m => {
+          const mItemCode = norm(m.itemCode);
+          const mMatId = norm(m.materialId);
+          const mNameClean = norm(m.name || m.materialName);
+
+          const isMatch = (
+            (normCode && (mItemCode === normCode || mMatId === normCode)) ||
+            (normMt && (mMatId === normMt || mItemCode === normMt)) ||
+            (normName && mNameClean && mNameClean === normName)
+          );
+
+          if (isMatch) {
+            const isRet = log.isReturn === true || log.isReturn === 1 || String(log.isReturn).toLowerCase() === 'true';
+            const qVal = Number(m.qty != null ? m.qty : m.totalRequired) || 0;
+            matchedIssues.push({
+              issueId: log.id,
+              lotId: log.lotId || 'N/A',
+              isReissue: Boolean(log.isReissue),
+              isReturn: isRet,
+              qtyIssued: qVal,
+              unit: m.unit || uom,
+              bomItemName: m.bomItemName || log.category || 'Accessory',
+              personName: log.personName || 'Store Staff',
+              receiverName: log.receiverName || '',
+              receiverDept: log.receiverDept || '',
+              date: log.date || 'N/A',
+              timestamp: parseToDateObject(log.date || log.timestamp || log.createdAt).getTime(),
+              createdAt: log.createdAt || log.timestamp,
+              slipNo: log.slipNo || '',
+              issueType: log.category || (log.id && String(log.id).startsWith('WO-') ? 'Without BOM Issue' : 'BOM Lot Issue'),
+              remarks: log.remarks || '',
+              matchedMaterial: m
+            });
+          }
+        });
+      });
+
+      // 3. Location Transfers Matching (strictly identical to ItemCodeReportView)
+      const matchedTransfers = rawTransfers.filter(t => {
+        const tCode = norm(t.itemCode);
+        const tMatCode = norm(t.materialCode || t.materialId);
+        const tMatName = norm(t.materialName);
+
+        if (normCode && (tCode === normCode || tMatCode === normCode)) return true;
+        if (normMt && (tMatCode === normMt || tCode === normMt)) return true;
+        if (normName && tMatName && tMatName === normName) return true;
+        return false;
+      });
+
+      // ── Build Unified Transaction Statement / Ledger ─────────────────────────────
+      const txList = [];
+
+      // A. Inward Receipts
+      matchedInwards.forEach(w => {
+        const dObj = parseToDateObject(w.capturedAt || w.date || w.createdAt);
+        txList.push({
+          id: `IN-${w.id || Math.random()}`,
+          rawId: w.id,
+          txType: 'inward',
+          badgeColor: 'var(--success, #10b981)',
+          badgeBg: 'var(--success-light, #ecfdf5)',
+          typeLabel: 'Inward Receipt',
+          date: formatLedgerDateTime(w.capturedAt || w.date || w.createdAt),
+          dateObj: dObj,
+          refNo: w.invoiceNo && w.invoiceNo !== 'N/A' ? `Inv: ${w.invoiceNo}` : (w.poNumber && w.poNumber !== 'N/A' ? `PO: ${w.poNumber}` : `Inward #${w.id || 'N/A'}`),
+          poNumber: w.poNumber || '—',
+          invoiceNo: w.invoiceNo || '—',
+          source: w.supplier || w.vendor || 'Vendor / Supplier',
+          destination: w.storeLocation || material.location || 'Main Store',
+          inwardQty: Number(w.pieces) || 0,
+          outwardQty: 0,
+          uom: w.unit || uom,
+          weightKg: Number(w.netWeightKg || w.grossWeightKg) || 0,
+          packets: Number(w.packets) || 1,
+          operator: w.storeIncharge || 'Store Operator',
+          mode: (w.entryMode === 'Manual' || w.entryMode === 'Manually' || w.status === 'Manual' || w.status === 'Manually') ? 'Manual Entry' : 'Weight Scale',
+          remarks: w.remarks || `Inward received at ${w.storeLocation || material.location || 'Main Store'}`
+        });
+      });
+
+      // B. Outward Issues & Returns
+      matchedIssues.forEach(log => {
+        const dObj = parseToDateObject(log.date || log.timestamp || log.createdAt);
+        const isRet = log.isReturn === true;
+        const qVal = Number(log.qtyIssued) || 0;
+        const receiverStr = log.receiverName || log.personName || '';
+        txList.push({
+          id: `ISS-${log.issueId}-${log.lotId || ''}-${qVal}`,
+          rawId: log.issueId,
+          txType: isRet ? 'return' : 'issue',
+          badgeColor: isRet ? 'var(--accent-color, #0284c7)' : 'var(--danger, #ef4444)',
+          badgeBg: isRet ? 'var(--accent-light, #e0f2fe)' : 'var(--danger-light, #fef2f2)',
+          typeLabel: isRet ? 'Material Return' : 'Store Issue',
+          date: formatLedgerDateTime(log.date || log.timestamp || log.createdAt),
+          dateObj: dObj,
+          refNo: `Lot #${log.lotId || 'N/A'}`,
+          poNumber: '—',
+          invoiceNo: '—',
+          source: isRet ? (log.receiverDept || 'Cutting') : (material.location || 'Main Store'),
+          destination: isRet ? (material.location || 'Main Store') : `${log.receiverDept || 'Cutting Dept'}${receiverStr ? ` (${receiverStr})` : ''}`,
+          inwardQty: isRet ? qVal : 0,
+          outwardQty: isRet ? 0 : qVal,
+          uom: log.unit || uom,
+          weightKg: 0,
+          packets: 0,
+          operator: log.personName || 'Store Incharge',
+          mode: log.slipNo ? `Slip: ${log.slipNo}` : (log.issueType || 'BOM Lot Issue'),
+          remarks: log.remarks || (isRet ? `Leftovers returned from Lot #${log.lotId}` : `Issued for Lot #${log.lotId} manufacturing`)
+        });
+      });
+
+      // C. Transfers
+      matchedTransfers.forEach(t => {
+        const dObj = parseToDateObject(t.transferredAt || t.date || t.timestamp);
+        txList.push({
+          id: `TR-${t.id || Math.random()}`,
+          rawId: t.id,
+          txType: 'transfer',
+          badgeColor: '#8b5cf6',
+          badgeBg: 'rgba(139, 92, 246, 0.1)',
+          typeLabel: 'Bin Transfer',
+          date: formatLedgerDateTime(t.transferredAt || t.date || t.timestamp),
+          dateObj: dObj,
+          refNo: `Transfer #${t.id || 'N/A'}`,
+          poNumber: '—',
+          invoiceNo: '—',
+          source: t.fromLocation || 'Store',
+          destination: t.toLocation || 'Rack Bin',
+          inwardQty: 0,
+          outwardQty: 0,
+          transferQty: Number(t.quantity || t.qty) || 1,
+          uom: 'Packets',
+          weightKg: 0,
+          packets: Number(t.quantity || t.qty) || 1,
+          operator: t.transferredBy || t.operator || 'Admin',
+          mode: 'Internal Relocation',
+          remarks: `Relocated from ${t.fromLocation || 'Store'} to ${t.toLocation}`
+        });
+      });
+
+      // Sort ascending chronologically to compute accurate running balance
+      txList.sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
+
+      let running = 0;
+      txList.forEach((tx, idx) => {
+        running += (tx.inwardQty || 0) - (tx.outwardQty || 0);
+        tx.runningBalance = running;
+        tx.slNo = idx + 1;
+      });
+
+      // Summary KPIs
+      const totalInwardPieces = matchedInwards.reduce((s, c) => s + (Number(c.pieces) || 0), 0);
+      const totalInwardKg = matchedInwards.reduce((s, c) => s + (Number(c.netWeightKg || c.grossWeightKg) || 0), 0);
+      const totalInwardPackets = matchedInwards.reduce((s, c) => s + (Number(c.packets) || 1), 0);
+      const totalIssuedPieces = matchedIssues.filter(i => !i.isReturn).reduce((sum, i) => sum + (Number(i.qtyIssued) || 0), 0);
+      const totalReturnedPieces = matchedIssues.filter(i => i.isReturn).reduce((sum, i) => sum + (Number(i.qtyIssued) || 0), 0);
+      const totalTransferredPkts = matchedTransfers.reduce((s, t) => s + (Number(t.quantity || t.qty) || 1), 0);
+
+      const primaryRecord = traceBackendData?.data?.[0] || null;
+
+      const traceInfoToUse = {
+        material: {
+          ...material,
+          itemCode: code,
+          id: material.id || code,
+          name: name,
+          brand: matchedItemCode?.brand || material.brand || getMaterialBrand(material),
+          vendor: matchedItemCode?.vendor || material.vendor || '—',
+          unit: uom,
+          rate: matchedItemCode?.rate || material.rate || 0,
+          category: matchedItemCode?.category || material.category || 'Accessories',
+          location: material.location || (matchedInwards[0]?.storeLocation) || 'Main Store',
+          stock: Number(material.stock) != null ? Number(material.stock) : Math.max(0, totalInwardPieces - totalIssuedPieces + totalReturnedPieces)
+        },
+        captures: matchedInwards,
+        issues: matchedIssues,
+        transfers: matchedTransfers,
+        packets: primaryRecord?.packets || [],
+        scans: primaryRecord?.scans || [],
+        transactions: txList,
+        totalInwardPieces,
+        totalInwardKg,
+        totalInwardPackets,
+        totalIssuedPieces,
+        totalReturnedPieces,
+        totalTransferredPkts,
+        currentStock: Number(material.stock) || 0,
+        packetsCount: primaryRecord?.packetsCount || Math.max(1, totalInwardPackets),
+        primaryBarcode: code || material.id
+      };
+
+      setTraceModalData({ material: traceInfoToUse.material, traceInfo: traceInfoToUse, loading: false });
     } catch (err) {
-      console.error("Failed to load material traceability:", err);
-      setTraceModalData({ material, traceInfo: null, loading: false });
+      console.warn("Failed to load material traceability:", err);
+      setTraceModalData({
+        material,
+        traceInfo: {
+          material,
+          captures: [],
+          issues: [],
+          transfers: [],
+          packets: [],
+          scans: [],
+          transactions: [],
+          totalInwardPieces: 0,
+          totalInwardKg: 0,
+          totalInwardPackets: 0,
+          totalIssuedPieces: 0,
+          totalReturnedPieces: 0,
+          totalTransferredPkts: 0,
+          currentStock: Number(material.stock) || 0,
+          packetsCount: 1,
+          primaryBarcode: material.id
+        },
+        loading: false
+      });
     }
   };
+
+  // Filtered detail transactions for the Traceability Ledger
+  const filteredTraceTransactions = useMemo(() => {
+    if (!traceModalData?.traceInfo?.transactions) return [];
+    let list = [...traceModalData.traceInfo.transactions];
+
+    // Sub-tab filter
+    if (traceLedgerSubTab === 'inward') {
+      list = list.filter(t => t.txType === 'inward' || t.txType === 'return');
+    } else if (traceLedgerSubTab === 'issue') {
+      list = list.filter(t => t.txType === 'issue');
+    } else if (traceLedgerSubTab === 'transfer') {
+      list = list.filter(t => t.txType === 'transfer');
+    }
+
+    // Search query
+    if (traceSearch && traceSearch.trim()) {
+      const q = traceSearch.toLowerCase().trim();
+      list = list.filter(t =>
+        (t.refNo || '').toLowerCase().includes(q) ||
+        (t.source || '').toLowerCase().includes(q) ||
+        (t.destination || '').toLowerCase().includes(q) ||
+        (t.operator || '').toLowerCase().includes(q) ||
+        (t.mode || '').toLowerCase().includes(q) ||
+        (t.remarks || '').toLowerCase().includes(q) ||
+        (t.date || '').toLowerCase().includes(q)
+      );
+    }
+
+    // Sort order
+    if (traceSort === 'newest') {
+      list.sort((a, b) => b.dateObj.getTime() - a.dateObj.getTime());
+    } else {
+      list.sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
+    }
+
+    return list;
+  }, [traceModalData, traceLedgerSubTab, traceSearch, traceSort]);
 
   const handlePrintSinglePacket = (material, packet) => {
     const printWindow = window.open('', '_blank');
@@ -3180,8 +3644,8 @@ export default function MaterialDetailsView({
         </div>
       )}
       {/* Delete Request Modal (Non-Admin Users) */}
-      {deleteRequestModal && (
-        <div className="modal-overlay">
+      {deleteRequestModal && typeof document !== 'undefined' && createPortal(
+        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, zIndex: 99998, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(5px)' }}>
           <div className="modal-content animate-scale" style={{ maxWidth: '460px' }}>
             <div className="modal-header">
               <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -3245,12 +3709,13 @@ export default function MaterialDetailsView({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Custom Confirmation Modal */}
-      {confirmModal && (
-        <div className="modal-overlay" style={{ zIndex: 2000 }}>
+      {confirmModal && typeof document !== 'undefined' && createPortal(
+        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, zIndex: 99998, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(5px)' }}>
           <div className="modal-content animate-scale" style={{ maxWidth: '400px', padding: '24px' }}>
             <h3 style={{ margin: '0 0 12px 0', fontSize: '16px', fontWeight: '700', color: confirmModal.isDanger ? 'var(--danger)' : 'var(--text-main)' }}>Confirm Action</h3>
             <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '20px', lineHeight: '1.4' }}>
@@ -3281,27 +3746,62 @@ export default function MaterialDetailsView({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Material Traceability & Movement Audit Modal */}
-      {traceModalData && (
-        <div className="modal-overlay" style={{ zIndex: 2100, backgroundColor: 'rgba(0, 0, 0, 0.65)' }}>
-          <div className="modal-content animate-scale" style={{ maxWidth: '960px', width: '95%', maxHeight: '90vh', overflowY: 'auto', padding: '24px' }}>
+      {traceModalData && typeof document !== 'undefined' && createPortal(
+        <div
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(5px)',
+            WebkitBackdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '16px',
+            boxSizing: 'border-box'
+          }}
+          onClick={() => setTraceModalData(null)}
+        >
+          <div
+            className="modal-content animate-scale"
+            style={{
+              maxWidth: '1360px',
+              width: '96vw',
+              maxHeight: '94vh',
+              overflowY: 'auto',
+              padding: '24px 28px',
+              borderRadius: '16px',
+              backgroundColor: 'var(--bg-card, #ffffff)',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
+              border: '1.5px solid var(--border-color, #dbeafe)',
+              position: 'relative',
+              boxSizing: 'border-box'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Modal Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                 {traceModalData.material.imageUrl ? (
                   <div
-                    onClick={() => setPreviewModalImage(traceModalData.material.imageUrl)}
+                    onClick={() => setPhotoModalData(traceModalData.material)}
                     style={{
-                      width: '56px', height: '56px', borderRadius: '8px',
+                      width: '58px', height: '58px', borderRadius: '10px',
                       border: '2px solid var(--accent-color)', overflow: 'hidden',
-                      cursor: 'pointer', flexShrink: 0, boxShadow: '0 2px 6px rgba(0,0,0,0.12)',
+                      cursor: 'pointer', flexShrink: 0, boxShadow: '0 3px 8px rgba(0,0,0,0.12)',
                       backgroundColor: 'var(--bg-secondary)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center'
                     }}
-                    title="Click to zoom material photo"
+                    title="Click to view material photo"
                   >
                     <img
                       src={getCleanImageUrl(traceModalData.material.imageUrl)}
@@ -3311,25 +3811,30 @@ export default function MaterialDetailsView({
                   </div>
                 ) : (
                   <div style={{
-                    width: '56px', height: '56px', borderRadius: '8px',
+                    width: '58px', height: '58px', borderRadius: '10px',
                     backgroundColor: 'var(--bg-secondary)', border: '1.5px dashed var(--border-color)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
                     color: 'var(--text-muted)'
                   }}>
-                    <ImageIcon size={24} style={{ opacity: 0.4 }} />
+                    <ImageIcon size={26} style={{ opacity: 0.4 }} />
                   </div>
                 )}
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ backgroundColor: 'var(--accent-light)', color: 'var(--accent-color)', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '800' }}>
-                      {traceModalData.material.id}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ backgroundColor: 'var(--accent-light, #e0f2fe)', color: 'var(--accent-color, #0284c7)', padding: '5px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: '800', fontFamily: 'monospace', letterSpacing: '0.03em', border: '1px solid var(--border-color, #bae6fd)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <QrCode size={13} /> Item Code: {traceModalData.material.itemCode || traceModalData.material.id}
                     </span>
+                    {traceModalData.material.itemCode && traceModalData.material.id && String(traceModalData.material.id).toLowerCase() !== String(traceModalData.material.itemCode).toLowerCase() && (
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', backgroundColor: 'var(--bg-secondary)', padding: '3px 8px', borderRadius: '4px', border: '1px solid var(--border-color)', fontWeight: '600' }}>
+                        Legacy Code: {traceModalData.material.id}
+                      </span>
+                    )}
                     <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: 'var(--text-main)' }}>
                       {traceModalData.material.name}
                     </h3>
                   </div>
                   <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                    Category: <strong>{traceModalData.material.category}</strong> • Storage Location: <strong>{traceModalData.material.location || 'Main Store'}</strong> • Unit: <strong>{traceModalData.material.unit}</strong>
+                    Category: <strong>{traceModalData.material.category}</strong> • Storage Location: <strong>{traceModalData.material.location || 'Main Store'}</strong> • Unit: <strong>{traceModalData.material.unit || 'Pcs'}</strong>
                   </p>
                 </div>
               </div>
@@ -3337,18 +3842,21 @@ export default function MaterialDetailsView({
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 {traceModalData.traceInfo && (
                   <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => handlePrintTraceReport(traceModalData.material, traceModalData.traceInfo)}
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '600', fontSize: '12px' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', fontSize: '12px', padding: '6px 14px', borderRadius: '8px' }}
                   >
                     <Printer size={14} />
                     <span>Print Audit Report</span>
                   </button>
                 )}
                 <button
+                  type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => setTraceModalData(null)}
-                  style={{ padding: '4px 10px', fontWeight: 'bold' }}
+                  style={{ padding: '6px 12px', fontWeight: '800', fontSize: '15px', borderRadius: '8px', cursor: 'pointer', lineHeight: 1 }}
+                  title="Close modal (Esc)"
                 >
                   ✕
                 </button>
@@ -3368,59 +3876,195 @@ export default function MaterialDetailsView({
               </div>
             ) : (
               <div>
-                {/* Metric Summary Cards */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-                  <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Total Inwarded</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                      {traceModalData.traceInfo.totalInwardPieces.toLocaleString()} {traceModalData.material.unit}
+                {/* ── Top Item Profile Card & Live Available Stock ── */}
+                <div style={{
+                  background: 'var(--bg-card, #ffffff)',
+                  borderRadius: 'var(--border-radius-lg, 12px)',
+                  border: '1px solid var(--border-color, #dbeafe)',
+                  padding: '16px 20px',
+                  boxShadow: 'var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.04))',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: '14px',
+                  marginBottom: '16px'
+                }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                      <span style={{
+                        background: 'var(--accent-light, #e0f2fe)',
+                        color: 'var(--accent-color, #0284c7)',
+                        fontSize: '13px',
+                        fontWeight: '800',
+                        padding: '3px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid var(--border-color, #dbeafe)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}>
+                        <QrCode size={13} />
+                        {traceModalData.material.itemCode || traceModalData.material.id}
+                      </span>
+                      {traceModalData.material.category && (
+                        <span style={{
+                          background: 'var(--bg-primary, #f1f5f9)',
+                          color: 'var(--text-muted, #475569)',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-color, #cbd5e1)'
+                        }}>
+                          {traceModalData.material.category}
+                        </span>
+                      )}
+                      {(traceModalData.material.brand || getMaterialBrand(traceModalData.material)) && (
+                        <span style={{
+                          background: 'var(--bg-primary, #f1f5f9)',
+                          color: 'var(--text-muted, #475569)',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-color, #cbd5e1)'
+                        }}>
+                          Brand: {traceModalData.material.brand || getMaterialBrand(traceModalData.material)}
+                        </span>
+                      )}
+                      {traceModalData.material.vendor && (
+                        <span style={{
+                          background: 'var(--bg-primary, #f1f5f9)',
+                          color: 'var(--text-muted, #475569)',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-color, #cbd5e1)'
+                        }}>
+                          Vendor: {traceModalData.material.vendor}
+                        </span>
+                      )}
+                      {traceModalData.material.itemCode && traceModalData.material.id && String(traceModalData.material.id).toLowerCase() !== String(traceModalData.material.itemCode).toLowerCase() && (
+                        <span style={{
+                          background: 'var(--bg-secondary, #f8fafc)',
+                          color: 'var(--text-muted, #64748b)',
+                          fontSize: '11px',
+                          fontWeight: '600',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-color, #e2e8f0)'
+                        }}>
+                          Legacy: {traceModalData.material.id}
+                        </span>
+                      )}
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '600' }}>
-                      {traceModalData.traceInfo.captures.length} Inward Shipment{traceModalData.traceInfo.captures.length !== 1 ? 's' : ''}
+                    <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
+                      {traceModalData.material.name}
+                    </h2>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)', marginTop: '4px' }}>
+                      Style / Lot: <strong style={{ color: 'var(--text-main, #0f172a)' }}>{traceModalData.material.style || 'N/A'}</strong> • Unit: <strong style={{ color: 'var(--text-main, #0f172a)' }}>{traceModalData.material.unit || 'PCS'}</strong> • Standard Rate: <strong style={{ color: 'var(--text-main, #0f172a)' }}>{currencySymbol} {Number(traceModalData.material.rate || 0).toFixed(2)}</strong>
                     </div>
                   </div>
 
-                  <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Issued to Lots</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: '#b45309', marginTop: '2px' }}>
-                      {traceModalData.traceInfo.totalIssuedPieces.toLocaleString()} {traceModalData.material.unit}
+                  <div style={{
+                    background: 'var(--accent-light, #e0f2fe)',
+                    padding: '10px 18px',
+                    borderRadius: '8px',
+                    textAlign: 'right',
+                    border: '1px solid var(--border-color, #dbeafe)',
+                    minWidth: '160px'
+                  }}>
+                    <div style={{ fontSize: '10.5px', textTransform: 'uppercase', color: 'var(--text-muted, #64748b)', fontWeight: '700' }}>Available Stock</div>
+                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color, #0284c7)', marginTop: '1px' }}>
+                      {Number(traceModalData.material.stock || 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>{traceModalData.material.unit || 'Pcs'}</span>
                     </div>
-                    <div style={{ fontSize: '11px', color: '#b45309', fontWeight: '600' }}>
-                      {traceModalData.traceInfo.issues.filter(i => !i.isReturn).length} Lot Issues
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Returned to Stock</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: '#047857', marginTop: '2px' }}>
-                      {traceModalData.traceInfo.totalReturnedPieces.toLocaleString()} {traceModalData.material.unit}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#047857', fontWeight: '600' }}>
-                      {traceModalData.traceInfo.issues.filter(i => i.isReturn).length} Return Logs
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1.5px solid #10b981' }}>
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', color: '#065f46' }}>Live In-Stock</div>
-                    <div style={{ fontSize: '19px', fontWeight: '900', color: '#047857', marginTop: '2px' }}>
-                      {Number(traceModalData.material.stock).toLocaleString()} {traceModalData.material.unit}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#065f46', fontWeight: '700' }}>
-                      📍 {traceModalData.material.location || 'Main Store'}
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
+                      📍 Bin: <strong style={{ color: 'var(--text-main, #0f172a)' }}>{traceModalData.material.location || 'Main Store'}</strong>
                     </div>
                   </div>
                 </div>
 
-                {/* Sub Tab Navigation */}
-                <div style={{ display: 'flex', borderBottom: '2px solid var(--border-color)', marginBottom: '18px', gap: '8px' }}>
+                {/* ── 4 KPI Metrics ── */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '10px',
+                  marginBottom: '16px'
+                }}>
+                  <div style={{
+                    background: 'var(--bg-primary, #f8fafc)',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    border: '1px solid var(--border-color, #dbeafe)'
+                  }}>
+                    <div style={{ fontSize: '10.5px', textTransform: 'uppercase', color: 'var(--text-muted, #64748b)', fontWeight: '700' }}>Total Inward Received</div>
+                    <div style={{ fontSize: '16px', fontWeight: '800', marginTop: '2px', color: 'var(--success, #10b981)' }}>
+                      +{traceModalData.traceInfo.totalInwardPieces.toLocaleString()} {traceModalData.material.unit || 'Pcs'}
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
+                      {traceModalData.traceInfo.captures?.length || 0} receipts ({Number(traceModalData.traceInfo.totalInwardKg || 0).toFixed(2)} Kg)
+                    </div>
+                  </div>
+
+                  <div style={{
+                    background: 'var(--bg-primary, #f8fafc)',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    border: '1px solid var(--border-color, #dbeafe)'
+                  }}>
+                    <div style={{ fontSize: '10.5px', textTransform: 'uppercase', color: 'var(--text-muted, #64748b)', fontWeight: '700' }}>Total Store Issues</div>
+                    <div style={{ fontSize: '16px', fontWeight: '800', marginTop: '2px', color: 'var(--danger, #ef4444)' }}>
+                      -{traceModalData.traceInfo.totalIssuedPieces.toLocaleString()} {traceModalData.material.unit || 'Pcs'}
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
+                      {traceModalData.traceInfo.issues?.filter(i => !i.isReturn).length || 0} lots consumed
+                    </div>
+                  </div>
+
+                  <div style={{
+                    background: 'var(--bg-primary, #f8fafc)',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    border: '1px solid var(--border-color, #dbeafe)'
+                  }}>
+                    <div style={{ fontSize: '10.5px', textTransform: 'uppercase', color: 'var(--text-muted, #64748b)', fontWeight: '700' }}>Location Transfers</div>
+                    <div style={{ fontSize: '16px', fontWeight: '800', marginTop: '2px', color: '#8b5cf6' }}>
+                      {traceModalData.traceInfo.transfers?.length || 0} Relocations
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
+                      {traceModalData.traceInfo.totalTransferredPkts || 0} packets moved
+                    </div>
+                  </div>
+
+                  <div style={{
+                    background: 'var(--bg-primary, #f8fafc)',
+                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    border: '1px solid var(--border-color, #dbeafe)'
+                  }}>
+                    <div style={{ fontSize: '10.5px', textTransform: 'uppercase', color: 'var(--text-muted, #64748b)', fontWeight: '700' }}>Total Transactions</div>
+                    <div style={{ fontSize: '16px', fontWeight: '800', marginTop: '2px', color: 'var(--text-main, #0f172a)' }}>
+                      {traceModalData.traceInfo.transactions?.length || 0} Entries
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
+                      Full lifecycle statement
+                    </div>
+                  </div>
+                </div>
+
+                {/* ── Mode Selection Tabs ── */}
+                <div style={{ display: 'flex', borderBottom: '2px solid var(--border-color, #dbeafe)', marginBottom: '16px', gap: '8px', flexWrap: 'wrap' }}>
                   <button
-                    onClick={() => setTraceActiveTab('issues')}
+                    type="button"
+                    onClick={() => setTraceActiveTab('statement')}
                     style={{
                       padding: '8px 16px',
                       border: 'none',
                       background: 'none',
-                      borderBottom: traceActiveTab === 'issues' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
-                      color: traceActiveTab === 'issues' ? 'var(--accent-color)' : 'var(--text-muted)',
+                      borderBottom: traceActiveTab === 'statement' ? '2.5px solid var(--accent-color, #0284c7)' : '2.5px solid transparent',
+                      color: traceActiveTab === 'statement' ? 'var(--accent-color, #0284c7)' : 'var(--text-muted, #64748b)',
                       fontWeight: '800',
                       fontSize: '13px',
                       cursor: 'pointer',
@@ -3429,36 +4073,19 @@ export default function MaterialDetailsView({
                       gap: '6px'
                     }}
                   >
-                    <Scissors size={15} />
-                    <span>📦 Issue History ({traceModalData.traceInfo.issues?.length || 0})</span>
+                    <ClipboardList size={15} />
+                    <span>Statement &amp; Ledger ({traceModalData.traceInfo.transactions?.length || 0})</span>
                   </button>
+
                   <button
-                    onClick={() => setTraceActiveTab('lifecycle')}
-                    style={{
-                      padding: '8px 16px',
-                      border: 'none',
-                      background: 'none',
-                      borderBottom: traceActiveTab === 'lifecycle' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
-                      color: traceActiveTab === 'lifecycle' ? 'var(--accent-color)' : 'var(--text-muted)',
-                      fontWeight: '700',
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <Activity size={15} />
-                    <span>Lifecycle Timeline</span>
-                  </button>
-                  <button
+                    type="button"
                     onClick={() => setTraceActiveTab('packets')}
                     style={{
                       padding: '8px 16px',
                       border: 'none',
                       background: 'none',
-                      borderBottom: traceActiveTab === 'packets' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
-                      color: traceActiveTab === 'packets' ? 'var(--accent-color)' : 'var(--text-muted)',
+                      borderBottom: traceActiveTab === 'packets' ? '2.5px solid var(--accent-color, #0284c7)' : '2.5px solid transparent',
+                      color: traceActiveTab === 'packets' ? 'var(--accent-color, #0284c7)' : 'var(--text-muted, #64748b)',
                       fontWeight: '700',
                       fontSize: '13px',
                       cursor: 'pointer',
@@ -3470,14 +4097,16 @@ export default function MaterialDetailsView({
                     <Barcode size={15} />
                     <span>Packet Barcodes ({traceModalData.traceInfo.packets?.length || 0})</span>
                   </button>
+
                   <button
-                    onClick={() => setTraceActiveTab('transfers')}
+                    type="button"
+                    onClick={() => setTraceActiveTab('lifecycle')}
                     style={{
                       padding: '8px 16px',
                       border: 'none',
                       background: 'none',
-                      borderBottom: traceActiveTab === 'transfers' ? '2.5px solid var(--accent-color)' : '2.5px solid transparent',
-                      color: traceActiveTab === 'transfers' ? 'var(--accent-color)' : 'var(--text-muted)',
+                      borderBottom: traceActiveTab === 'lifecycle' ? '2.5px solid var(--accent-color, #0284c7)' : '2.5px solid transparent',
+                      color: traceActiveTab === 'lifecycle' ? 'var(--accent-color, #0284c7)' : 'var(--text-muted, #64748b)',
                       fontWeight: '700',
                       fontSize: '13px',
                       cursor: 'pointer',
@@ -3486,8 +4115,8 @@ export default function MaterialDetailsView({
                       gap: '6px'
                     }}
                   >
-                    <Truck size={15} />
-                    <span>Transfers & Movements ({traceModalData.traceInfo.transfers?.length || 0})</span>
+                    <Activity size={15} />
+                    <span>Timeline</span>
                   </button>
                 </div>
 
@@ -3679,223 +4308,243 @@ export default function MaterialDetailsView({
                   </div>
                 )}
 
-                {/* Tab: Material Issues & Consumption History */}
-                {traceActiveTab === 'issues' && (
-                  <div>
-                    {/* Header Banner with Key Insights */}
+                {/* ── TAB 1: Unified Statement & Ledger (Inward & Outgoing Issues) ── */}
+                {traceActiveTab === 'statement' && (
+                  <div style={{
+                    background: 'var(--bg-card, #ffffff)',
+                    borderRadius: 'var(--border-radius-lg, 12px)',
+                    border: '1px solid var(--border-color, #dbeafe)',
+                    padding: '16px 20px',
+                    boxShadow: 'var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.04))'
+                  }}>
                     <div style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       flexWrap: 'wrap',
                       gap: '10px',
-                      padding: '12px 16px',
-                      borderRadius: '8px',
-                      background: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-color)',
-                      marginBottom: '14px'
+                      borderBottom: '1px solid var(--border-color, #dbeafe)',
+                      paddingBottom: '12px',
+                      marginBottom: '16px'
                     }}>
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '13.5px', fontWeight: '800', color: 'var(--text-main)' }}>
-                            📋 All Issues & Dispatches for {traceModalData.material.name}
-                          </span>
-                          <span style={{
-                            fontSize: '11px',
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
-                            padding: '2px 8px',
-                            borderRadius: '12px',
-                            fontWeight: '800'
-                          }}>
-                            {traceModalData.traceInfo.issues?.length || 0} Issue Events
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          Showing all issues of this material • <strong>Latest issue is at the top</strong>
-                        </div>
-                      </div>
-
-                      {traceModalData.traceInfo.issues && traceModalData.traceInfo.issues.length > 0 && (
-                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <div style={{
-                            padding: '5px 12px',
-                            borderRadius: '6px',
-                            background: '#fef3c7',
-                            border: '1.5px solid #fde68a',
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setTraceLedgerSubTab('all')}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 'var(--border-radius-sm, 6px)',
+                            border: 'none',
+                            fontWeight: '700',
                             fontSize: '12px',
-                            color: '#92400e',
-                            fontWeight: '800',
-                            display: 'inline-flex',
+                            cursor: 'pointer',
+                            background: traceLedgerSubTab === 'all' ? 'var(--accent-color, #0284c7)' : 'var(--bg-primary, #f1f5f9)',
+                            color: traceLedgerSubTab === 'all' ? '#ffffff' : 'var(--text-main, #475569)',
+                            display: 'flex',
                             alignItems: 'center',
                             gap: '5px'
-                          }}>
-                            ⚡ Latest Issue: <strong>{traceModalData.traceInfo.issues[0].qtyIssued} {traceModalData.traceInfo.issues[0].unit}</strong> ({traceModalData.traceInfo.issues[0].date})
-                          </div>
-                          <div style={{
-                            padding: '5px 12px',
-                            borderRadius: '6px',
-                            background: '#f1f5f9',
-                            border: '1px solid #cbd5e1',
+                          }}
+                        >
+                          <ClipboardList size={13} />
+                          <span>Statement ({traceModalData.traceInfo.transactions?.length || 0})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTraceLedgerSubTab('inward')}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 'var(--border-radius-sm, 6px)',
+                            border: 'none',
+                            fontWeight: '700',
                             fontSize: '12px',
-                            color: '#0f172a',
-                            fontWeight: '800'
-                          }}>
-                            Total Dispatched: <strong>{traceModalData.traceInfo.totalIssuedPieces} {traceModalData.material.unit}</strong>
-                          </div>
+                            cursor: 'pointer',
+                            background: traceLedgerSubTab === 'inward' ? 'var(--success, #10b981)' : 'var(--bg-primary, #f1f5f9)',
+                            color: traceLedgerSubTab === 'inward' ? '#ffffff' : 'var(--text-main, #475569)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}
+                        >
+                          <ArrowDownLeft size={13} />
+                          <span>Inwards ({traceModalData.traceInfo.captures?.length || 0})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTraceLedgerSubTab('issue')}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 'var(--border-radius-sm, 6px)',
+                            border: 'none',
+                            fontWeight: '700',
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: traceLedgerSubTab === 'issue' ? 'var(--danger, #ef4444)' : 'var(--bg-primary, #f1f5f9)',
+                            color: traceLedgerSubTab === 'issue' ? '#ffffff' : 'var(--text-main, #475569)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}
+                        >
+                          <ArrowUpRight size={13} />
+                          <span>Issues ({traceModalData.traceInfo.issues?.filter(i => !i.isReturn).length || 0})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTraceLedgerSubTab('transfer')}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: 'var(--border-radius-sm, 6px)',
+                            border: 'none',
+                            fontWeight: '700',
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: traceLedgerSubTab === 'transfer' ? '#8b5cf6' : 'var(--bg-primary, #f1f5f9)',
+                            color: traceLedgerSubTab === 'transfer' ? '#ffffff' : 'var(--text-main, #475569)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}
+                        >
+                          <ArrowRightLeft size={13} />
+                          <span>Transfers ({traceModalData.traceInfo.transfers?.length || 0})</span>
+                        </button>
+                      </div>
+
+                      {/* Search & Sort inside Transactions */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ position: 'relative' }}>
+                          <input
+                            type="text"
+                            placeholder="Search PO, Invoice, Lot #, Person..."
+                            value={traceSearch}
+                            onChange={(e) => setTraceSearch(e.target.value)}
+                            style={{
+                              height: '32px',
+                              padding: '0 10px 0 28px',
+                              borderRadius: 'var(--border-radius-sm, 6px)',
+                              border: '1px solid var(--border-color, #dbeafe)',
+                              fontSize: '12px',
+                              outline: 'none',
+                              background: 'var(--bg-secondary, #ffffff)',
+                              color: 'var(--text-main, #0f172a)',
+                              width: '210px'
+                            }}
+                          />
+                          <Search size={13} color="var(--text-muted)" style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)' }} />
                         </div>
-                      )}
+
+                        <select
+                          value={traceSort}
+                          onChange={(e) => setTraceSort(e.target.value)}
+                          style={{
+                            height: '32px',
+                            padding: '0 10px',
+                            borderRadius: 'var(--border-radius-sm, 6px)',
+                            border: '1px solid var(--border-color, #dbeafe)',
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            background: 'var(--bg-secondary, #ffffff)',
+                            color: 'var(--text-main, #334155)'
+                          }}
+                        >
+                          <option value="newest">Latest First</option>
+                          <option value="oldest">Oldest First</option>
+                        </select>
+                      </div>
                     </div>
 
-                    <div className="table-responsive" style={{ maxHeight: '480px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                        <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-secondary)', zIndex: 2 }}>
-                          <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left', color: 'var(--text-muted)' }}>
-                            <th style={{ padding: '9px 10px', width: '70px', textAlign: 'center' }}>#</th>
-                            <th style={{ padding: '9px 10px', minWidth: '135px' }}>Kab Issue Hua (Date & Time)</th>
-                            <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '115px' }}>Kitna (Quantity)</th>
-                            <th style={{ padding: '9px 10px', minWidth: '105px' }}>Lot #</th>
-                            <th style={{ padding: '9px 10px', minWidth: '115px' }}>Challan / Slip #</th>
-                            <th style={{ padding: '9px 10px', minWidth: '115px' }}>Issue Channel</th>
-                            <th style={{ padding: '9px 10px', minWidth: '140px' }}>Garment Style & Fabric</th>
-                            <th style={{ padding: '9px 10px', minWidth: '135px' }}>Issued To / Dept</th>
-                            <th style={{ padding: '9px 10px', minWidth: '100px' }}>Issued By</th>
-                            <th style={{ padding: '9px 10px', minWidth: '130px' }}>Remarks</th>
+                    {/* Detailed Ledger Table */}
+                    <div style={{ overflowX: 'auto', maxHeight: '52vh', overflowY: 'auto', border: '1.5px solid var(--border-color, #dbeafe)', borderRadius: 'var(--border-radius-md, 8px)' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                        <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+                          <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 8px', width: '38px', textAlign: 'center', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>#</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '135px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>DATE &amp; TIME</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '110px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>TYPE</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '120px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>REF / DOC NO</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>SOURCE → DESTINATION</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '90px', textAlign: 'right', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>INWARD (+)</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '90px', textAlign: 'right', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>OUTWARD (-)</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 12px', width: '110px', textAlign: 'right', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>BALANCE</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '90px', textAlign: 'center', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>WEIGHT/PKTS</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', width: '110px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>OPERATOR</th>
+                            <th style={{ position: 'sticky', top: 0, zIndex: 10, background: '#1e3a8a', padding: '11px 10px', fontWeight: '800', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>REMARKS</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {traceModalData.traceInfo.issues?.length === 0 ? (
+                          {filteredTraceTransactions.length === 0 ? (
                             <tr>
-                              <td colSpan={10} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                                <div style={{ fontSize: '24px', marginBottom: '6px' }}>📋</div>
-                                <strong style={{ fontSize: '14px', color: 'var(--text-main)' }}>No Issue History Recorded Yet</strong>
-                                <p style={{ fontSize: '12px', margin: '4px 0 0 0' }}>This material has not been dispatched to any cutting lot or floor requisition yet.</p>
+                              <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
+                                No transactions found for the selected filter.
                               </td>
                             </tr>
                           ) : (
-                            traceModalData.traceInfo.issues.map((iss, idx) => (
+                            filteredTraceTransactions.map((tx, idx) => (
                               <tr
-                                key={idx}
+                                key={tx.id || idx}
                                 style={{
-                                  borderBottom: '1px solid var(--border-color)',
-                                  backgroundColor: idx === 0 ? 'rgba(245, 158, 11, 0.06)' : (idx % 2 === 0 ? 'var(--bg-primary)' : 'var(--bg-secondary)'),
-                                  transition: 'background-color 0.15s ease'
+                                  borderBottom: '1px solid var(--border-color, #dbeafe)',
+                                  background: idx % 2 === 1 ? 'var(--bg-primary, #f8fafc)' : 'var(--bg-card, #ffffff)'
                                 }}
                               >
-                                {/* Row # & Latest Badge */}
-                                <td style={{ padding: '8px 10px', textAlign: 'center', verticalAlign: 'middle' }}>
-                                  {idx === 0 ? (
-                                    <span style={{
-                                      fontSize: '9.5px',
-                                      fontWeight: '900',
-                                      background: '#f59e0b',
-                                      color: '#ffffff',
-                                      padding: '2.5px 6px',
-                                      borderRadius: '4px',
-                                      whiteSpace: 'nowrap'
-                                    }}>
-                                      #1 LATEST
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontWeight: '700', color: 'var(--text-muted)', fontSize: '11px' }}>
-                                      #{idx + 1}
-                                    </span>
-                                  )}
+                                <td style={{ padding: '10px 8px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
+                                  {tx.slNo || idx + 1}
                                 </td>
 
-                                {/* Kab Issue Hua (Date & Time) */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                    <Clock size={13} style={{ color: idx === 0 ? '#d97706' : 'var(--text-muted)', flexShrink: 0 }} />
-                                    <strong style={{ color: idx === 0 ? '#92400e' : 'var(--text-main)', fontSize: '12px' }}>
-                                      {iss.date}
-                                    </strong>
-                                  </div>
+                                <td style={{ padding: '10px', whiteSpace: 'nowrap', fontSize: '11.5px', color: 'var(--text-main)', fontWeight: '600' }}>
+                                  {tx.date}
                                 </td>
 
-                                {/* Kitna Issue Hua (Quantity) */}
-                                <td style={{ padding: '8px 10px', textAlign: 'right', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                <td style={{ padding: '10px' }}>
                                   <span style={{
                                     display: 'inline-block',
-                                    padding: '2.5px 8px',
-                                    borderRadius: '5px',
-                                    fontWeight: '900',
-                                    fontSize: '12.5px',
-                                    background: iss.isReturn ? '#d1fae5' : (idx === 0 ? '#fef3c7' : '#fee2e2'),
-                                    color: iss.isReturn ? '#047857' : (idx === 0 ? '#b45309' : '#dc2626'),
-                                    border: `1px solid ${iss.isReturn ? '#a7f3d0' : (idx === 0 ? '#fde68a' : '#fecaca')}`
-                                  }}>
-                                    {iss.isReturn ? `+${iss.qtyIssued}` : `-${iss.qtyIssued}`} {iss.unit}
-                                  </span>
-                                </td>
-
-                                {/* Lot # */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <span style={{
-                                    fontWeight: '800',
-                                    color: 'var(--accent-color)',
-                                    background: 'var(--accent-light)',
                                     padding: '2px 7px',
                                     borderRadius: '4px',
-                                    fontSize: '11.5px'
-                                  }}>
-                                    {String(iss.lotId).startsWith('Lot') ? iss.lotId : `Lot #${iss.lotId}`}
-                                  </span>
-                                </td>
-
-                                {/* Challan / Slip # */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <span style={{ fontFamily: 'monospace', fontWeight: '800', color: '#1e293b', background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '1.5px 6px', borderRadius: '4px', fontSize: '11px' }}>
-                                    {iss.issueId}
-                                  </span>
-                                </td>
-
-                                {/* Issue Channel */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <span style={{
-                                    fontSize: '10.5px',
+                                    background: tx.badgeBg,
+                                    color: tx.badgeColor,
                                     fontWeight: '700',
-                                    padding: '2px 6px',
-                                    borderRadius: '4px',
-                                    background: '#f8fafc',
-                                    border: '1px solid #e2e8f0',
-                                    color: '#475569'
+                                    fontSize: '11px'
                                   }}>
-                                    {iss.issueType || 'Floor Issue'}
+                                    {tx.typeLabel}
                                   </span>
                                 </td>
 
-                                {/* Garment Style & Fabric */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle' }}>
-                                  <div style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '11.5px' }}>
-                                    {iss.garmentType || 'Garment'} {iss.style ? `• ${iss.style}` : ''}
+                                <td style={{ padding: '10px', fontWeight: '700', color: 'var(--accent-color, #0284c7)' }}>
+                                  {tx.refNo}
+                                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
+                                    {tx.mode}
                                   </div>
-                                  {iss.fabric && iss.fabric !== 'Standard' && (
-                                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Fabric: {iss.fabric}</div>
-                                  )}
                                 </td>
 
-                                {/* Issued To / Dept */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle' }}>
-                                  <div style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '11.5px' }}>
-                                    {iss.receiverName || iss.supervisor || 'Production Floor'}
-                                  </div>
-                                  {iss.receiverDept && (
-                                    <div style={{ fontSize: '10px', color: 'var(--accent-color)', fontWeight: '600' }}>
-                                      {iss.receiverDept}
-                                    </div>
-                                  )}
+                                <td style={{ padding: '10px', fontSize: '11.5px' }}>
+                                  <span style={{ color: 'var(--text-muted)' }}>{tx.source}</span> → <strong style={{ color: 'var(--text-main)' }}>{tx.destination}</strong>
                                 </td>
 
-                                {/* Issued By */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', color: 'var(--text-muted)', fontSize: '11.5px' }}>
-                                  {iss.personName || 'Store'}
+                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: '700', color: 'var(--success, #10b981)', fontSize: '12.5px' }}>
+                                  {tx.inwardQty > 0 ? `+${tx.inwardQty.toLocaleString()}` : '—'}
                                 </td>
 
-                                {/* Remarks */}
-                                <td style={{ padding: '8px 10px', verticalAlign: 'middle', color: 'var(--text-muted)', fontSize: '11px', maxWidth: '180px', wordBreak: 'break-word' }}>
-                                  {iss.remarks || '—'}
+                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: '700', color: 'var(--danger, #ef4444)', fontSize: '12.5px' }}>
+                                  {tx.outwardQty > 0 ? `-${tx.outwardQty.toLocaleString()}` : '—'}
+                                </td>
+
+                                <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '800', color: 'var(--accent-color, #0284c7)', fontSize: '12.5px', background: 'var(--accent-subtle, #f0f9ff)' }}>
+                                  {tx.runningBalance != null ? `${tx.runningBalance.toLocaleString()} ${tx.uom || ''}` : '—'}
+                                </td>
+
+                                <td style={{ padding: '10px', textAlign: 'center', fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: '600' }}>
+                                  {tx.weightKg > 0 ? `${tx.weightKg.toFixed(2)} Kg` : (tx.packets > 0 ? `${tx.packets} Pkts` : '—')}
+                                </td>
+
+                                <td style={{ padding: '10px', fontSize: '11.5px', color: 'var(--text-main)', fontWeight: '600' }}>
+                                  {tx.operator}
+                                </td>
+
+                                <td style={{ padding: '10px', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                                  {tx.remarks}
                                 </td>
                               </tr>
                             ))
@@ -3905,59 +4554,26 @@ export default function MaterialDetailsView({
                     </div>
                   </div>
                 )}
-
-                {/* Tab 4: Transfers & Movements */}
-                {traceActiveTab === 'transfers' && (
-                  <div className="table-responsive">
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left' }}>
-                          <th style={{ padding: '8px' }}># Transfer ID</th>
-                          <th style={{ padding: '8px' }}>From Location</th>
-                          <th style={{ padding: '8px' }}>To Location</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Quantity</th>
-                          <th style={{ padding: '8px' }}>Operator</th>
-                          <th style={{ padding: '8px' }}>Transferred At</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {traceModalData.traceInfo.transfers?.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                              No internal rack transfers recorded.
-                            </td>
-                          </tr>
-                        ) : (
-                          traceModalData.traceInfo.transfers.map((t, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '8px', fontWeight: 'bold' }}>#{t.id}</td>
-                              <td style={{ padding: '8px' }}>{t.fromLocation}</td>
-                              <td style={{ padding: '8px', color: 'var(--accent-color)', fontWeight: 'bold' }}>📍 {t.toLocation}</td>
-                              <td style={{ padding: '8px', textAlign: 'center', fontWeight: 'bold' }}>{t.quantity} ({t.transferType || 'packet'})</td>
-                              <td style={{ padding: '8px' }}>{t.operator || 'Admin'}</td>
-                              <td style={{ padding: '8px', color: 'var(--text-muted)' }}>
-                                {t.transferredAt ? new Date(t.transferredAt).toLocaleString('en-GB') : 'N/A'}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── MATERIAL PHOTO PREVIEW & CHANGE MODAL ───────────────────────── */}
-      {photoModalData && (
+      {photoModalData && typeof document !== 'undefined' && createPortal(
         <div
           className="modal-overlay"
           style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            zIndex: 10000, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)'
+            zIndex: 100000, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(5px)',
+            WebkitBackdropFilter: 'blur(5px)',
+            boxSizing: 'border-box', padding: '16px'
           }}
           onClick={() => setPhotoModalData(null)}
         >
@@ -4240,7 +4856,8 @@ export default function MaterialDetailsView({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* =========================================================================

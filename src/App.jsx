@@ -720,8 +720,8 @@ export default function App() {
     };
     fetchDesigns();
 
-    // Poll every 20 seconds only when tab is active
-    const pollInterval = setInterval(fetchDesigns, 20000);
+    // Poll every 90 seconds only when tab is active (saves CPU & database egress)
+    const pollInterval = setInterval(fetchDesigns, 90000);
     const onVisibility = () => { if (!document.hidden) fetchDesigns(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -730,7 +730,7 @@ export default function App() {
     };
   }, []);
 
-  // Fetch materials from database on mount & poll every 15 seconds only when active
+  // Fetch materials from database on mount & poll every 60 seconds only when active
   const fetchMaterials = async () => {
     if (document.hidden) return;
     try {
@@ -749,7 +749,7 @@ export default function App() {
   useEffect(() => {
     fetchMaterials();
 
-    const interval = setInterval(fetchMaterials, 15000);
+    const interval = setInterval(fetchMaterials, 60000);
     const onVisibility = () => { if (!document.hidden) fetchMaterials(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -758,7 +758,7 @@ export default function App() {
     };
   }, []);
 
-  // Fetch approval requests from database on mount & poll every 15 seconds
+  // Fetch approval requests from database on mount & poll every 45 seconds
   useEffect(() => {
     const fetchApprovalRequests = async () => {
       if (document.hidden) return;
@@ -779,8 +779,8 @@ export default function App() {
     };
     fetchApprovalRequests();
 
-    // Poll every 15 seconds only when tab is active
-    const pollInterval = setInterval(fetchApprovalRequests, 15000);
+    // Poll every 45 seconds only when tab is active
+    const pollInterval = setInterval(fetchApprovalRequests, 45000);
     const onVisibility = () => { if (!document.hidden) fetchApprovalRequests(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -936,7 +936,7 @@ export default function App() {
       }
     };
     fetchPOs();
-    const poInterval = setInterval(fetchPOs, 30000);
+    const poInterval = setInterval(fetchPOs, 120000); // 2 minutes (saves network & CPU)
     const onVisibility = () => { if (!document.hidden) fetchPOs(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -945,7 +945,7 @@ export default function App() {
     };
   }, []);
 
-  // Fetch vendors from database with periodic sync (60s, active tab only)
+  // Fetch vendors from database with periodic sync (5 mins, active tab only)
   useEffect(() => {
     const fetchVendors = async () => {
       if (document.hidden) return;
@@ -960,7 +960,7 @@ export default function App() {
       }
     };
     fetchVendors();
-    const vendorInterval = setInterval(fetchVendors, 60000);
+    const vendorInterval = setInterval(fetchVendors, 300000); // 5 minutes (rarely changes)
     const onVisibility = () => { if (!document.hidden) fetchVendors(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -969,7 +969,7 @@ export default function App() {
     };
   }, []);
 
-  // Fetch settings (accessories & designers lists, warehouse halls & racks) from database with periodic sync (60s, active tab only)
+  // Fetch settings (accessories & designers lists, warehouse halls & racks) from database with periodic sync (5 mins, active tab only)
   useEffect(() => {
     const fetchSettings = async () => {
       if (document.hidden) return;
@@ -1005,7 +1005,7 @@ export default function App() {
       }
     };
     fetchSettings();
-    const settingsInterval = setInterval(fetchSettings, 60000);
+    const settingsInterval = setInterval(fetchSettings, 300000); // 5 minutes (rarely changes)
     const onVisibility = () => { if (!document.hidden) fetchSettings(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -3119,6 +3119,7 @@ export default function App() {
               {activeTab === 'material_details' && (
                 <MaterialDetailsView
                   materials={materials}
+                  issueLogs={issueLogs}
                   onAddMaterial={handleAddMaterial}
                   onDeleteMaterial={handleDeleteMaterial}
                   onUpdateMaterial={handleUpdateMaterial}
