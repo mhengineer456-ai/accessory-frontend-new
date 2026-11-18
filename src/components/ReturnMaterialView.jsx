@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   RotateCcw, Search, Package, AlertTriangle, CheckCircle,
   Plus, Trash2, X, Layers, Info, Zap, Clock,
   ChevronDown, ChevronUp, Hash, Tag, User, Calendar, Box,
   TrendingDown, FileText, BarChart3, ArrowLeft, Barcode,
-  Printer, Download, Copy, Check, Filter, ExternalLink, RefreshCw, Eye
+  Printer, Download, Copy, Check, Filter, ExternalLink, RefreshCw, Eye, Image as ImageIcon
 } from 'lucide-react';
+import { getCleanImageUrl } from '../utils/designHelpers';
 
 // Helper to extract strictly active BOM components where status is 'Yes'
 export const getActiveBomItems = (design) => {
@@ -50,17 +52,18 @@ export const getActiveBomItems = (design) => {
   return items;
 };
 
-function SearchableMaterialSelect({ materials, value, onChange, placeholder = "— Select Material —" }) {
+function SearchableMaterialSelect({ materials, value, onChange, placeholder = "— Select Material —", onPreviewPhoto = null }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef(null);
 
   const selectedMaterial = materials.find(m => String(m.id) === String(value));
-  
+
   const getDisplayLabel = (m) => {
     if (!m) return '';
     return `${m.name}${m.color && m.color !== 'Default' ? ` (${m.color})` : ''} — ${m.stock} ${m.unit}`;
   };
+
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
@@ -73,8 +76,10 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
   }, []);
 
   const filtered = materials.filter(m => {
-    const label = `${m.name} ${m.color || ''}`.toLowerCase();
-    return label.includes(searchQuery.toLowerCase());
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    const label = `${m.name} ${m.color || ''} ${m.itemCode || ''} ${m.id || ''} ${m.location || ''} ${m.category || ''}`.toLowerCase();
+    return label.includes(q);
   });
 
   return (
@@ -92,7 +97,7 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
           justifyContent: 'space-between',
           cursor: 'pointer',
           width: '100%',
-          padding: '10px 14px',
+          padding: selectedMaterial ? '6px 12px' : '10px 14px',
           borderRadius: '10px',
           border: '1.5px solid var(--border-color, #e2e8f0)',
           background: 'var(--bg-primary, #f8fafc)',
@@ -102,17 +107,108 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
           transition: 'all 0.2s ease',
           outline: 'none',
           boxShadow: isOpen ? '0 0 0 3px rgba(99, 102, 241, 0.12)' : 'none',
-          borderColor: isOpen ? '#6366f1' : 'var(--border-color, #e2e8f0)'
+          borderColor: isOpen ? '#6366f1' : 'var(--border-color, #e2e8f0)',
+          minHeight: '44px'
         }}
       >
-        <span style={{ 
-          whiteSpace: 'nowrap', 
-          overflow: 'hidden', 
-          textOverflow: 'ellipsis',
-          paddingRight: '8px'
-        }}>
-          {selectedMaterial ? getDisplayLabel(selectedMaterial) : placeholder}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
+          {selectedMaterial ? (
+            <>
+              {/* Photo Thumbnail */}
+              {(() => {
+                const rawImg = selectedMaterial.imageUrl || selectedMaterial.image || selectedMaterial.photo || selectedMaterial.imgUrl || selectedMaterial.pic;
+                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                return cleanImg ? (
+                  <div
+                    onClick={(e) => {
+                      if (onPreviewPhoto) {
+                        e.stopPropagation();
+                        onPreviewPhoto({
+                          url: cleanImg,
+                          name: selectedMaterial.name,
+                          itemCode: selectedMaterial.itemCode || selectedMaterial.id
+                        });
+                      }
+                    }}
+                    title={onPreviewPhoto ? "Click to view & zoom photo" : undefined}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '6px',
+                      overflow: 'hidden',
+                      border: '1.5px solid #6366f1',
+                      backgroundColor: '#ffffff',
+                      flexShrink: 0,
+                      cursor: onPreviewPhoto ? 'zoom-in' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
+                    }}
+                  >
+                    <img
+                      src={cleanImg}
+                      alt={selectedMaterial.name}
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                ) : (
+                  <div style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '6px',
+                    backgroundColor: '#e0e7ff',
+                    border: '1px solid #c7d2fe',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    color: '#6366f1'
+                  }}>
+                    <Package size={16} />
+                  </div>
+                );
+              })()}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                <span style={{ 
+                  whiteSpace: 'nowrap', 
+                  overflow: 'hidden', 
+                  textOverflow: 'ellipsis',
+                  fontWeight: '700',
+                  color: 'var(--text-main, #0f172a)'
+                }}>
+                  {selectedMaterial.name}
+                  {selectedMaterial.color && selectedMaterial.color !== 'Default' ? ` (${selectedMaterial.color})` : ''}
+                </span>
+                {(selectedMaterial.itemCode || selectedMaterial.id) && (
+                  <span style={{
+                    fontSize: '10px',
+                    fontFamily: 'monospace',
+                    fontWeight: '700',
+                    padding: '1px 5px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(99,102,241,0.1)',
+                    color: '#4f46e5',
+                    flexShrink: 0
+                  }}>
+                    {selectedMaterial.itemCode || selectedMaterial.id}
+                  </span>
+                )}
+                <span style={{
+                  fontSize: '11px',
+                  color: 'var(--text-muted, #64748b)',
+                  flexShrink: 0
+                }}>
+                  — {selectedMaterial.stock} {selectedMaterial.unit}
+                </span>
+              </div>
+            </>
+          ) : (
+            <span style={{ color: 'var(--text-muted, #64748b)' }}>{placeholder}</span>
+          )}
+        </div>
         <ChevronDown size={16} style={{ 
           color: 'var(--text-muted)',
           transform: isOpen ? 'rotate(180deg)' : 'none',
@@ -129,13 +225,14 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
           right: 0,
           border: '1.5px solid var(--border-color-dark, #94a3b8)',
           borderRadius: '12px',
-          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.08)',
+          boxShadow: '0 12px 36px rgba(0, 0, 0, 0.18), 0 4px 14px rgba(0, 0, 0, 0.08)',
           zIndex: 9999,
           padding: '8px',
           display: 'flex',
           flexDirection: 'column',
           gap: '6px',
-          maxHeight: '260px'
+          maxHeight: '340px',
+          background: 'var(--card-bg, #ffffff)'
         }}>
           <div style={{ position: 'relative' }}>
             <Search size={14} style={{
@@ -147,7 +244,7 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
             }} />
             <input
               type="text"
-              placeholder="Type to search..."
+              placeholder="Type to search name, code, location..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onClick={(e) => e.stopPropagation()}
@@ -167,50 +264,155 @@ function SearchableMaterialSelect({ materials, value, onChange, placeholder = "�
 
           <div style={{ 
             overflowY: 'auto', 
-            maxHeight: '180px',
+            maxHeight: '270px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '2px'
+            gap: '4px'
           }}>
             {filtered.length > 0 ? (
-              filtered.map(m => (
-                <div
-                  key={m.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChange(m.id);
-                    setIsOpen(false);
-                    setSearchQuery('');
-                  }}
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    fontSize: '0.85rem',
-                    fontWeight: '500',
-                    color: String(m.id) === String(value) ? '#fff' : 'var(--text-main, #0f172a)',
-                    background: String(m.id) === String(value) 
-                      ? 'linear-gradient(135deg, #6366f1, #8b5cf6)' 
-                      : 'transparent',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={(e) => {
-                    if (String(m.id) !== String(value)) {
-                      e.currentTarget.style.background = 'var(--bg-primary, #f8fafc)';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (String(m.id) !== String(value)) {
-                      e.currentTarget.style.background = 'transparent';
-                    }
-                  }}
-                >
-                  {getDisplayLabel(m)}
-                </div>
-              ))
+              filtered.map(m => {
+                const isSelected = String(m.id) === String(value);
+                const rawImg = m.imageUrl || m.image || m.photo || m.imgUrl || m.pic;
+                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                const displayCode = m.itemCode || (String(m.id).startsWith('ST') || String(m.id).startsWith('M') ? m.id : '');
+
+                return (
+                  <div
+                    key={m.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChange(m.id);
+                      setIsOpen(false);
+                      setSearchQuery('');
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '7px 10px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      fontWeight: '500',
+                      color: isSelected ? '#ffffff' : 'var(--text-main, #0f172a)',
+                      background: isSelected 
+                        ? 'linear-gradient(135deg, #6366f1, #8b5cf6)' 
+                        : 'transparent',
+                      transition: 'all 0.15s ease',
+                      border: isSelected ? '1px solid rgba(255,255,255,0.2)' : '1px solid transparent'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.background = 'var(--bg-primary, #f1f5f9)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.background = 'transparent';
+                      }
+                    }}
+                  >
+                    {/* Photo Thumbnail */}
+                    {cleanImg ? (
+                      <div
+                        onClick={(e) => {
+                          if (onPreviewPhoto) {
+                            e.stopPropagation();
+                            onPreviewPhoto({ url: cleanImg, name: m.name, itemCode: displayCode });
+                          }
+                        }}
+                        title={onPreviewPhoto ? "Click to view photo" : undefined}
+                        style={{
+                          position: 'relative',
+                          width: '38px',
+                          height: '38px',
+                          borderRadius: '6px',
+                          overflow: 'hidden',
+                          border: isSelected ? '1.5px solid #ffffff' : '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          flexShrink: 0,
+                          cursor: onPreviewPhoto ? 'zoom-in' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.08)'
+                        }}
+                      >
+                        <img
+                          src={cleanImg}
+                          alt={m.name}
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '6px',
+                        backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : '#f1f5f9',
+                        border: isSelected ? '1px solid rgba(255,255,255,0.3)' : '1px solid #e2e8f0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        color: isSelected ? '#ffffff' : '#94a3b8'
+                      }}>
+                        <Package size={18} />
+                      </div>
+                    )}
+
+                    {/* Info column */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0, textAlign: 'left' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
+                        <span style={{
+                          fontWeight: '700',
+                          fontSize: '13px',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          color: isSelected ? '#ffffff' : 'var(--text-main, #0f172a)'
+                        }}>
+                          {m.name}
+                          {m.color && m.color !== 'Default' ? ` (${m.color})` : ''}
+                        </span>
+                        {displayCode && (
+                          <span style={{
+                            fontSize: '10px',
+                            fontFamily: 'monospace',
+                            fontWeight: '700',
+                            padding: '1px 5px',
+                            borderRadius: '4px',
+                            backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : 'rgba(99,102,241,0.1)',
+                            color: isSelected ? '#ffffff' : '#4f46e5',
+                            flexShrink: 0
+                          }}>
+                            {displayCode}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{
+                        fontSize: '11px',
+                        color: isSelected ? 'rgba(255,255,255,0.85)' : 'var(--text-muted, #64748b)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                      }}>
+                        <span>Stock: <strong style={{ color: isSelected ? '#fff' : '#059669' }}>{m.stock} {m.unit}</strong></span>
+                        {m.location && (
+                          <span>• 📍 {m.location}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             ) : (
               <div style={{
-                padding: '12px 8px',
+                padding: '16px 8px',
                 textAlign: 'center',
                 color: 'var(--text-muted)',
                 fontSize: '0.85rem'
@@ -239,11 +441,14 @@ export default function ReturnMaterialView({
   const [lotHistory, setLotHistory] = useState([]);
   const [returnItems, setReturnItems] = useState([{ materialId: '', bomItemName: '', qty: '', note: '' }]);
   const [returnNotes, setReturnNotes] = useState('');
+  const [returnPerson, setReturnPerson] = useState(''); // Person Name who returned the material
+  const [directLotNo, setDirectLotNo] = useState(''); // Optional Lot No for quick/direct returns
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const [hoveredRow, setHoveredRow] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [previewPhoto, setPreviewPhoto] = useState(null); // { url, name, itemCode }
   const inputRef = useRef(null);
 
   // ── Return History State ─────────────────────────────────────────────────
@@ -526,6 +731,12 @@ export default function ReturnMaterialView({
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
+
+    if (!returnPerson.trim()) {
+      setFormError('Please enter the Person Name who is returning the material.');
+      return;
+    }
+
     const validItems = returnItems.filter(item => item.materialId && parseFloat(item.qty) > 0);
     if (validItems.length === 0) {
       setFormError('Please add at least one material with a valid quantity to return.');
@@ -547,13 +758,18 @@ export default function ReturnMaterialView({
       qty: parseFloat(item.qty)
     }));
 
-    const lotId = mode === 'lot' && fetchedDesign ? fetchedDesign.id : 'N/A';
-    onReturnMaterials(itemsToSubmit, returnNotes.trim(), lotId);
+    const finalLotId = mode === 'lot'
+      ? (fetchedDesign ? (fetchedDesign.id || fetchedDesign.lotNo2) : (directLotNo.trim() || 'N/A'))
+      : (directLotNo.trim() || 'N/A');
+
+    onReturnMaterials(itemsToSubmit, returnNotes.trim(), finalLotId, returnPerson.trim());
 
     setIsSubmitting(false);
     setFormSuccess(`${validItems.length} material${validItems.length > 1 ? 's' : ''} returned successfully! Inventory has been updated.`);
     setReturnItems([{ materialId: '', bomItemName: '', qty: '', note: '' }]);
     setReturnNotes('');
+    setReturnPerson('');
+    setDirectLotNo('');
     setFetchedDesign(null);
     setLotInput('');
     setLotHistory([]);
@@ -717,6 +933,7 @@ export default function ReturnMaterialView({
       'Date & Time',
       'Return Mode',
       'Lot Number',
+      'Returned By (Person)',
       'Garment Style',
       'Material Name',
       'BOM Component',
@@ -728,11 +945,12 @@ export default function ReturnMaterialView({
     filteredReturnLogs.forEach(log => {
       const modeLabel = log.isLotReturn ? 'Lot Return' : 'Quick Return';
       const lotNo = log.lotId || 'N/A';
+      const returnedBy = log.personName || '—';
       const styleName = log.designInfo?.style || log.category || 'N/A';
-      const remarks = log.personName || '';
+      const remarks = log.remarks || (log.personName ? 'Material Return' : '');
 
       if (log.parsedMaterials.length === 0) {
-        rows.push([log.id, log.date || '', modeLabel, lotNo, styleName, '—', '—', '0', 'pcs', remarks]);
+        rows.push([log.id, log.date || '', modeLabel, lotNo, returnedBy, styleName, '—', '—', '0', 'pcs', remarks]);
       } else {
         log.parsedMaterials.forEach(m => {
           rows.push([
@@ -740,6 +958,7 @@ export default function ReturnMaterialView({
             log.date || '',
             modeLabel,
             lotNo,
+            returnedBy,
             styleName,
             m.name || 'Unknown',
             m.bomItemName || 'Return',
@@ -826,7 +1045,9 @@ export default function ReturnMaterialView({
           <div class="meta-grid">
             <div class="meta-item"><span class="meta-label">Voucher No:</span><strong>${slip.id}</strong></div>
             <div class="meta-item"><span class="meta-label">Date & Time:</span><span>${slip.date || '—'}</span></div>
-            <div class="meta-item"><span class="meta-label">Return Mode:</span><span>${slip.isLotReturn ? `Lot Return (#${slip.lotId})` : 'Quick / Direct Return'}</span></div>
+            <div class="meta-item"><span class="meta-label">Lot Number:</span><strong>${slip.lotId && slip.lotId !== 'N/A' ? `Lot #${slip.lotId}` : 'Quick Return (No Lot)'}</strong></div>
+            <div class="meta-item"><span class="meta-label">Returned By (Person):</span><strong style="color: #4f46e5;">${slip.personName || '—'}</strong></div>
+            <div class="meta-item"><span class="meta-label">Return Mode:</span><span>${slip.isLotReturn ? 'Lot Return' : 'Quick Return'}</span></div>
             <div class="meta-item"><span class="meta-label">Style / Garment:</span><span>${slip.designInfo?.style || slip.category || 'N/A'}</span></div>
           </div>
           <table>
@@ -846,10 +1067,10 @@ export default function ReturnMaterialView({
           </table>
           <div class="remarks">
             <strong>Return Reason / Remarks:</strong><br/>
-            ${slip.personName || 'Excess or unused material returned back to warehouse inventory stock.'}
+            ${slip.remarks && slip.remarks !== slip.personName ? slip.remarks : (slip.personName ? 'Material Return' : 'Excess or unused material returned back to warehouse inventory stock.')}
           </div>
           <div class="signatures">
-            <div class="sig-block">Returned By (Floor)</div>
+            <div class="sig-block">Returned By (${slip.personName || 'Floor'})</div>
             <div class="sig-block">Store In-Charge (Receiver)</div>
             <div class="sig-block">Authorized Signatory</div>
           </div>
@@ -877,11 +1098,12 @@ export default function ReturnMaterialView({
           <td style="border: 1px solid #000; padding: 6px 8px; text-align: center;">${idx + 1}</td>
           <td style="border: 1px solid #000; padding: 6px 8px; font-weight: bold;">${log.id}</td>
           <td style="border: 1px solid #000; padding: 6px 8px;">${log.date || '—'}</td>
-          <td style="border: 1px solid #000; padding: 6px 8px;">${log.isLotReturn ? `Lot #${log.lotId}` : 'Quick Return'}</td>
+          <td style="border: 1px solid #000; padding: 6px 8px;">${log.lotId && log.lotId !== 'N/A' ? `Lot #${log.lotId}` : 'Quick Return'}</td>
+          <td style="border: 1px solid #000; padding: 6px 8px; font-weight: bold;">${log.personName || '—'}</td>
           <td style="border: 1px solid #000; padding: 6px 8px;">${log.designInfo?.style || log.category || '—'}</td>
           <td style="border: 1px solid #000; padding: 6px 8px;">${itemsText}</td>
           <td style="border: 1px solid #000; padding: 6px 8px; text-align: right; font-weight: bold;">${log.totalQty}</td>
-          <td style="border: 1px solid #000; padding: 6px 8px;">${log.personName || '—'}</td>
+          <td style="border: 1px solid #000; padding: 6px 8px;">${log.remarks || '—'}</td>
         </tr>
       `;
     }).join('');
@@ -923,7 +1145,8 @@ export default function ReturnMaterialView({
               <th style="width: 30px; text-align: center;">#</th>
               <th style="width: 80px;">Voucher #</th>
               <th style="width: 100px;">Date & Time</th>
-              <th style="width: 90px;">Source</th>
+              <th style="width: 90px;">Lot Number</th>
+              <th style="width: 110px;">Returned By</th>
               <th style="width: 90px;">Style</th>
               <th>Materials Returned</th>
               <th style="width: 70px; text-align: right;">Total Qty</th>
@@ -2118,6 +2341,7 @@ export default function ReturnMaterialView({
                             materials={materials}
                             value={item.materialId}
                             onChange={(val) => handleItemChange(index, 'materialId', val)}
+                            onPreviewPhoto={setPreviewPhoto}
                           />
                         </div>
 
@@ -2168,27 +2392,80 @@ export default function ReturnMaterialView({
                 </div>
               </div>
 
-              {/* Notes Card */}
+              {/* Return Details Card: Person Name, Lot Reference & Notes */}
               <div style={{
                 borderRadius: '16px', padding: '20px 24px',
-                border: '1px solid var(--border-color)', background: 'var(--card-bg)'
+                border: '1px solid var(--border-color)', background: 'var(--card-bg)',
+                display: 'flex', flexDirection: 'column', gap: '16px'
               }}>
-                <label style={{
-                  fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
-                  textTransform: 'uppercase', letterSpacing: '0.06em',
-                  marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px'
-                }}>
-                  <FileText size={13} />
-                  Return Reason / Notes
-                </label>
-                <textarea
-                  className="form-input"
-                  placeholder="e.g. Leftover fabric rolls returned after production completion..."
-                  value={returnNotes}
-                  onChange={(e) => setReturnNotes(e.target.value)}
-                  rows={3}
-                  style={{ borderRadius: '10px', fontSize: '14px', resize: 'vertical' }}
-                />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
+                  {/* Person Name of Return */}
+                  <div>
+                    <label style={{
+                      fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                      textTransform: 'uppercase', letterSpacing: '0.06em',
+                      marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                    }}>
+                      <User size={13} color="#6366f1" />
+                      Person Name (Returned By) <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Ramesh, Pooja, Cutting Master, Stitching Dept..."
+                      value={returnPerson}
+                      onChange={(e) => setReturnPerson(e.target.value)}
+                      style={{ borderRadius: '10px', fontSize: '13.5px', padding: '10px 14px' }}
+                      required
+                    />
+                  </div>
+
+                  {/* Lot Number */}
+                  <div>
+                    <label style={{
+                      fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                      textTransform: 'uppercase', letterSpacing: '0.06em',
+                      marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                    }}>
+                      <Hash size={13} color="#6366f1" />
+                      Lot Number
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Lot ID..."
+                      value={fetchedDesign ? `${fetchedDesign.id}${fetchedDesign.lotNo2 ? ` (Lot #2: ${fetchedDesign.lotNo2})` : ''}` : directLotNo}
+                      onChange={(e) => setDirectLotNo(e.target.value)}
+                      disabled={Boolean(fetchedDesign)}
+                      style={{
+                        borderRadius: '10px', fontSize: '13.5px', padding: '10px 14px',
+                        background: fetchedDesign ? 'var(--bg-primary, #f1f5f9)' : 'inherit',
+                        fontWeight: fetchedDesign ? '700' : '500',
+                        color: fetchedDesign ? '#4f46e5' : 'inherit'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Return Reason / Notes */}
+                <div>
+                  <label style={{
+                    fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                    textTransform: 'uppercase', letterSpacing: '0.06em',
+                    marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                  }}>
+                    <FileText size={13} />
+                    Return Reason / Notes (Optional)
+                  </label>
+                  <textarea
+                    className="form-input"
+                    placeholder="e.g. Leftover fabric rolls returned after production completion..."
+                    value={returnNotes}
+                    onChange={(e) => setReturnNotes(e.target.value)}
+                    rows={2}
+                    style={{ borderRadius: '10px', fontSize: '13.5px', resize: 'vertical' }}
+                  />
+                </div>
               </div>
 
               {/* Action Buttons */}
@@ -2202,6 +2479,8 @@ export default function ReturnMaterialView({
                     setLotHistory([]);
                     setReturnItems([{ materialId: '', bomItemName: '', qty: '', note: '' }]);
                     setReturnNotes('');
+                    setReturnPerson('');
+                    setDirectLotNo('');
                     setFormError('');
                   }}
                 >
@@ -2383,6 +2662,7 @@ export default function ReturnMaterialView({
                         materials={materials}
                         value={item.materialId}
                         onChange={(val) => handleItemChange(index, 'materialId', val)}
+                        onPreviewPhoto={setPreviewPhoto}
                       />
                     </div>
 
@@ -2419,27 +2699,74 @@ export default function ReturnMaterialView({
             </div>
           </div>
 
-          {/* Notes */}
+          {/* Return Details Card: Person Name, Lot No Option & Notes */}
           <div style={{
             borderRadius: '16px', padding: '20px 24px',
-            border: '1px solid var(--border-color)', background: 'var(--card-bg)'
+            border: '1px solid var(--border-color)', background: 'var(--card-bg)',
+            display: 'flex', flexDirection: 'column', gap: '16px'
           }}>
-            <label style={{
-              fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
-              textTransform: 'uppercase', letterSpacing: '0.06em',
-              marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px'
-            }}>
-              <FileText size={13} />
-              Return Reason / Notes
-            </label>
-            <textarea
-              className="form-input"
-              placeholder="e.g. Returned unused thread spools and leftover zippers to warehouse..."
-              value={returnNotes}
-              onChange={(e) => setReturnNotes(e.target.value)}
-              rows={3}
-              style={{ borderRadius: '10px', fontSize: '14px', resize: 'vertical' }}
-            />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
+              {/* Person Name of Return */}
+              <div>
+                <label style={{
+                  fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                  textTransform: 'uppercase', letterSpacing: '0.06em',
+                  marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                }}>
+                  <User size={13} color="#10b981" />
+                  Person Name (Returned By) <span style={{ color: 'var(--danger)' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. Ramesh, Pooja, Cutting Master, Stitching Dept..."
+                  value={returnPerson}
+                  onChange={(e) => setReturnPerson(e.target.value)}
+                  style={{ borderRadius: '10px', fontSize: '13.5px', padding: '10px 14px' }}
+                  required
+                />
+              </div>
+
+              {/* Lot No Option */}
+              <div>
+                <label style={{
+                  fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                  textTransform: 'uppercase', letterSpacing: '0.06em',
+                  marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                }}>
+                  <Hash size={13} color="#10b981" />
+                  Lot No Option (Optional Link)
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. 76161, MH-4459 (optional)..."
+                  value={directLotNo}
+                  onChange={(e) => setDirectLotNo(e.target.value)}
+                  style={{ borderRadius: '10px', fontSize: '13.5px', padding: '10px 14px' }}
+                />
+              </div>
+            </div>
+
+            {/* Notes */}
+            <div>
+              <label style={{
+                fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)',
+                textTransform: 'uppercase', letterSpacing: '0.06em',
+                marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+              }}>
+                <FileText size={13} />
+                Return Reason / Notes (Optional)
+              </label>
+              <textarea
+                className="form-input"
+                placeholder="e.g. Returned unused thread spools and leftover zippers to warehouse..."
+                value={returnNotes}
+                onChange={(e) => setReturnNotes(e.target.value)}
+                rows={2}
+                style={{ borderRadius: '10px', fontSize: '13.5px', resize: 'vertical' }}
+              />
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -2450,6 +2777,8 @@ export default function ReturnMaterialView({
               onClick={() => {
                 setReturnItems([{ materialId: '', bomItemName: '', qty: '', note: '' }]);
                 setReturnNotes('');
+                setReturnPerson('');
+                setDirectLotNo('');
                 setFormError('');
               }}
             >
@@ -2811,13 +3140,14 @@ export default function ReturnMaterialView({
               <table className="RM_HistoryTable">
                 <thead>
                   <tr>
-                    <th style={{ width: '140px' }}>Voucher #</th>
-                    <th style={{ width: '150px' }}>Date & Time</th>
-                    <th style={{ width: '170px' }}>Return Mode & Lot</th>
+                    <th style={{ width: '130px' }}>Voucher #</th>
+                    <th style={{ width: '140px' }}>Date & Time</th>
+                    <th style={{ width: '160px' }}>Return Mode & Lot</th>
                     <th>Returned Materials</th>
-                    <th style={{ width: '110px', textAlign: 'right' }}>Total Qty</th>
-                    <th style={{ width: '220px' }}>Reason / Remarks</th>
-                    <th style={{ width: '130px', textAlign: 'center' }}>Actions</th>
+                    <th style={{ width: '100px', textAlign: 'right' }}>Total Qty</th>
+                    <th style={{ width: '140px' }}>Returned By</th>
+                    <th style={{ width: '180px' }}>Reason / Remarks</th>
+                    <th style={{ width: '120px', textAlign: 'center' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2875,17 +3205,17 @@ export default function ReturnMaterialView({
 
                         {/* Return Mode & Lot Info */}
                         <td>
-                          {log.isLotReturn ? (
+                          {log.lotId && log.lotId !== 'N/A' ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                               <span
                                 className="RM_Badge"
                                 style={{
-                                  background: 'rgba(99, 102, 241, 0.1)',
-                                  color: '#6366f1',
+                                  background: log.isLotReturn ? 'rgba(99, 102, 241, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+                                  color: log.isLotReturn ? '#6366f1' : '#059669',
                                   width: 'fit-content'
                                 }}
                               >
-                                <Search size={11} />
+                                {log.isLotReturn ? <Search size={11} /> : <Zap size={11} />}
                                 Lot #{log.lotId}
                               </span>
                               {(log.designInfo?.style || log.category) && (
@@ -2915,48 +3245,101 @@ export default function ReturnMaterialView({
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             {log.parsedMaterials && log.parsedMaterials.length > 0 ? (
-                              log.parsedMaterials.map((mat, mIdx) => (
-                                <div
-                                  key={mIdx}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    flexWrap: 'wrap',
-                                    padding: '4px 8px',
-                                    borderRadius: '8px',
-                                    background: 'var(--bg-primary, #f8fafc)',
-                                    border: '1px solid var(--border-color)'
-                                  }}
-                                >
-                                  <span style={{ fontWeight: '700', fontSize: '12px', color: 'var(--text-main)' }}>
-                                    {mat.name || 'Unknown Material'}
-                                  </span>
-                                  {mat.bomItemName && mat.bomItemName !== 'Return' && mat.bomItemName !== 'General Return' && (
-                                    <span style={{
-                                      fontSize: '10px',
-                                      padding: '1px 6px',
-                                      borderRadius: '6px',
-                                      background: 'rgba(99, 102, 241, 0.1)',
-                                      color: '#6366f1',
-                                      fontWeight: '600'
-                                    }}>
-                                      {mat.bomItemName}
+                              log.parsedMaterials.map((mat, mIdx) => {
+                                const matchedMat = materials.find(m =>
+                                  String(m.id) === String(mat.materialId || mat.id) ||
+                                  (mat.itemCode && m.itemCode === mat.itemCode) ||
+                                  (m.name && mat.name && m.name.toLowerCase().trim() === mat.name.toLowerCase().trim())
+                                );
+                                const rawImg = mat.imageUrl || mat.image || mat.photo || matchedMat?.imageUrl || matchedMat?.image || matchedMat?.photo || matchedMat?.imgUrl || matchedMat?.pic;
+                                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                const displayCode = mat.itemCode || matchedMat?.itemCode || (matchedMat?.id && String(matchedMat.id).startsWith('ST') ? matchedMat.id : '');
+
+                                return (
+                                  <div
+                                    key={mIdx}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '8px',
+                                      flexWrap: 'wrap',
+                                      padding: '4px 8px',
+                                      borderRadius: '8px',
+                                      background: 'var(--bg-primary, #f8fafc)',
+                                      border: '1px solid var(--border-color)'
+                                    }}
+                                  >
+                                    {cleanImg ? (
+                                      <div
+                                        onClick={() => setPreviewPhoto({ url: cleanImg, name: mat.name, itemCode: displayCode })}
+                                        title="Click to view & zoom photo"
+                                        style={{
+                                          width: '26px',
+                                          height: '26px',
+                                          borderRadius: '5px',
+                                          overflow: 'hidden',
+                                          border: '1px solid #cbd5e1',
+                                          backgroundColor: '#ffffff',
+                                          cursor: 'zoom-in',
+                                          flexShrink: 0,
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center'
+                                        }}
+                                      >
+                                        <img
+                                          src={cleanImg}
+                                          alt={mat.name}
+                                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                        />
+                                      </div>
+                                    ) : (
+                                      <Package size={14} color="#94a3b8" style={{ flexShrink: 0 }} />
+                                    )}
+
+                                    <span style={{ fontWeight: '700', fontSize: '12px', color: 'var(--text-main)' }}>
+                                      {mat.name || 'Unknown Material'}
                                     </span>
-                                  )}
-                                  <span style={{
-                                    fontSize: '11px',
-                                    fontWeight: '800',
-                                    color: '#059669',
-                                    marginLeft: 'auto',
-                                    background: 'rgba(16, 185, 129, 0.12)',
-                                    padding: '2px 8px',
-                                    borderRadius: '6px'
-                                  }}>
-                                    +{mat.qty} {mat.unit || 'pcs'}
-                                  </span>
-                                </div>
-                              ))
+                                    {displayCode && (
+                                      <span style={{
+                                        fontSize: '9px',
+                                        fontFamily: 'monospace',
+                                        fontWeight: '700',
+                                        padding: '1px 4px',
+                                        borderRadius: '3px',
+                                        backgroundColor: 'rgba(99, 102, 241, 0.08)',
+                                        color: '#4f46e5'
+                                      }}>
+                                        {displayCode}
+                                      </span>
+                                    )}
+                                    {mat.bomItemName && mat.bomItemName !== 'Return' && mat.bomItemName !== 'General Return' && (
+                                      <span style={{
+                                        fontSize: '10px',
+                                        padding: '1px 6px',
+                                        borderRadius: '6px',
+                                        background: 'rgba(99, 102, 241, 0.1)',
+                                        color: '#6366f1',
+                                        fontWeight: '600'
+                                      }}>
+                                        {mat.bomItemName}
+                                      </span>
+                                    )}
+                                    <span style={{
+                                      fontSize: '11px',
+                                      fontWeight: '800',
+                                      color: '#059669',
+                                      marginLeft: 'auto',
+                                      background: 'rgba(16, 185, 129, 0.12)',
+                                      padding: '2px 8px',
+                                      borderRadius: '6px'
+                                    }}>
+                                      +{mat.qty} {mat.unit || 'pcs'}
+                                    </span>
+                                  </div>
+                                );
+                              })
                             ) : (
                               <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>—</span>
                             )}
@@ -2979,17 +3362,33 @@ export default function ReturnMaterialView({
                           </span>
                         </td>
 
+                        {/* Returned By */}
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <div style={{
+                              width: '24px', height: '24px', borderRadius: '50%',
+                              backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                            }}>
+                              <User size={12} />
+                            </div>
+                            <span style={{ fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
+                              {log.personName || '—'}
+                            </span>
+                          </div>
+                        </td>
+
                         {/* Reason / Remarks */}
                         <td>
                           <div style={{
                             fontSize: '12px',
-                            color: log.personName ? 'var(--text-main)' : 'var(--text-muted)',
+                            color: 'var(--text-muted)',
                             lineHeight: 1.4,
-                            maxWidth: '240px',
+                            maxWidth: '220px',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis'
                           }}>
-                            {log.personName || '—'}
+                            {log.remarks && log.remarks !== log.personName ? log.remarks : (log.personName ? 'Material Return' : '—')}
                           </div>
                         </td>
 
@@ -3098,7 +3497,7 @@ export default function ReturnMaterialView({
             <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
               {/* Meta Grid */}
               <div style={{
-                display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px',
+                display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px',
                 padding: '14px 18px', borderRadius: '12px',
                 background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color)',
                 fontSize: '13px'
@@ -3108,8 +3507,12 @@ export default function ReturnMaterialView({
                   <strong>{selectedReturnSlip.date || '—'}</strong>
                 </div>
                 <div>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>RETURN MODE</span>
-                  <strong>{selectedReturnSlip.isLotReturn ? `Lot Return (#${selectedReturnSlip.lotId})` : 'Quick / Direct Return'}</strong>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>LOT NUMBER</span>
+                  <strong style={{ color: '#4f46e5' }}>{selectedReturnSlip.lotId && selectedReturnSlip.lotId !== 'N/A' ? `Lot #${selectedReturnSlip.lotId}` : 'No Lot'}</strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>RETURNED BY (PERSON)</span>
+                  <strong style={{ color: '#059669' }}>{selectedReturnSlip.personName || '—'}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block' }}>STYLE / GARMENT</span>
@@ -3161,7 +3564,7 @@ export default function ReturnMaterialView({
                   Return Remarks & Reason:
                 </div>
                 <div style={{ fontSize: '13px', color: 'var(--text-main)' }}>
-                  {selectedReturnSlip.personName || 'Excess unused materials returned back to warehouse inventory stock.'}
+                  {selectedReturnSlip.remarks && selectedReturnSlip.remarks !== selectedReturnSlip.personName ? selectedReturnSlip.remarks : (selectedReturnSlip.personName ? 'Material Return' : 'Excess unused materials returned back to warehouse inventory stock.')}
                 </div>
               </div>
 
@@ -3212,6 +3615,100 @@ export default function ReturnMaterialView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── PHOTO PREVIEW MODAL ─────────────────────────────────────── */}
+      {previewPhoto && typeof document !== 'undefined' && createPortal(
+        <div
+          className="modal-overlay"
+          onClick={() => setPreviewPhoto(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '20px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'relative',
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              padding: '20px',
+              maxWidth: '520px',
+              width: '100%',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ImageIcon size={20} color="#6366f1" />
+                <div>
+                  <div style={{ fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>
+                    {previewPhoto.name}
+                  </div>
+                  {previewPhoto.itemCode && (
+                    <span style={{
+                      fontSize: '11px',
+                      fontFamily: 'monospace',
+                      fontWeight: '700',
+                      padding: '1px 6px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(99,102,241,0.1)',
+                      color: '#4f46e5'
+                    }}>
+                      {previewPhoto.itemCode}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#64748b',
+                  padding: '6px',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{
+              width: '100%',
+              maxHeight: '440px',
+              borderRadius: '12px',
+              overflow: 'hidden',
+              backgroundColor: '#f8fafc',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '1px solid #e2e8f0'
+            }}>
+              <img
+                src={previewPhoto.url}
+                alt={previewPhoto.name}
+                style={{ maxWidth: '100%', maxHeight: '440px', objectFit: 'contain' }}
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

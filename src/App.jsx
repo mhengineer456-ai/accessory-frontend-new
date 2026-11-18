@@ -1418,7 +1418,7 @@ export default function App() {
     syncIssueLogToDb(newLog);
   };
 
-  const handleReturnMaterials = (returnItems, comment = '', lotId = 'N/A') => {
+  const handleReturnMaterials = (returnItems, comment = '', lotId = 'N/A', personName = '') => {
     // 1. Add back to materials stock counts
     const updatedMaterials = materials.map(m => {
       const returned = returnItems.find(item => item.materialId === m.id);
@@ -1435,20 +1435,34 @@ export default function App() {
     syncMaterialsToDb(updatedMaterials.filter(m => returnItems.find(i => i.materialId === m.id)));
 
     // 2. Add audit trail log entry
-    const design = designs.find(d => d.id === lotId);
+    const finalLotId = String(lotId || 'N/A').trim();
+    const finalComment = (typeof comment === 'string' ? comment : (comment?.notes || '')).trim();
+    const finalPerson = (typeof personName === 'string' ? personName : (comment?.personName || '')).trim();
+    const displayPerson = finalPerson || (finalComment && finalComment !== 'Material Return' ? finalComment : '') || currentUser?.name || 'Store Staff';
+
+    const design = designs.find(d => 
+      String(d.id).trim().toLowerCase() === finalLotId.toLowerCase() || 
+      (d.lotNo2 && String(d.lotNo2).trim().toLowerCase() === finalLotId.toLowerCase())
+    );
+
     const newLog = {
       id: `MR${Math.floor(1300 + Math.random() * 8000)}`,
-      lotId: lotId,
+      lotId: finalLotId || 'N/A',
       isReissue: false,
       isReturn: true,
       category: design ? design.category : 'N/A',
       volume: 0,
-      personName: comment || 'Material Return',
+      personName: displayPerson,
+      receiverName: currentUser?.name || 'Main Store',
+      receiverDept: 'Main Store',
+      remarks: finalComment || 'Material Return',
       date: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
       materials: returnItems.map(item => {
         const material = materials.find(m => m.id === item.materialId);
         return {
           name: material ? (material.color && material.color !== 'Default' ? `${material.name} (${material.color})` : material.name) : 'Unknown Material',
+          itemCode: material?.itemCode || material?.id || '',
+          materialId: item.materialId,
           bomItemName: item.bomItemName || 'Return',
           qty: item.qty,
           unit: material ? material.unit : 'pcs'
