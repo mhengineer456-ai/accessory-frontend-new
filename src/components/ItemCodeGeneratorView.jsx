@@ -1809,17 +1809,6 @@ export default function ItemCodeGeneratorView() {
                           <Pencil size={12} color="#2563eb" />
                           <span>Edit</span>
                         </button>
-
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleOpenDeleteModal(ic)}
-                          style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#dc2626', backgroundColor: 'rgba(239, 68, 68, 0.04)' }}
-                          title="Delete Item Code"
-                        >
-                          <Trash2 size={12} color="#dc2626" />
-                          <span>Delete</span>
-                        </button>
                       </div>
                     </td>
                   </tr>
