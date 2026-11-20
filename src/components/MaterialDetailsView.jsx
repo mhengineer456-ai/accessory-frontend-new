@@ -1019,7 +1019,7 @@ export default function MaterialDetailsView({
   const handlePrintSinglePacket = (material, packet) => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
-    const barcodeText = material.id || packet.barcode || 'MT1000';
+    const barcodeText = material.itemCode || packet.barcode || material.id || 'MT1000';
     const locationText = packet.location || getPacketLocationForMaterial(material, packet.packetNo || 1) || material.location || 'Main Store';
     const poNumberText = material.poNumber || material.po || material.poNo || material.billNo || material.invoiceNo || 'N/A';
     const dateTimeText = formatDateTime(material.createdAt || material.inwardDate || material.date);
@@ -1396,11 +1396,12 @@ export default function MaterialDetailsView({
   };
 
   const getMaterialBarcodes = (m) => {
-    // Generate barcodes according to Item ID: all packets under this material have the exact same Item ID barcode (e.g. MT1000)
+    // Generate barcodes according to Item Code (ST Code): all packets have the ST Code barcode (e.g. ST00561)
     const packetsCount = Math.max(1, parseInt(materialPackets[m.id] ?? m.packets ?? 1, 10));
     const generated = [];
+    const stCode = m.itemCode || m.id;
     for (let i = 1; i <= packetsCount; i++) {
-      generated.push(m.id);
+      generated.push(stCode);
     }
     return generated;
   };
@@ -3527,12 +3528,12 @@ export default function MaterialDetailsView({
                                         </div>
                                       </div>
 
-                                      <BarcodeVisual code={m.id} />
+                                      <BarcodeVisual code={code || m.itemCode || m.id} />
 
                                       <button
                                         className="btn btn-secondary btn-sm"
                                         style={{ marginTop: '2px', width: '100%', fontSize: '11px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-                                        onClick={() => handlePrintBarcodes([m.id], m)}
+                                        onClick={() => handlePrintBarcodes([code || m.itemCode || m.id], m)}
                                       >
                                         <Printer size={12} />
                                         <span>Print Label</span>
@@ -3576,7 +3577,7 @@ export default function MaterialDetailsView({
             {printQueue.barcodes.map((code, idx) => {
               const m = printQueue.material || {};
               const rollNum = idx + 1;
-              const barcodeId = m.id || 'MT1000';
+              const barcodeId = code || m.itemCode || m.id || 'MT1000';
               const pktLoc = getPacketLocationForMaterial(m, rollNum);
               const poNo = m.poNumber || m.po || m.poNo || m.billNo || m.invoiceNo || 'N/A';
               const receivedBy = m.receivedBy || m.storeIncharge || m.operator || currentUser?.name || currentUser?.username || 'Paras';
@@ -4261,8 +4262,8 @@ export default function MaterialDetailsView({
 
                           <div style={{ fontSize: '11.5px', display: 'flex', flexDirection: 'column', gap: '3px', marginBottom: '8px', color: 'var(--text-muted)' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                              <span>Barcode ID:</span>
-                              <strong style={{ fontFamily: 'monospace', color: 'var(--text-main)' }}>{pkt.barcode}</strong>
+                              <span>Barcode ID (Item Code):</span>
+                              <strong style={{ fontFamily: 'monospace', color: 'var(--text-main)' }}>{traceModalData.material.itemCode || pkt.barcode || traceModalData.material.id}</strong>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                               <span>MAT Name:</span>
@@ -4292,11 +4293,11 @@ export default function MaterialDetailsView({
                             </div>
                           </div>
 
-                          <BarcodeVisual code={pkt.barcode} />
+                          <BarcodeVisual code={traceModalData.material.itemCode || pkt.barcode || traceModalData.material.id} />
 
                           <button
                             className="btn btn-secondary btn-sm"
-                            onClick={() => handlePrintSinglePacket(traceModalData.material, pkt)}
+                            onClick={() => handlePrintSinglePacket(traceModalData.material, { ...pkt, barcode: traceModalData.material.itemCode || pkt.barcode || traceModalData.material.id })}
                             style={{ width: '100%', marginTop: '8px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                           >
                             <Printer size={12} />

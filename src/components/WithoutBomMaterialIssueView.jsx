@@ -1675,6 +1675,7 @@ export default function WithoutBomMaterialIssueView({
   const [personName, setPersonName] = useState(currentUser?.name || 'paras');
   const [receiverName, setReceiverName] = useState('');
   const [receiverDept, setReceiverDept] = useState('');
+  const [supervisorName, setSupervisorName] = useState('');
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [remarks, setRemarks] = useState('');
   const [dbExtraIssues, setDbExtraIssues] = useState([]);
@@ -3965,8 +3966,13 @@ export default function WithoutBomMaterialIssueView({
     doc.setFont('helvetica', 'bold');
     doc.text('SUPERVISOR / AUTHORIZED', x3 + 4, currentY + 6);
     doc.setFont('helvetica', 'normal');
-    doc.text('Sign / Stamp: ______________', x3 + 4, currentY + 13);
-    doc.text('Date: ____________________', x3 + 4, currentY + 21);
+    if (issueData.supervisorName) {
+      doc.text(`Supervisor: ${issueData.supervisorName}`, x3 + 4, currentY + 13);
+      doc.text('Sign: ____________________', x3 + 4, currentY + 21);
+    } else {
+      doc.text('Sign / Stamp: ______________', x3 + 4, currentY + 13);
+      doc.text('Date: ____________________', x3 + 4, currentY + 21);
+    }
 
     // Footer
     doc.setFontSize(7);
@@ -4010,6 +4016,7 @@ export default function WithoutBomMaterialIssueView({
       personName: personName.trim() || 'Store In-charge',
       receiverName: receiverName.trim() || 'Floor Master',
       receiverDept: receiverDept.trim(),
+      supervisorName: supervisorName.trim(),
       remarks: remarks.trim(),
       items: validItems.map(i => {
         const effectiveType = i.isCustomType ? (i.customComponentType?.trim() || 'Custom Accessory') : (i.componentType || 'DORI');
@@ -4415,6 +4422,7 @@ export default function WithoutBomMaterialIssueView({
     setBrandName('');
     setReceiverName('');
     setReceiverDept('');
+    setSupervisorName('');
     setStyleName('Direct Item Requisition');
     setPieces(1);
     setRemarks('');
@@ -4568,6 +4576,7 @@ export default function WithoutBomMaterialIssueView({
           <div class="field"><span class="lbl">LOT NO:</span> <strong class="lot-val">${lotText}</strong></div>
           <div class="field"><span class="lbl">ISSUED BY (STORE):</span> <strong>${issueData.personName || 'Store In-charge'}</strong></div>
           <div class="field"><span class="lbl">RECEIVED BY:</span> <strong>${issueData.receiverName || 'Floor Master'}${issueData.receiverDept ? ` (${issueData.receiverDept})` : ''}</strong></div>
+          ${issueData.supervisorName ? `<div class="field"><span class="lbl">SUPERVISOR:</span> <strong>${issueData.supervisorName}</strong></div>` : ''}
           <div class="field"><span class="lbl">REQUISITION TYPE:</span> <span>${issueData.style || 'Direct Requisition'}</span></div>
           <div class="field">
             <span class="lbl">CUTTING PIECES / VOLUME:</span>
@@ -4643,7 +4652,7 @@ export default function WithoutBomMaterialIssueView({
           <div class="sig-box">
             <div class="sig-line"></div>
             <strong>Authorized Supervisor</strong>
-            <div>Sign & Stamp</div>
+            <div>${issueData.supervisorName || 'Sign & Stamp'}</div>
           </div>
         </div>
 
@@ -7118,6 +7127,20 @@ export default function WithoutBomMaterialIssueView({
                       ))}
                     </div>
                   </div>
+
+                  {/* Supervisor Name */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: '#334155', marginBottom: '5px' }}>
+                      Supervisor Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Supervisor / Floor Incharge"
+                      value={supervisorName}
+                      onChange={(e) => setSupervisorName(e.target.value)}
+                      style={{ width: '100%', height: '36px', padding: '0 10px', fontSize: '12.5px', border: '1px solid #cbd5e1', borderRadius: '6px', boxSizing: 'border-box' }}
+                    />
+                  </div>
                 </div>
 
                 {/* Row 3: Issue Date */}
@@ -8501,10 +8524,10 @@ export default function WithoutBomMaterialIssueView({
                 </div>
                 <div>
                   <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '700', display: 'block', textTransform: 'uppercase' }}>
-                    Destination
+                    Destination / Supervisor
                   </span>
                   <span style={{ fontSize: '13px', fontWeight: '800', color: '#15803d' }}>
-                    {receiverDept ? `${receiverDept} • ` : ''}{receiverName || 'To Be Assigned'}
+                    {receiverDept ? `${receiverDept} • ` : ''}{receiverName || 'To Be Assigned'}{supervisorName ? ` • Sup: ${supervisorName}` : ''}
                   </span>
                 </div>
               </div>
@@ -11070,6 +11093,12 @@ export default function WithoutBomMaterialIssueView({
                     <span style={{ color: '#64748b', fontSize: '10.5px', display: 'block', fontWeight: '700' }}>RECEIVED BY:</span>
                     <strong>{previewModal.issueData?.receiverName || 'Floor Master'}{previewModal.issueData?.receiverDept ? ` (${previewModal.issueData?.receiverDept})` : ''}</strong>
                   </div>
+                  {previewModal.issueData?.supervisorName && (
+                    <div>
+                      <span style={{ color: '#64748b', fontSize: '10.5px', display: 'block', fontWeight: '700' }}>SUPERVISOR:</span>
+                      <strong style={{ color: '#059669' }}>{previewModal.issueData.supervisorName}</strong>
+                    </div>
+                  )}
                   <div>
                     <span style={{ color: '#64748b', fontSize: '10.5px', display: 'block', fontWeight: '700' }}>REQUISITION TYPE:</span>
                     <span>{previewModal.issueData?.style || 'Direct Store Requisition'}</span>
@@ -11157,7 +11186,7 @@ export default function WithoutBomMaterialIssueView({
                   <div style={{ textAlign: 'center', fontSize: '11px' }}>
                     <div style={{ height: '32px' }}></div>
                     <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto 6px auto' }}></div>
-                    <strong>Authorized Signatory</strong>
+                    <strong>Authorized: {previewModal.issueData?.supervisorName || 'Signatory'}</strong>
                     <div style={{ color: '#64748b', fontSize: '10px' }}>Supervisor / Lead Clearance</div>
                   </div>
                 </div>

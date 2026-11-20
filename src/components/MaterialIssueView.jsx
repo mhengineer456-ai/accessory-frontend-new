@@ -1054,6 +1054,7 @@ export default function MaterialIssueView({
   const [personName, setPersonName] = useState(currentUser?.name || '');
   const [receiverName, setReceiverName] = useState('');
   const [receiverDept, setReceiverDept] = useState('');
+  const [supervisorName, setSupervisorName] = useState('');
   const [remarks, setRemarks] = useState('');
   const [logSearchQuery, setLogSearchQuery] = useState('');
   const [logsCategoryFilter, setLogsCategoryFilter] = useState('all'); // 'all' | 'with_bom' | 'without_bom' | 'extra'
@@ -1712,6 +1713,7 @@ export default function MaterialIssueView({
       personName: personName.trim(),
       receiverName: receiverName.trim(),
       receiverDept: receiverDept.trim() || 'Cutting',
+      supervisorName: supervisorName.trim(),
       remarks: remarks.trim(),
       date: dateStr
     };
@@ -1721,7 +1723,7 @@ export default function MaterialIssueView({
 
   const handleConfirmIssue = () => {
     if (!previewIssue) return;
-    const { design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, remarks: rRemarks, date } = previewIssue;
+    const { design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, supervisorName: sName, remarks: rRemarks, date } = previewIssue;
 
     // Perform actual issue
     onIssueMaterials(design.id, p, items, isReissue, pName, rName, rDept, false, null, rRemarks || '');
@@ -1729,7 +1731,7 @@ export default function MaterialIssueView({
     setFormSuccess(`Successfully issued materials for Lot ${design.id} production batch of ${p} units!`);
 
     // Save issue data for the print prompt, close preview
-    setShowPrintPrompt({ design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, remarks: rRemarks || '', date });
+    setShowPrintPrompt({ design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, supervisorName: sName || '', remarks: rRemarks || '', date });
     setPreviewIssue(null);
     setSelectedDesignId('');
     setSearchQuery('');
@@ -1738,6 +1740,7 @@ export default function MaterialIssueView({
     setPersonName(currentUser?.name || '');
     setReceiverName('');
     setReceiverDept('');
+    setSupervisorName('');
     setRemarks('');
 
     // Clear success message after 5 seconds
@@ -3220,6 +3223,22 @@ export default function MaterialIssueView({
                 placeholder="e.g. Cutting / Stitching / Line 1"
                 value={receiverDept}
                 onChange={(e) => setReceiverDept(e.target.value)}
+                disabled={isSelectedDesignAlreadyIssued}
+                style={{ height: '38px', fontSize: '13px' }}
+              />
+            </div>
+
+            {/* Supervisor Name */}
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                Supervisor Name
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g. Floor Supervisor / Master"
+                value={supervisorName}
+                onChange={(e) => setSupervisorName(e.target.value)}
                 disabled={isSelectedDesignAlreadyIssued}
                 style={{ height: '38px', fontSize: '13px' }}
               />
@@ -5919,11 +5938,15 @@ export default function MaterialIssueView({
                       <div style={{ height: '36px' }}></div>
                       <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto' }}></div>
                       <div style={{ marginTop: '6px', fontWeight: 'bold' }}>Received By (Name & Sign)</div>
+                      <div style={{ marginTop: '4px', color: '#333' }}>{previewIssue.receiverName}</div>
                     </div>
                     <div style={{ textAlign: 'center' }}>
                       <div style={{ height: '36px' }}></div>
                       <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto' }}></div>
                       <div style={{ marginTop: '6px', fontWeight: 'bold' }}>Approved By (Supervisor)</div>
+                      {previewIssue.supervisorName && (
+                        <div style={{ marginTop: '4px', color: '#333', fontWeight: '600' }}>{previewIssue.supervisorName}</div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -6166,11 +6189,15 @@ export default function MaterialIssueView({
                       <div style={{ height: '36px' }}></div>
                       <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto' }}></div>
                       <div style={{ marginTop: '5px', fontWeight: 'bold' }}>Received By (Name & Sign)</div>
+                      <div style={{ marginTop: '2px' }}>{showPrintPrompt.receiverName}</div>
                     </div>
                     <div style={{ textAlign: 'center' }}>
                       <div style={{ height: '36px' }}></div>
                       <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto' }}></div>
                       <div style={{ marginTop: '5px', fontWeight: 'bold' }}>Approved By (Supervisor)</div>
+                      {showPrintPrompt.supervisorName && (
+                        <div style={{ marginTop: '2px', fontWeight: '600' }}>{showPrintPrompt.supervisorName}</div>
+                      )}
                     </div>
                   </div>
                 </div>

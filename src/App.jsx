@@ -8,7 +8,7 @@ import {
   LogOut, X, ClipboardList, Shield, RotateCcw, ShieldCheck,
   History, Bell, QrCode, Truck, Download, ChevronDown, ChevronRight, ArrowLeftRight, Menu,
   PanelLeftClose, PanelLeftOpen, PanelLeft, Sparkles, Sliders, Boxes, PackageCheck, Scan, Barcode, Tag,
-  FileSpreadsheet, Calculator
+  FileSpreadsheet, Calculator, Disc, PackagePlus, Send
 } from 'lucide-react';
 import './App.css';
 
@@ -24,6 +24,12 @@ const BarcodeMaterialIssueView = lazy(() => import('./components/BarcodeMaterial
 const ExtraMaterialIssueView = lazy(() => import('./components/ExtraMaterialIssueView'));
 const GeneratePOView = lazy(() => import('./components/GeneratePOView'));
 const ItemCodeGeneratorView = lazy(() => import('./components/ItemCodeGeneratorView'));
+const ConeItemCodeView = lazy(() => import('./components/ConeItemCodeView'));
+const ConeMaterialAddView = lazy(() => import('./components/cone/ConeMaterialAddView'));
+const IssueConeView = lazy(() => import('./components/cone/IssueConeView'));
+const MaterialDetailConeView = lazy(() => import('./components/cone/MaterialDetailConeView'));
+const ConeMaterialReturnView = lazy(() => import('./components/cone/ConeMaterialReturnView'));
+const YarnIssueDetailsView = lazy(() => import('./components/cone/YarnIssueDetailsView'));
 const MaterialDetailsView = lazy(() => import('./components/MaterialDetailsView'));
 const ReportsHistoryView = lazy(() => import('./components/ReportsHistoryView'));
 const SettingsView = lazy(() => import('./components/SettingsView'));
@@ -62,6 +68,7 @@ const getRolePanel = (role) => {
   const r = (role || '').toLowerCase();
   if (r === 'admin' || r === 'supply chain lead') return 'admin';
   if (r === 'designer' || r === 'lead designer' || r === 'pattern auditor') return 'designer';
+  if (r === 'yarn' || r === 'yarn manager' || r === 'yarn store') return 'yarn';
   return 'store';
 };
 
@@ -102,6 +109,12 @@ const hasTabAccess = (tabName, role) => {
       'combine_hub',
       'only_cutting',
       'item_codes',
+      'cone_item_codes',
+      'cone_material_add',
+      'issue_cone',
+      'material_detail_cone',
+      'cone_material_return',
+      'yarn_issue_details',
       'challan',
       'movement_report',
       'lot_costing'
@@ -131,6 +144,12 @@ const hasTabAccess = (tabName, role) => {
       're_download',
       'combine_hub',
       'item_codes',
+      'cone_item_codes',
+      'cone_material_add',
+      'issue_cone',
+      'material_detail_cone',
+      'cone_material_return',
+      'yarn_issue_details',
       'challan',
       'movement_report'
     ].includes(tabName);
@@ -164,8 +183,24 @@ const hasTabAccess = (tabName, role) => {
       'elastic_tape_issue',
       'only_cutting',
       'item_codes',
+      'cone_item_codes',
+      'cone_material_add',
+      'issue_cone',
+      'material_detail_cone',
+      'cone_material_return',
+      'yarn_issue_details',
       'challan',
       'movement_report'
+    ].includes(tabName);
+  }
+  if (panel === 'yarn') {
+    return [
+      'material_detail_cone',
+      'cone_material_add',
+      'issue_cone',
+      'cone_material_return',
+      'yarn_issue_details',
+      'cone_item_codes'
     ].includes(tabName);
   }
   return false;
@@ -205,6 +240,12 @@ const TAB_ROUTES = {
   po_verification: '/po-verification',
   only_cutting: '/only-cutting',
   item_codes: '/item-codes',
+  cone_item_codes: '/cone-item-codes',
+  cone_material_add: '/cone-material-add',
+  issue_cone: '/issue-cone',
+  material_detail_cone: '/material-detail-cone',
+  cone_material_return: '/cone-material-return',
+  yarn_issue_details: '/yarn-issue-details',
   movement_report: '/movement-report',
   challan: '/challan',
   lot_costing: '/lot-costing',
@@ -316,6 +357,7 @@ export default function App() {
   const [designMenuOpen, setDesignMenuOpen] = useState(true);
   const [adminDesignMenuOpen, setAdminDesignMenuOpen] = useState(true);
   const [adminStoreMenuOpen, setAdminStoreMenuOpen] = useState(true);
+  const [coneMenuOpen, setConeMenuOpen] = useState(true);
   const [prefilledLotNo, setPrefilledLotNo] = useState('');
   const [prefilledPoType, setPrefilledPoType] = useState('zip');
   const [prefilledPoData, setPrefilledPoData] = useState(null);
@@ -574,7 +616,11 @@ export default function App() {
   useEffect(() => {
     if (currentUser) {
       if (!hasTabAccess(activeTab, currentUser.role)) {
-        setActiveTab('dashboard');
+        if (getRolePanel(currentUser.role) === 'yarn') {
+          setActiveTab('material_detail_cone');
+        } else {
+          setActiveTab('dashboard');
+        }
       }
     }
   }, [currentUser, activeTab]);
@@ -611,6 +657,12 @@ export default function App() {
       settings: 'Setting',
       approval_queue: currentUser?.role === 'Admin' ? 'Approval Queue' : 'My Requests',
       item_codes: 'Item Code Generator',
+      cone_item_codes: 'Yarn Item Code Master',
+      cone_material_add: 'Yarn Material Add',
+      issue_cone: 'Issue Yarn',
+      material_detail_cone: 'Material Detail Yarn',
+      cone_material_return: 'Yarn Material Return',
+      yarn_issue_details: 'Yarn Issue Details (Cone Reconciliation)',
       challan: 'Component Issue Challan',
       combine_hub: 'Combine RGP, PO & Scans Hub'
     };
@@ -1057,6 +1109,9 @@ export default function App() {
 
         if (response.ok && data.user) {
           setCurrentUser(data.user);
+          if (getRolePanel(data.user?.role) === 'yarn' && (location.pathname === '/' || location.pathname === '/dashboard')) {
+            setActiveTab('material_detail_cone');
+          }
         } else {
           const isExpired = response.status === 401 || data.expired || data.code === 'TOKEN_EXPIRED';
           const msg = isExpired
@@ -2127,6 +2182,9 @@ export default function App() {
           onLoginSuccess={(user) => {
             setSessionExpiredNotice('');
             setCurrentUser(user);
+            if (getRolePanel(user?.role) === 'yarn') {
+              setActiveTab('material_detail_cone');
+            }
           }}
         />
       </Suspense>
@@ -2305,7 +2363,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['weight_capture', 'manually_weight_capture', 'material_issue', 'barcode_material_issue', 'without_bom_material_issue', 'extra_material_issue', 'return_material', 'material_details', 'material_transfer', 'warehouse_locations', 'history', 'scanner_logs', 'po_verification', 'rgp', 'generate_po', 'item_codes', 'challan', 'movement_report'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['weight_capture', 'manually_weight_capture', 'material_issue', 'barcode_material_issue', 'without_bom_material_issue', 'extra_material_issue', 'return_material', 'material_details', 'material_transfer', 'warehouse_locations', 'history', 'scanner_logs', 'po_verification', 'rgp', 'generate_po', 'item_codes', 'cone_item_codes', 'challan', 'movement_report'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2375,6 +2433,9 @@ export default function App() {
                     <li className={`sidebar-subitem ${activeTab === 'item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('item_codes')} title="Item Code Generator">
                       <span className="sidebar-text">🏷️ Item Code Generator</span>
                     </li>
+                    <li className={`sidebar-subitem ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
+                      <span className="sidebar-text">🧵 Yarn Item Code</span>
+                    </li>
                     <li className={`sidebar-subitem ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
                       <span className="sidebar-text">Production Work</span>
                     </li>
@@ -2386,6 +2447,74 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'only_cutting' ? 'active' : ''}`} onClick={() => handleTabClick('only_cutting')} title="Only Cutting">
                       <span className="sidebar-text">Only Cutting</span>
+                    </li>
+                  </ul>
+                )}
+              </>
+            )}
+
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            {/* SEPARATE SIDEBAR SECTION: YARN MATERIAL MANAGEMENT           */}
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            {getRolePanel(currentUser?.role) !== 'yarn' && (
+              <>
+                <li
+                  className={`sidebar-item ${['cone_material_add', 'issue_cone', 'material_detail_cone', 'cone_material_return', 'yarn_issue_details'].includes(activeTab) ? 'active' : ''}`}
+                  onClick={() => {
+                    if (isSidebarCollapsed) {
+                      setIsSidebarCollapsed(false);
+                      setConeMenuOpen(true);
+                    } else {
+                      setConeMenuOpen(!coneMenuOpen);
+                    }
+                  }}
+                  title="Yarn Material Management"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <Disc size={18} />
+                    <span className="sidebar-text" style={{ fontWeight: '700' }}>YARN MATERIAL MANAGEMENT</span>
+                  </div>
+                  <span className="sidebar-arrow-icon">
+                    {coneMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </span>
+                </li>
+                {coneMenuOpen && (
+                  <ul className="sidebar-submenu">
+                    <li
+                      className={`sidebar-subitem ${activeTab === 'cone_material_add' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('cone_material_add')}
+                      title="Yarn Material Add"
+                    >
+                      <span className="sidebar-text">1. Yarn Material Add</span>
+                    </li>
+                    <li
+                      className={`sidebar-subitem ${activeTab === 'issue_cone' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('issue_cone')}
+                      title="Issue Yarn"
+                    >
+                      <span className="sidebar-text">2. Issue Yarn</span>
+                    </li>
+                    <li
+                      className={`sidebar-subitem ${activeTab === 'yarn_issue_details' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('yarn_issue_details')}
+                      title="Yarn Issue Details (Cone Reconciliation)"
+                    >
+                      <span className="sidebar-text">3. Yarn Issue Details</span>
+                    </li>
+                    <li
+                      className={`sidebar-subitem ${activeTab === 'material_detail_cone' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('material_detail_cone')}
+                      title="Material Detail Yarn"
+                    >
+                      <span className="sidebar-text">4. Material Detail Yarn</span>
+                    </li>
+                    <li
+                      className={`sidebar-subitem ${activeTab === 'cone_material_return' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('cone_material_return')}
+                      title="Yarn Material Return"
+                    >
+                      <span className="sidebar-text">5. Yarn Material Return</span>
                     </li>
                   </ul>
                 )}
@@ -2434,6 +2563,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('item_codes')} title="Item Code Generator">
                   <Tag size={18} />
                   <span className="sidebar-text">Item Code Generator</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
+                  <Tag size={18} />
+                  <span className="sidebar-text">Yarn Item Code</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
                   <History size={18} />
@@ -2547,6 +2680,10 @@ export default function App() {
                   <Tag size={18} />
                   <span className="sidebar-text">Item Code Generator</span>
                 </li>
+                <li className={`sidebar-item ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
+                  <Tag size={18} />
+                  <span className="sidebar-text">Yarn Item Code</span>
+                </li>
                 <li className={`sidebar-item ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
                   <History size={18} />
                   <span className="sidebar-text">Production Work</span>
@@ -2576,6 +2713,36 @@ export default function App() {
                       {approvalRequests.filter(r => r.requesterName === currentUser?.name && r.status === 'pending').length}
                     </span>
                   )}
+                </li>
+              </>
+            )}
+
+            {/* YARN PANEL ITEMS (YARN MANAGEMENT - ALL YARN DETAIL) */}
+            {currentUser?.role !== 'Admin' && getRolePanel(currentUser?.role) === 'yarn' && (
+              <>
+                <li className={`sidebar-item ${activeTab === 'material_detail_cone' ? 'active' : ''}`} onClick={() => handleTabClick('material_detail_cone')} title="Material Detail Yarn">
+                  <Layers size={18} />
+                  <span className="sidebar-text">Material Detail Yarn</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'cone_material_add' ? 'active' : ''}`} onClick={() => handleTabClick('cone_material_add')} title="Yarn Material Add">
+                  <PackagePlus size={18} />
+                  <span className="sidebar-text">Yarn Material Add</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'issue_cone' ? 'active' : ''}`} onClick={() => handleTabClick('issue_cone')} title="Issue Yarn">
+                  <Send size={18} />
+                  <span className="sidebar-text">Issue Yarn</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'yarn_issue_details' ? 'active' : ''}`} onClick={() => handleTabClick('yarn_issue_details')} title="Yarn Issue Details (Cone Reconciliation)">
+                  <ClipboardList size={18} />
+                  <span className="sidebar-text">Yarn Issue Details</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'cone_material_return' ? 'active' : ''}`} onClick={() => handleTabClick('cone_material_return')} title="Yarn Material Return">
+                  <RotateCcw size={18} />
+                  <span className="sidebar-text">Yarn Material Return</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
+                  <Disc size={18} />
+                  <span className="sidebar-text">Yarn Item Code Master</span>
                 </li>
               </>
             )}
@@ -2678,6 +2845,12 @@ export default function App() {
                 {activeTab === 'generate_po' && 'Generate PO'}
                 {activeTab === 'combine_hub' && 'Combine RGP, PO & Scans Hub'}
                 {activeTab === 'item_codes' && 'Item Code Generator & Master Registry'}
+                {activeTab === 'cone_item_codes' && 'Yarn Item Code Master'}
+                {activeTab === 'cone_material_add' && 'Yarn Material Add'}
+                {activeTab === 'issue_cone' && 'Issue Yarn'}
+                {activeTab === 'yarn_issue_details' && 'Yarn Issue Details (Cone Reconciliation)'}
+                {activeTab === 'material_detail_cone' && 'Material Detail Yarn'}
+                {activeTab === 'cone_material_return' && 'Yarn Material Return'}
                 {activeTab === 'history' && 'Production Work'}
                 {activeTab === 'scanner_logs' && 'Scanner Log'}
                 {activeTab === 'weight_capture' && 'Material Add (Scale Inward)'}
@@ -3082,6 +3255,33 @@ export default function App() {
 
               {activeTab === 'item_codes' && (
                 <ItemCodeGeneratorView />
+              )}
+
+              {activeTab === 'cone_item_codes' && (
+                <ConeItemCodeView currentUser={currentUser} />
+              )}
+
+              {activeTab === 'cone_material_add' && (
+                <ConeMaterialAddView
+                  currentUser={currentUser}
+                  onNavigateToItemCodes={() => setActiveTab('cone_item_codes')}
+                />
+              )}
+
+              {activeTab === 'issue_cone' && (
+                <IssueConeView currentUser={currentUser} />
+              )}
+
+              {activeTab === 'yarn_issue_details' && (
+                <YarnIssueDetailsView currentUser={currentUser} />
+              )}
+
+              {activeTab === 'material_detail_cone' && (
+                <MaterialDetailConeView currentUser={currentUser} />
+              )}
+
+              {activeTab === 'cone_material_return' && (
+                <ConeMaterialReturnView currentUser={currentUser} />
               )}
 
               {activeTab === 're_download' && (

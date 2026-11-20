@@ -396,6 +396,7 @@ export default function AuthView({ onLoginSuccess, sessionExpiredMessage }) {
               >
                 <option value="Designer">Designer</option>
                 <option value="Store">Store</option>
+                <option value="Yarn">Yarn (Cone & Thread Management)</option>
                 <option value="Admin">🛡️ Admin (Requires Secret Code)</option>
               </select>
 
