@@ -305,10 +305,21 @@ export const getChallanPiecesMetrics = (log, allMaterials = [], cuttingMap = {},
   let effectiveMult = 1;
   let multDisplay = '1 / Pc';
 
+  const matsExcluded = mats.every(m => {
+    const mName = String(m?.name || m?.bomItemName || m?.materialName || '').toLowerCase();
+    const mCat = String(m?.category || m?.componentType || m?.type || '').toLowerCase();
+    const comb = `${mName} ${mCat}`;
+    return comb.includes('lifter') || comb.includes('oil') || comb.includes('tape') || comb.includes('chalk') || comb.includes('marker') || comb.includes('magic pen') || comb.includes('spray') || comb.includes('cutter') || comb.includes('blade') || comb.includes('scissor') || comb.includes('needle') || comb.includes('stationery') || comb.includes('folder') || comb.includes('cleaning');
+  });
+
   if (isDirect) {
     hasVariance = false;
     varianceText = '—';
     varianceBadge = 'Direct Issue';
+  } else if (matsExcluded) {
+    hasVariance = false;
+    varianceText = '—';
+    varianceBadge = 'No Variance (Consumable)';
   } else if (totalPieces > 0) {
     if (isPieceBased) {
       totalTargetRequired = mats.reduce((sum, m) => {
@@ -352,20 +363,21 @@ export const getChallanPiecesMetrics = (log, allMaterials = [], cuttingMap = {},
   return {
     totalPieces,
     totalStoreStock,
-    issuePcs: totalRawQty,
-    totalTargetRequired,
+    issuePcs: matsExcluded ? 0 : totalRawQty,
+    totalTargetRequired: matsExcluded ? 0 : totalTargetRequired,
     effectiveMult,
     multDisplay,
-    variance,
-    hasVariance,
-    varianceText,
-    varianceBadge,
+    variance: matsExcluded ? 0 : variance,
+    hasVariance: matsExcluded ? false : hasVariance,
+    varianceText: matsExcluded ? '—' : varianceText,
+    varianceBadge: matsExcluded ? 'No Variance (Consumable)' : varianceBadge,
     primaryUnit,
     isPieceBased,
     formattedIssueQty,
     unitTotals,
     stockBreakdown,
     cuttingVolume,
+    isExcludedFromVariance: matsExcluded,
     isDirect
   };
 };
@@ -446,7 +458,7 @@ export function getMaterialMultiplier(m, log = null, cuttingPieces = 0) {
 };
 
 // Helper to calculate cutting target, individual issued quantity, and individual variance for a specific material line-item
-export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {}, designs = []) => {
+export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {}, designs = [], varianceExcludedList = []) => {
   if (!m) {
     return {
       qty: 0,
@@ -538,6 +550,8 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
     combinedText.includes('needle') ||
     combinedText.includes('chalk') ||
     combinedText.includes('marker') ||
+    combinedText.includes('magic pen') ||
+    combinedText.includes('spray') ||
     combinedText.includes('stationery') ||
     combinedText.includes('cutter') ||
     combinedText.includes('blade') ||
@@ -546,9 +560,27 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
     combinedText.includes('wrench') ||
     combinedText.includes('cleaning');
 
+  // Check against custom excluded list (passed or from localStorage)
+  let customExcludedList = Array.isArray(varianceExcludedList) && varianceExcludedList.length > 0 ? varianceExcludedList : null;
+  if (!customExcludedList) {
+    try {
+      const saved = localStorage.getItem('gpdms_variance_excluded_materials');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) customExcludedList = parsed;
+      }
+    } catch (_) {}
+  }
+  const isCustomExcluded = customExcludedList && customExcludedList.some(item => {
+    const term = String(item || '').trim().toLowerCase();
+    return term && (matName.includes(term) || matCat.includes(term));
+  });
+
+  const isExcluded = isGeneralFloorSupply || isCustomExcluded;
+
   // User's formula: garmentsIssued = Math.round(qty / mult)
   // variance = cuttingPieces - garmentsIssued
-  const garmentsIssued = (!isDirect && cuttingPieces > 0 && mult > 0) ? Math.round(qty / mult) : 0;
+  const garmentsIssued = (!isDirect && !isExcluded && cuttingPieces > 0 && mult > 0) ? Math.round(qty / mult) : 0;
   let variance = 0;
   let hasVariance = false;
   let varianceText = '—';
@@ -558,6 +590,10 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
     hasVariance = false;
     varianceText = '—';
     varianceBadge = 'Direct Issue';
+  } else if (isExcluded) {
+    hasVariance = false;
+    varianceText = '—';
+    varianceBadge = 'No Variance (Consumable)';
   } else if (cuttingPieces > 0) {
     if (isPc) {
       variance = cuttingPieces - garmentsIssued;
@@ -590,12 +626,13 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
     multiplier: mult,
     multiplierDisplay,
     cuttingPieces,
-    targetRequired,
-    variance,
-    hasVariance,
-    varianceText,
-    varianceBadge,
-    isAuxiliary: isGeneralFloorSupply && !isPc,
+    targetRequired: isExcluded ? 0 : targetRequired,
+    variance: isExcluded ? 0 : variance,
+    hasVariance: isExcluded ? false : hasVariance,
+    varianceText: isExcluded ? '—' : varianceText,
+    varianceBadge: isExcluded ? 'No Variance (Consumable)' : varianceBadge,
+    isAuxiliary: isGeneralFloorSupply || isExcluded,
+    isExcludedFromVariance: isExcluded,
     isDirect
   };
 };
@@ -2289,15 +2326,23 @@ export default function WithoutBomMaterialIssueView({
   const [historyCurrentPage, setHistoryCurrentPage] = useState(1);
   const [expandedChallanIds, setExpandedChallanIds] = useState({});
 
-  // Variance Excluded Materials Settings (oil, tape, magic pen, chalk, marker, etc.)
+  // Variance Excluded Materials Settings (lifter, oil, tape, magic pen, chalk, marker, etc.)
   const DEFAULT_VARIANCE_EXCLUDED_MATERIALS = [
+    'lifter',
     'oil',
     'tape',
     'magic pen',
     'chalk',
     'marker',
     'cello tape',
-    'spray'
+    'spray',
+    'scissor',
+    'cutter',
+    'blade',
+    'needle',
+    'stationery',
+    'folder',
+    'cleaning'
   ];
 
   const [varianceExcludedMaterials, setVarianceExcludedMaterials] = useState(() => {
@@ -2367,7 +2412,6 @@ export default function WithoutBomMaterialIssueView({
   };
 
   const isExcludedFromVariance = (matOrBatch, excludedList = varianceExcludedMaterials) => {
-    if (!excludedList || excludedList.length === 0) return false;
     if (!matOrBatch) return false;
 
     if (Array.isArray(matOrBatch)) {
@@ -2381,6 +2425,35 @@ export default function WithoutBomMaterialIssueView({
 
     const nameStr = String(matOrBatch.name || matOrBatch.bomItemName || matOrBatch.materialName || '').trim().toLowerCase();
     const catStr = String(matOrBatch.componentType || matOrBatch.category || matOrBatch.catKey || matOrBatch.rawCat || '').trim().toLowerCase();
+    const combined = `${nameStr} ${catStr}`;
+
+    // Inherently excluded consumables, floor supplies & machine tools (never calculate cutting variance)
+    if (
+      combined.includes('lifter') ||
+      combined.includes('machine oil') ||
+      (combined.includes('oil') && !combined.includes('boil')) ||
+      combined.includes('scissor') ||
+      combined.includes('needle') ||
+      combined.includes('chalk') ||
+      combined.includes('marker') ||
+      combined.includes('magic pen') ||
+      combined.includes('spray') ||
+      combined.includes('stationery') ||
+      combined.includes('cutter') ||
+      combined.includes('blade') ||
+      combined.includes('folder') ||
+      combined.includes('screwdriver') ||
+      combined.includes('wrench') ||
+      combined.includes('cleaning') ||
+      combined.includes('cello') ||
+      combined.includes('bopp') ||
+      combined.includes('packaging tape') ||
+      (combined.includes('tape') && (combined.includes('2 inch') || combined.includes('3 inch') || combined.includes('1 inch') || combined.includes('transparent') || combined.includes('brown') || combined.includes('roll')))
+    ) {
+      return true;
+    }
+
+    if (!excludedList || excludedList.length === 0) return false;
 
     return excludedList.some(item => {
       const term = String(item || '').trim().toLowerCase();
@@ -5371,11 +5444,13 @@ export default function WithoutBomMaterialIssueView({
             return;
           }
 
-          const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs);
+          const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs, varianceExcludedMaterials);
+          const isItemExcluded = isExcludedFromVariance(m, varianceExcludedMaterials) || matMetrics.isExcludedFromVariance || matMetrics.isAuxiliary;
+
           if (mIdx === 0 && !isDirect) {
             grandTotalPieces += matMetrics.cuttingPieces;
           }
-          if (matMetrics.unit === 'Pcs') {
+          if (matMetrics.unit === 'Pcs' && !isItemExcluded) {
             grandIssuePcs += matMetrics.qty;
           }
 
@@ -5392,9 +5467,11 @@ export default function WithoutBomMaterialIssueView({
             ? `${matMetrics.cuttingPieces.toLocaleString()} Pcs\n(Cutting Qty)`
             : (isDirect ? '—\n(Direct)' : '—');
 
-          const varDisplay = matMetrics.hasVariance
-            ? `${matMetrics.varianceText}\n(${matMetrics.varianceBadge})`
-            : (matMetrics.varianceBadge || '—');
+          const varDisplay = isItemExcluded
+            ? '—\nNo Variance (Consumable)'
+            : (matMetrics.hasVariance
+                ? `${matMetrics.varianceText}\n(${matMetrics.varianceBadge})`
+                : (matMetrics.varianceBadge ? `—\n(${matMetrics.varianceBadge})` : '—'));
 
           tableRows.push([
             matCount > 1 ? `${idx + 1}.${mIdx + 1}` : idx + 1,
@@ -5741,7 +5818,7 @@ export default function WithoutBomMaterialIssueView({
           const isLastInBatch = itemInBatchIdx === batchItemCount - 1;
           currentGlobalItemIdx++;
 
-          const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs);
+          const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs, varianceExcludedMaterials);
           const photo = m ? getMaterialPhoto(m) : null;
           const code = m ? (getItemCodeDisplay(m) || m.itemCode || '') : '';
           const cat = m ? getMaterialCategory(m) : '';
@@ -10211,7 +10288,7 @@ export default function WithoutBomMaterialIssueView({
                                 const isLastInBatch = itemInBatchIdx === batchItemCount - 1;
                                 currentGlobalItemIdx++;
 
-                                const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs);
+                                const matMetrics = getMaterialItemMetrics(m, log, materials, effectiveCuttingMap, designs, varianceExcludedMaterials);
                                 const photoSrc = m ? getMaterialPhoto(m) : null;
                                 const categoryName = m ? getMaterialCategory(m) : '';
                                 const loc = m ? getMaterialLocation(m) : '';

@@ -554,45 +554,54 @@ export default function LotCostingView({
       {costingData && !isLoading && (
         <>
           {/* Printable Sheet Company Header (Only visible when printed) */}
-          <div className="print-only" style={{ display: 'none', marginBottom: '20px', borderBottom: '2px solid #0f172a', paddingBottom: '12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="print-only print-company-header" style={{ display: 'none', marginBottom: '14px', borderBottom: '2.5px solid #0f172a', paddingBottom: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
               <div>
-                <h1 style={{ margin: 0, fontSize: '24px', fontWeight: '900', letterSpacing: '-0.03em' }}>MOHIT HOSIERY</h1>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#475569' }}>Central Accessories Store & Cutting Costing Division</p>
+                <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '900', letterSpacing: '-0.02em', color: '#0f172a', textTransform: 'uppercase' }}>MOHIT HOSIERY</h1>
+                <p style={{ margin: '2px 0 0', fontSize: '11px', color: '#475569', fontWeight: '600' }}>Central Accessories Store &amp; Cutting Costing Division</p>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', textTransform: 'uppercase', color: '#1e293b' }}>
+                <h2 style={{ margin: 0, fontSize: '14px', fontWeight: '900', textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.03em' }}>
                   Lot Material Costing Sheet
                 </h2>
-                <p style={{ margin: '2px 0 0', fontSize: '11px', color: '#64748b' }}>
-                  Generated on: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                <p style={{ margin: '3px 0 0', fontSize: '9.5px', color: '#64748b' }}>
+                  Generated on: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
                 </p>
               </div>
             </div>
           </div>
 
           {/* ── Lot Profile Header Banner ── */}
-          <div style={{
+          <div className="lot-profile-banner" style={{
             background: 'var(--bg-secondary, #ffffff)', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)',
             padding: '20px 24px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', marginBottom: '20px'
           }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' }}>
               
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                {costingData.lot.imageUrl ? (
-                  <img
-                    src={costingData.lot.imageUrl}
-                    alt={costingData.lot.style}
-                    style={{ width: '64px', height: '64px', borderRadius: '12px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
-                  />
-                ) : (
-                  <div style={{
-                    width: '64px', height: '64px', borderRadius: '12px', background: 'linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4338ca', fontWeight: '900', fontSize: '20px'
-                  }}>
+                <div className="lot-profile-avatar" style={{ flexShrink: 0 }}>
+                  {costingData.lot.imageUrl ? (
+                    <img
+                      src={costingData.lot.imageUrl}
+                      alt=""
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                        const fb = e.currentTarget.parentElement?.querySelector('.lot-avatar-fallback');
+                        if (fb) fb.style.display = 'flex';
+                      }}
+                      style={{ width: '64px', height: '64px', borderRadius: '12px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
+                    />
+                  ) : null}
+                  <div
+                    className="lot-avatar-fallback"
+                    style={{
+                      width: '64px', height: '64px', borderRadius: '12px', background: 'linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%)',
+                      display: costingData.lot.imageUrl ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center', color: '#4338ca', fontWeight: '900', fontSize: '20px'
+                    }}
+                  >
                     #{costingData.lot.lotNo.slice(-3)}
                   </div>
-                )}
+                </div>
 
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -619,17 +628,17 @@ export default function LotCostingView({
 
               {/* Lot Specs Pills */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', fontSize: '13px' }}>
-                <div style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                  <span style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Fabric</span>
-                  <span style={{ fontWeight: '700', color: '#1e293b' }}>{costingData.lot.fabric}</span>
+                <div className="lot-specs-pill" style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                  <span className="lot-specs-label" style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Fabric</span>
+                  <span className="lot-specs-value" style={{ fontWeight: '700', color: '#1e293b' }}>{costingData.lot.fabric}</span>
                 </div>
-                <div style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                  <span style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Supervisor</span>
-                  <span style={{ fontWeight: '700', color: '#1e293b' }}>{costingData.lot.supervisor}</span>
+                <div className="lot-specs-pill" style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                  <span className="lot-specs-label" style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Supervisor</span>
+                  <span className="lot-specs-value" style={{ fontWeight: '700', color: '#1e293b' }}>{costingData.lot.supervisor}</span>
                 </div>
-                <div style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                  <span style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Batch Pieces</span>
-                  <span style={{ fontWeight: '800', color: '#4f46e5', fontSize: '15px' }}>{costingData.summary.cuttingQty.toLocaleString()} Pcs</span>
+                <div className="lot-specs-pill" style={{ padding: '8px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                  <span className="lot-specs-label" style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '700', textTransform: 'uppercase' }}>Batch Pieces</span>
+                  <span className="lot-specs-value" style={{ fontWeight: '800', color: '#4f46e5', fontSize: '15px' }}>{costingData.summary.cuttingQty.toLocaleString()} Pcs</span>
                 </div>
               </div>
 
@@ -637,76 +646,76 @@ export default function LotCostingView({
           </div>
 
           {/* ── Executive KPI Metric Cards ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+          <div className="lot-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
             
             {/* 1. Total Cutting Pcs */}
-            <div style={{
+            <div className="lot-kpi-card" style={{
               background: 'var(--bg-secondary, #ffffff)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)',
               boxShadow: '0 2px 6px rgba(0,0,0,0.02)', display: 'flex', alignItems: 'center', gap: '14px'
             }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#e0e7ff', color: '#4338ca', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="lot-kpi-icon" style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#e0e7ff', color: '#4338ca', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Layers size={24} />
               </div>
               <div>
-                <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <div className="lot-kpi-label" style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Total Batch Quantity
                 </div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
-                  {costingData.summary.cuttingQty.toLocaleString()} <span style={{ fontSize: '14px', fontWeight: '600', color: '#64748b' }}>Pcs</span>
+                <div className="lot-kpi-val" style={{ fontSize: '24px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
+                  {costingData.summary.cuttingQty.toLocaleString()} <span className="lot-kpi-sub" style={{ fontSize: '14px', fontWeight: '600', color: '#64748b' }}>Pcs</span>
                 </div>
               </div>
             </div>
 
             {/* 2. Total Accessory Items */}
-            <div style={{
+            <div className="lot-kpi-card" style={{
               background: 'var(--bg-secondary, #ffffff)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)',
               boxShadow: '0 2px 6px rgba(0,0,0,0.02)', display: 'flex', alignItems: 'center', gap: '14px'
             }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#fef3c7', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="lot-kpi-icon" style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#fef3c7', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Tag size={24} />
               </div>
               <div>
-                <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <div className="lot-kpi-label" style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Materials Issued
                 </div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
-                  {costingData.summary.totalItemsCount} <span style={{ fontSize: '14px', fontWeight: '600', color: '#64748b' }}>Items ({costingData.summary.totalIssuedUnits} units)</span>
+                <div className="lot-kpi-val" style={{ fontSize: '24px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>
+                  {costingData.summary.totalItemsCount} <span className="lot-kpi-sub" style={{ fontSize: '14px', fontWeight: '600', color: '#64748b' }}>Items ({costingData.summary.totalIssuedUnits} units)</span>
                 </div>
               </div>
             </div>
 
             {/* 3. Total Accessory Cost */}
-            <div style={{
+            <div className="lot-kpi-card" style={{
               background: 'var(--bg-secondary, #ffffff)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)',
               boxShadow: '0 2px 6px rgba(0,0,0,0.02)', display: 'flex', alignItems: 'center', gap: '14px'
             }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#dcfce7', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="lot-kpi-icon" style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#dcfce7', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <IndianRupee size={24} />
               </div>
               <div>
-                <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <div className="lot-kpi-label" style={{ fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Total Lot Accessory Cost
                 </div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>
+                <div className="lot-kpi-val" style={{ fontSize: '24px', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>
                   {currencySymbol} {costingData.summary.totalAccessoryCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
             </div>
 
             {/* 4. Cost Per Garment Piece (Highlighted) */}
-            <div style={{
+            <div className="lot-kpi-card lot-kpi-card-highlight" style={{
               background: 'linear-gradient(135deg, #312e81 0%, #1e1b4b 100%)', padding: '20px', borderRadius: '16px',
               color: '#ffffff', boxShadow: '0 4px 14px rgba(49, 46, 129, 0.3)', display: 'flex', alignItems: 'center', gap: '14px'
             }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(255,255,255,0.15)', color: '#a5b4fc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="lot-kpi-icon" style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(255,255,255,0.15)', color: '#a5b4fc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Sparkles size={24} />
               </div>
               <div>
-                <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#c7d2fe', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <div className="lot-kpi-label" style={{ fontSize: '11.5px', fontWeight: '700', color: '#c7d2fe', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Cost Per Garment Piece
                 </div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: '#ffffff', marginTop: '2px' }}>
-                  {currencySymbol} {costingData.summary.costPerGarmentPiece.toFixed(3)} <span style={{ fontSize: '13px', fontWeight: '600', color: '#a5b4fc' }}>/ pc</span>
+                <div className="lot-kpi-val" style={{ fontSize: '24px', fontWeight: '900', color: '#ffffff', marginTop: '2px' }}>
+                  {currencySymbol} {costingData.summary.costPerGarmentPiece.toFixed(3)} <span className="lot-kpi-sub" style={{ fontSize: '13px', fontWeight: '600', color: '#a5b4fc' }}>/ pc</span>
                 </div>
               </div>
             </div>
@@ -714,21 +723,21 @@ export default function LotCostingView({
           </div>
 
           {/* ── Itemized Costing Table ── */}
-          <div style={{
+          <div className="lot-table-card" style={{
             background: 'var(--bg-secondary, #ffffff)', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)',
             boxShadow: '0 2px 10px rgba(0,0,0,0.03)', overflow: 'hidden'
           }}>
-            <div style={{ padding: '18px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div className="lot-table-title-bar" style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                  Store Issued Material Breakdown & Valuation
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
+                  Store Issued Material Breakdown &amp; Valuation
                 </h3>
-                <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
                   Formula: <strong>Quantity of Material × Rate / Price = Total Item Cost</strong>
                 </p>
               </div>
 
-              <div className="no-print" style={{ fontSize: '12.5px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div className="no-print" style={{ fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <HelpCircle size={15} color="#94a3b8" />
                 <span>Admin Tip: Click <strong>"Edit Rate"</strong> on any row to set or update material prices in real time.</span>
               </div>
@@ -741,40 +750,40 @@ export default function LotCostingView({
                 <p style={{ margin: '4px 0 0', fontSize: '12px' }}>Check if materials were issued under this lot in Material Issue or Without BOM Issue.</p>
               </div>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+              <div className="lot-table-wrapper" style={{ overflowX: 'auto' }}>
+                <table className="lot-costing-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                   <thead>
-                    <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', color: '#475569', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      <th style={{ padding: '12px 16px', width: '40px' }}>#</th>
-                      <th style={{ padding: '12px 16px' }}>Item Code</th>
-                      <th style={{ padding: '12px 16px', cursor: 'pointer' }} onClick={() => toggleSort('materialName')}>
+                    <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', color: '#475569', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <th style={{ padding: '10px 10px', width: '38px', textAlign: 'center' }}>#</th>
+                      <th style={{ padding: '10px 10px' }}>Item Code</th>
+                      <th style={{ padding: '10px 10px', cursor: 'pointer' }} onClick={() => toggleSort('materialName')}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <span>Material Item</span>
-                          <ArrowUpDown size={12} />
+                          <span>Material Details</span>
+                          <ArrowUpDown size={12} className="no-print" />
                         </div>
                       </th>
-                      <th style={{ padding: '12px 16px' }}>Category</th>
-                      <th style={{ padding: '12px 16px' }}>Store Location</th>
-                      <th style={{ padding: '12px 16px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('quantity')}>
+                      <th style={{ padding: '10px 10px' }}>Category</th>
+                      <th style={{ padding: '10px 10px' }}>Location</th>
+                      <th style={{ padding: '10px 10px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('quantity')}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
-                          <span>Issued Quantity</span>
-                          <ArrowUpDown size={12} />
+                          <span>Issued Qty</span>
+                          <ArrowUpDown size={12} className="no-print" />
                         </div>
                       </th>
-                      <th style={{ padding: '12px 16px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('rate')}>
+                      <th style={{ padding: '10px 10px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('rate')}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
                           <span>Rate / Price</span>
-                          <ArrowUpDown size={12} />
+                          <ArrowUpDown size={12} className="no-print" />
                         </div>
                       </th>
-                      <th style={{ padding: '12px 16px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('totalCost')}>
+                      <th style={{ padding: '10px 10px', textAlign: 'right', cursor: 'pointer' }} onClick={() => toggleSort('totalCost')}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
-                          <span>Total Cost (Qty × Rate)</span>
-                          <ArrowUpDown size={12} />
+                          <span>Total Cost</span>
+                          <ArrowUpDown size={12} className="no-print" />
                         </div>
                       </th>
-                      <th style={{ padding: '12px 16px', textAlign: 'right' }}>Cost / Pc</th>
-                      <th className="no-print" style={{ padding: '12px 16px', textAlign: 'center' }}>Vouchers</th>
+                      <th style={{ padding: '10px 10px', textAlign: 'right' }}>Cost / Pc</th>
+                      <th className="no-print" style={{ padding: '10px 10px', textAlign: 'center' }}>Vouchers</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -783,6 +792,7 @@ export default function LotCostingView({
                       return (
                         <tr
                           key={item.key || index}
+                          className="lot-table-row"
                           style={{
                             borderBottom: '1px solid #f1f5f9',
                             backgroundColor: index % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.5)',
@@ -792,15 +802,15 @@ export default function LotCostingView({
                           onMouseLeave={(e) => e.currentTarget.style.backgroundColor = index % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.5)'}
                         >
                           {/* Row Number */}
-                          <td style={{ padding: '14px 16px', fontWeight: '700', color: '#94a3b8' }}>
+                          <td style={{ padding: '12px 10px', fontWeight: '700', color: '#94a3b8', textAlign: 'center' }}>
                             {index + 1}
                           </td>
 
                           {/* Item Code */}
-                          <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              fontFamily: 'monospace', fontWeight: '800', fontSize: '12px',
-                              padding: '3px 8px', borderRadius: '6px',
+                          <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
+                            <span className="lot-item-code-badge" style={{
+                              fontFamily: 'monospace', fontWeight: '800', fontSize: '11.5px',
+                              padding: '3px 7px', borderRadius: '6px',
                               background: '#f1f5f9', color: '#334155', border: '1px solid #e2e8f0'
                             }}>
                               {item.itemCode || 'ST-MISC'}
@@ -808,19 +818,31 @@ export default function LotCostingView({
                           </td>
 
                           {/* Material Name & Photo */}
-                          <td style={{ padding: '14px 16px' }}>
+                          <td style={{ padding: '12px 10px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              {item.imageUrl ? (
-                                <img
-                                  src={item.imageUrl}
-                                  alt={item.materialName}
-                                  style={{ width: '36px', height: '36px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
-                                />
-                              ) : (
-                                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#e0e7ff', color: '#4f46e5', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '800' }}>
+                              <div className="lot-material-thumb" style={{ flexShrink: 0 }}>
+                                {item.imageUrl ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt=""
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = 'none';
+                                      const fb = e.currentTarget.parentElement?.querySelector('.lot-thumb-fallback');
+                                      if (fb) fb.style.display = 'flex';
+                                    }}
+                                    style={{ width: '34px', height: '34px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
+                                  />
+                                ) : null}
+                                <div
+                                  className="lot-thumb-fallback"
+                                  style={{
+                                    width: '34px', height: '34px', borderRadius: '8px', background: '#e0e7ff', color: '#4f46e5',
+                                    display: item.imageUrl ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '800'
+                                  }}
+                                >
                                   {item.materialName.slice(0, 2).toUpperCase()}
                                 </div>
-                              )}
+                              </div>
                               <div>
                                 <div style={{ fontWeight: '700', color: '#1e293b' }}>
                                   {item.materialName}
@@ -835,9 +857,9 @@ export default function LotCostingView({
                           </td>
 
                           {/* Category */}
-                          <td style={{ padding: '14px 16px' }}>
-                            <span style={{
-                              padding: '2px 8px', borderRadius: '12px', fontSize: '11.5px', fontWeight: '600',
+                          <td style={{ padding: '12px 10px' }}>
+                            <span className="lot-category-pill" style={{
+                              padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: '600',
                               background: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0'
                             }}>
                               {item.category || 'Accessory'}
@@ -845,30 +867,30 @@ export default function LotCostingView({
                           </td>
 
                           {/* Store Location */}
-                          <td style={{ padding: '14px 16px', color: '#64748b', fontSize: '12.5px' }}>
+                          <td style={{ padding: '12px 10px', color: '#64748b', fontSize: '12px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <MapPin size={13} color="#94a3b8" />
+                              <MapPin size={13} color="#94a3b8" className="no-print" />
                               <span>{item.location || 'Store Floor'}</span>
                             </div>
                           </td>
 
                           {/* Issued Qty */}
-                          <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '14px' }}>
+                          <td style={{ padding: '12px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '13.5px' }}>
                               {item.quantity.toLocaleString()}
                             </span>
-                            <span style={{ marginLeft: '4px', fontSize: '12px', color: '#64748b' }}>
+                            <span style={{ marginLeft: '4px', fontSize: '11.5px', color: '#64748b' }}>
                               {item.unit}
                             </span>
                           </td>
 
                           {/* Unit Rate / Price */}
-                          <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <td style={{ padding: '12px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
                               <span style={{
                                 fontWeight: hasRate ? '800' : '600',
                                 color: hasRate ? '#15803d' : '#e11d48',
-                                fontSize: '13.5px'
+                                fontSize: '13px'
                               }}>
                                 {currencySymbol} {item.rate.toFixed(2)}
                               </span>
@@ -886,13 +908,13 @@ export default function LotCostingView({
                               </button>
                             </div>
                             {item.fcfsBreakdown && (
-                              <div style={{
-                                fontSize: '10.5px',
+                              <div className="lot-fcfs-badge" style={{
+                                fontSize: '10px',
                                 color: '#4338ca',
                                 background: '#e0e7ff',
-                                padding: '2px 6px',
+                                padding: '2px 5px',
                                 borderRadius: '4px',
-                                fontWeight: '800',
+                                fontWeight: '700',
                                 marginTop: '3px',
                                 textAlign: 'right'
                               }} title="First-Come First-Served Batch Breakdown">
@@ -902,10 +924,10 @@ export default function LotCostingView({
                           </td>
 
                           {/* Total Cost (Qty * Rate) */}
-                          <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <td style={{ padding: '12px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <span style={{
                               fontWeight: '900',
-                              fontSize: '14.5px',
+                              fontSize: '14px',
                               color: item.totalCost > 0 ? '#15803d' : '#94a3b8'
                             }}>
                               {currencySymbol} {item.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -913,19 +935,19 @@ export default function LotCostingView({
                           </td>
 
                           {/* Cost Per Piece */}
-                          <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap', color: '#475569', fontWeight: '700' }}>
+                          <td style={{ padding: '12px 10px', textAlign: 'right', whiteSpace: 'nowrap', color: '#475569', fontWeight: '700' }}>
                             {currencySymbol} {item.costPerPiece.toFixed(3)}
                           </td>
 
                           {/* Action - View Vouchers */}
-                          <td className="no-print" style={{ padding: '14px 16px', textAlign: 'center' }}>
+                          <td className="no-print" style={{ padding: '12px 10px', textAlign: 'center' }}>
                             <button
                               type="button"
                               onClick={() => setActiveSlipsItem(item)}
                               style={{
-                                padding: '4px 10px', borderRadius: '8px',
+                                padding: '4px 8px', borderRadius: '8px',
                                 border: '1px solid #cbd5e1', background: '#f8fafc',
-                                color: '#334155', fontSize: '12px', fontWeight: '600',
+                                color: '#334155', fontSize: '11.5px', fontWeight: '600',
                                 cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px'
                               }}
                               title="View all issue vouchers for this material"
@@ -941,20 +963,20 @@ export default function LotCostingView({
 
                   {/* Summary Footer Row */}
                   <tfoot>
-                    <tr style={{ background: '#f1f5f9', borderTop: '2px solid #cbd5e1', fontWeight: '900', color: '#0f172a' }}>
-                      <td colSpan={5} style={{ padding: '14px 16px', textAlign: 'right', fontSize: '13px', textTransform: 'uppercase' }}>
+                    <tr style={{ background: '#f8fafc', borderTop: '2px solid #0f172a', fontWeight: '900', color: '#0f172a' }}>
+                      <td colSpan={5} style={{ padding: '12px 10px', textAlign: 'right', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
                         Total Accessory Valuation ({sortedItems.length} Materials):
                       </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'right', fontSize: '14px' }}>
+                      <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '13px' }}>
                         {costingData.summary.totalIssuedUnits.toLocaleString()} units
                       </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                      <td style={{ padding: '12px 10px', textAlign: 'right', color: '#64748b' }}>
                         —
                       </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'right', fontSize: '16px', color: '#15803d' }}>
+                      <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '15px', color: '#15803d' }}>
                         {currencySymbol} {costingData.summary.totalAccessoryCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
-                      <td style={{ padding: '14px 16px', textAlign: 'right', fontSize: '14px', color: '#4338ca' }}>
+                      <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '13px', color: '#4338ca' }}>
                         {currencySymbol} {costingData.summary.costPerGarmentPiece.toFixed(3)} / pc
                       </td>
                       <td className="no-print"></td>
@@ -966,20 +988,26 @@ export default function LotCostingView({
           </div>
 
           {/* Printable Signature Section (Only shown during print) */}
-          <div className="print-only" style={{ display: 'none', marginTop: '40px', paddingTop: '20px', borderTop: '1px solid #cbd5e1' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '40px', textAlign: 'center' }}>
+          <div className="print-only lot-signatures" style={{ display: 'none', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #cbd5e1' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '24px', textAlign: 'center' }}>
               <div>
-                <div style={{ borderBottom: '1px solid #000', height: '40px' }}></div>
-                <p style={{ margin: '6px 0 0', fontSize: '12px', fontWeight: '700' }}>Prepared By (Store Executive)</p>
+                <div style={{ borderBottom: '1.5px solid #334155', height: '34px' }}></div>
+                <p style={{ margin: '6px 0 0', fontSize: '11px', fontWeight: '800', color: '#0f172a' }}>Prepared By (Store Executive)</p>
+                <p style={{ margin: '2px 0 0', fontSize: '9px', color: '#64748b' }}>Sign &amp; Date</p>
               </div>
               <div>
-                <div style={{ borderBottom: '1px solid #000', height: '40px' }}></div>
-                <p style={{ margin: '6px 0 0', fontSize: '12px', fontWeight: '700' }}>Verified By (Store In-Charge)</p>
+                <div style={{ borderBottom: '1.5px solid #334155', height: '34px' }}></div>
+                <p style={{ margin: '6px 0 0', fontSize: '11px', fontWeight: '800', color: '#0f172a' }}>Verified By (Store In-Charge)</p>
+                <p style={{ margin: '2px 0 0', fontSize: '9px', color: '#64748b' }}>Sign &amp; Date</p>
               </div>
               <div>
-                <div style={{ borderBottom: '1px solid #000', height: '40px' }}></div>
-                <p style={{ margin: '6px 0 0', fontSize: '12px', fontWeight: '700' }}>Approved By (Admin / Production Lead)</p>
+                <div style={{ borderBottom: '1.5px solid #334155', height: '34px' }}></div>
+                <p style={{ margin: '6px 0 0', fontSize: '11px', fontWeight: '800', color: '#0f172a' }}>Authorized By (Admin / Management)</p>
+                <p style={{ margin: '2px 0 0', fontSize: '9px', color: '#64748b' }}>Sign &amp; Stamp</p>
               </div>
+            </div>
+            <div style={{ marginTop: '14px', textAlign: 'center', fontSize: '8.5px', color: '#94a3b8' }}>
+              * This is an official computer-generated Lot Material Costing Sheet from Antigravity Store &amp; Inventory Management System.
             </div>
           </div>
         </>
@@ -1221,9 +1249,23 @@ export default function LotCostingView({
       {/* CSS For Printing */}
       <style>{`
         @media print {
-          body {
+          @page {
+            size: A4 portrait;
+            margin: 8mm 10mm 8mm 10mm;
+          }
+          *, *:before, *:after {
+            box-sizing: border-box !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          html, body {
             background: #ffffff !important;
             color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+            font-size: 10px !important;
+            width: 100% !important;
           }
           .no-print {
             display: none !important;
@@ -1233,13 +1275,256 @@ export default function LotCostingView({
           }
           .lot-costing-container {
             padding: 0 !important;
+            margin: 0 !important;
             max-width: 100% !important;
+            width: 100% !important;
           }
-          table {
+
+          /* Company Header */
+          .print-company-header {
+            margin-bottom: 8px !important;
+            padding-bottom: 6px !important;
+            border-bottom: 2px solid #0f172a !important;
+          }
+
+          /* Lot Profile Banner */
+          .lot-profile-banner {
+            padding: 8px 12px !important;
+            margin-bottom: 8px !important;
+            border-radius: 8px !important;
+            border: 1px solid #cbd5e1 !important;
+            background: #f8fafc !important;
+            box-shadow: none !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .lot-profile-avatar img,
+          .lot-profile-avatar div {
+            width: 36px !important;
+            height: 36px !important;
+            font-size: 12px !important;
+            border-radius: 6px !important;
+          }
+          .lot-profile-banner span[style*="fontSize: '24px'"] {
+            font-size: 16px !important;
+          }
+          .lot-profile-banner div[style*="fontSize: '14px'"] {
+            font-size: 11px !important;
+            margin-top: 2px !important;
+          }
+          .lot-profile-banner div[style*="gap: 14px"] {
+            gap: 6px !important;
+          }
+          .lot-specs-pill {
+            padding: 3px 8px !important;
+            border-radius: 6px !important;
+            border: 1px solid #cbd5e1 !important;
+            background: #ffffff !important;
+          }
+          .lot-specs-label {
+            font-size: 7.5px !important;
+          }
+          .lot-specs-value {
             font-size: 11px !important;
           }
-          th, td {
+
+          /* 4 Executive KPI Cards: single row of 4 columns, clean top-to-bottom layout */
+          .lot-kpi-grid {
+            display: grid !important;
+            grid-template-columns: repeat(4, 1fr) !important;
+            gap: 6px !important;
+            margin-bottom: 8px !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .lot-kpi-card {
             padding: 6px 8px !important;
+            border-radius: 6px !important;
+            border: 1px solid #cbd5e1 !important;
+            background: #f8fafc !important;
+            box-shadow: none !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            gap: 2px !important;
+          }
+          .lot-kpi-card .lot-kpi-icon {
+            display: none !important;
+          }
+          .lot-kpi-card .lot-kpi-label {
+            font-size: 8px !important;
+            font-weight: 800 !important;
+            color: #475569 !important;
+            text-transform: uppercase !important;
+            letter-spacing: 0.03em !important;
+            margin-bottom: 2px !important;
+          }
+          .lot-kpi-card .lot-kpi-val {
+            font-size: 13.5px !important;
+            font-weight: 900 !important;
+            color: #0f172a !important;
+            white-space: nowrap !important;
+            line-height: 1.15 !important;
+          }
+          .lot-kpi-card .lot-kpi-sub {
+            font-size: 9px !important;
+            font-weight: 700 !important;
+            color: #64748b !important;
+          }
+          .lot-kpi-card-highlight {
+            background: #f0fdf4 !important;
+            border: 1.5px solid #16a34a !important;
+          }
+          .lot-kpi-card-highlight .lot-kpi-label {
+            color: #166534 !important;
+          }
+          .lot-kpi-card-highlight .lot-kpi-val {
+            color: #15803d !important;
+          }
+          .lot-kpi-card-highlight .lot-kpi-sub {
+            color: #166534 !important;
+          }
+
+          /* Table Card & Title Bar */
+          .lot-table-card {
+            border-radius: 8px !important;
+            border: 1px solid #cbd5e1 !important;
+            box-shadow: none !important;
+            background: transparent !important;
+          }
+          .lot-table-title-bar {
+            padding: 5px 8px !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+            background: #f8fafc !important;
+          }
+          .lot-table-title-bar h3 {
+            font-size: 11px !important;
+            font-weight: 800 !important;
+          }
+          .lot-table-title-bar p {
+            font-size: 8.5px !important;
+            margin-top: 1px !important;
+            color: #64748b !important;
+          }
+          .lot-table-wrapper {
+            overflow: visible !important;
+          }
+
+          /* Costing Table */
+          .lot-costing-table {
+            width: 100% !important;
+            table-layout: fixed !important;
+            font-size: 9px !important;
+            border-collapse: collapse !important;
+          }
+          .lot-costing-table thead {
+            display: table-header-group !important;
+          }
+          .lot-costing-table thead th {
+            padding: 5px 3px !important;
+            font-size: 8px !important;
+            font-weight: 800 !important;
+            letter-spacing: 0.02em !important;
+            background: #f1f5f9 !important;
+            color: #0f172a !important;
+            border-top: 1px solid #cbd5e1 !important;
+            border-bottom: 1.5px solid #0f172a !important;
+            white-space: normal !important;
+            word-break: normal !important;
+            vertical-align: middle !important;
+          }
+          .lot-costing-table thead th div {
+            display: block !important;
+          }
+
+          /* Exact Column Width Allocations (Total 100%) */
+          .lot-costing-table th:nth-child(1), .lot-costing-table td:nth-child(1) { width: 3.5% !important; text-align: center !important; }
+          .lot-costing-table th:nth-child(2), .lot-costing-table td:nth-child(2) { width: 11% !important; }
+          .lot-costing-table th:nth-child(3), .lot-costing-table td:nth-child(3) { width: 25% !important; }
+          .lot-costing-table th:nth-child(4), .lot-costing-table td:nth-child(4) { width: 9% !important; }
+          .lot-costing-table th:nth-child(5), .lot-costing-table td:nth-child(5) { width: 11% !important; }
+          .lot-costing-table th:nth-child(6), .lot-costing-table td:nth-child(6) { width: 10% !important; text-align: right !important; }
+          .lot-costing-table th:nth-child(7), .lot-costing-table td:nth-child(7) { width: 10% !important; text-align: right !important; }
+          .lot-costing-table th:nth-child(8), .lot-costing-table td:nth-child(8) { width: 11% !important; text-align: right !important; }
+          .lot-costing-table th:nth-child(9), .lot-costing-table td:nth-child(9) { width: 9.5% !important; text-align: right !important; }
+
+          .lot-costing-table tbody tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .lot-costing-table tbody td {
+            padding: 3.5px 3px !important;
+            font-size: 8.5px !important;
+            line-height: 1.2 !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+            vertical-align: middle !important;
+          }
+          .lot-costing-table .lot-material-thumb img,
+          .lot-costing-table .lot-material-thumb div {
+            width: 18px !important;
+            height: 18px !important;
+            border-radius: 4px !important;
+            font-size: 7.5px !important;
+          }
+          .lot-costing-table .lot-item-code-badge {
+            font-size: 8.5px !important;
+            padding: 1px 3px !important;
+            border: 1px solid #cbd5e1 !important;
+            background: #f8fafc !important;
+            display: inline-block !important;
+            line-height: 1.2 !important;
+          }
+          .lot-costing-table .lot-category-pill {
+            font-size: 7.5px !important;
+            padding: 1px 3px !important;
+            border: 1px solid #e2e8f0 !important;
+            background: #f8fafc !important;
+            border-radius: 4px !important;
+            text-transform: uppercase !important;
+          }
+          .lot-costing-table .lot-fcfs-badge {
+            font-size: 7px !important;
+            padding: 0 !important;
+            margin-top: 1px !important;
+            background: transparent !important;
+            color: #475569 !important;
+            font-weight: 600 !important;
+          }
+
+          /* Summary Footer Row (Only at the end of the table) */
+          .lot-costing-table tfoot {
+            display: table-row-group !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .lot-costing-table tfoot tr {
+            background: #f8fafc !important;
+            border-top: 1.5px solid #0f172a !important;
+            border-bottom: 1.5px solid #0f172a !important;
+          }
+          .lot-costing-table tfoot td {
+            padding: 5px 3px !important;
+            font-size: 9px !important;
+            font-weight: 900 !important;
+          }
+
+          /* Signatures */
+          .lot-signatures {
+            margin-top: 12px !important;
+            padding-top: 8px !important;
+            border-top: 1px solid #cbd5e1 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .lot-signatures div[style*="gap:"] {
+            gap: 16px !important;
+          }
+          .lot-signatures div[style*="height:"] {
+            height: 22px !important;
+          }
+          .lot-signatures p {
+            font-size: 8.5px !important;
+            margin-top: 2px !important;
           }
         }
         .spin {

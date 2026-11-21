@@ -523,15 +523,23 @@ export default function SettingsView({
   const [pricingPolicyMsg, setPricingPolicyMsg] = useState(null);
   const [matUpdatePolicy, setMatUpdatePolicy] = useState('fcfs');
 
-  // Report Variance Exclusions Settings (Consumables, oil, tape, magic pen, chalk, marker, etc.)
+  // Report Variance Exclusions Settings (Consumables, lifter, oil, tape, magic pen, chalk, marker, etc.)
   const DEFAULT_VARIANCE_EXCLUDED_MATERIALS = [
+    'lifter',
     'oil',
     'tape',
     'magic pen',
     'chalk',
     'marker',
     'cello tape',
-    'spray'
+    'spray',
+    'scissor',
+    'cutter',
+    'blade',
+    'needle',
+    'stationery',
+    'folder',
+    'cleaning'
   ];
 
   const [varianceExcludedMaterials, setVarianceExcludedMaterials] = useState(() => {

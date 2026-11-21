@@ -620,6 +620,252 @@ export default function ConeItemCodeView({ currentUser }) {
     doc.save(`cone_item_codes_report_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
+  // Direct Print Screen of Yarn Item Code Master Registry
+  const handleDirectPrint = () => {
+    const itemsToPrint = (filteredItems && filteredItems.length > 0) ? filteredItems : coneItems;
+    if (!itemsToPrint.length) return;
+
+    const printWindow = window.open('', '_blank', 'width=1000,height=800');
+    if (!printWindow) return;
+
+    const rowsHtml = itemsToPrint.map((item, idx) => `
+      <tr>
+        <td style="text-align: center; font-weight: 700; color: #64748b;">${idx + 1}</td>
+        <td style="font-family: monospace; font-weight: 900; color: #0284c7; white-space: nowrap;">${item.cone_item_code || ''}</td>
+        <td style="font-weight: 700; color: #0f172a;">${item.item_name || '—'}</td>
+        <td style="font-weight: 600; color: #334155;">${item.cone_no || '—'}</td>
+        <td><span class="badge-shade">${item.shade || 'Standard'}</span></td>
+        <td style="text-align: center; font-weight: 800; color: #059669;">${item.unit || 'CONE'}</td>
+        <td style="color: #475569;">${item.brand || '—'}</td>
+        <td style="text-align: right; font-weight: 800; color: #0f172a;">${item.rate ? `₹ ${Number(item.rate).toFixed(2)}` : '—'}</td>
+      </tr>
+    `).join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Yarn Item Code Master - Direct Print</title>
+          <style>
+            @page {
+              size: A4 portrait;
+              margin: 10mm 12mm 12mm 12mm;
+            }
+            *, *:before, *:after { box-sizing: border-box; }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+              color: #0f172a;
+              margin: 0;
+              padding: 16px;
+              background: #fff;
+              font-size: 11px;
+            }
+            .no-print {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              background: #f1f5f9;
+              padding: 10px 16px;
+              border-radius: 8px;
+              margin-bottom: 16px;
+              border: 1px solid #cbd5e1;
+            }
+            .btn-print {
+              background: #0284c7;
+              color: #fff;
+              border: none;
+              padding: 8px 18px;
+              font-size: 13px;
+              font-weight: 700;
+              border-radius: 6px;
+              cursor: pointer;
+            }
+            .btn-close {
+              background: #64748b;
+              color: #fff;
+              border: none;
+              padding: 8px 14px;
+              font-size: 13px;
+              font-weight: 600;
+              border-radius: 6px;
+              cursor: pointer;
+            }
+            @media print {
+              .no-print { display: none !important; }
+              body { padding: 0 !important; }
+            }
+            .doc-header {
+              border-bottom: 2.5px solid #0f172a;
+              padding-bottom: 10px;
+              margin-bottom: 14px;
+              display: flex;
+              justify-content: space-between;
+              align-items: flex-end;
+            }
+            .doc-header h1 {
+              font-size: 20px;
+              font-weight: 900;
+              margin: 0;
+              text-transform: uppercase;
+              letter-spacing: -0.02em;
+            }
+            .doc-header p {
+              margin: 2px 0 0;
+              font-size: 10.5px;
+              color: #475569;
+              font-weight: 600;
+            }
+            .doc-header .doc-meta {
+              text-align: right;
+            }
+            .doc-header .doc-title {
+              font-size: 14px;
+              font-weight: 900;
+              text-transform: uppercase;
+              color: #0284c7;
+              letter-spacing: 0.03em;
+            }
+            .summary-bar {
+              display: flex;
+              gap: 16px;
+              background: #f8fafc;
+              border: 1px solid #cbd5e1;
+              border-radius: 8px;
+              padding: 8px 14px;
+              margin-bottom: 14px;
+              font-size: 10.5px;
+            }
+            .summary-bar span { font-weight: 800; color: #0f172a; }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              table-layout: fixed;
+              font-size: 10px;
+            }
+            th, td {
+              border: 1px solid #cbd5e1;
+              padding: 6px 8px;
+              vertical-align: middle;
+            }
+            th {
+              background: #f1f5f9;
+              font-weight: 800;
+              text-transform: uppercase;
+              font-size: 9px;
+              color: #334155;
+              letter-spacing: 0.03em;
+            }
+            tr:nth-child(even) { background-color: #fafbfc; }
+            .badge-shade {
+              display: inline-block;
+              background: #f1f5f9;
+              border: 1px solid #cbd5e1;
+              padding: 1px 6px;
+              border-radius: 4px;
+              font-size: 9.5px;
+              font-weight: 600;
+            }
+            .signatures {
+              margin-top: 30px;
+              display: grid;
+              grid-template-columns: repeat(3, 1fr);
+              gap: 20px;
+              text-align: center;
+              page-break-inside: avoid;
+            }
+            .sig-line {
+              border-bottom: 1.5px solid #334155;
+              height: 35px;
+              margin-bottom: 6px;
+            }
+            .sig-title {
+              font-size: 10px;
+              font-weight: 800;
+              color: #0f172a;
+            }
+            .footer-note {
+              margin-top: 14px;
+              text-align: center;
+              font-size: 8.5px;
+              color: #94a3b8;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="no-print">
+            <div>
+              <button class="btn-print" onclick="window.print()">🖨️ Print Registry</button>
+              <span style="margin-left: 10px; font-size: 12px; color: #64748b;">Ready to print or save as PDF</span>
+            </div>
+            <button class="btn-close" onclick="window.close()">✖ Close Window</button>
+          </div>
+
+          <div class="doc-header">
+            <div>
+              <h1>MOHIT HOSIERY</h1>
+              <p>Central Accessories Store • Yarn & Thread Inventory Division</p>
+            </div>
+            <div class="doc-meta">
+              <div class="doc-title">Yarn Item Code Master Registry</div>
+              <p>Date: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</p>
+            </div>
+          </div>
+
+          <div class="summary-bar">
+            <div>Total Yarn Codes: <span>${itemsToPrint.length}</span></div>
+            <div>Fixed Unit: <span>CONE</span></div>
+            <div>Printed Records: <span>${itemsToPrint.length} Items</span></div>
+            <div>Database Table: <code>CONE_ITEM_CODES</code></div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 5%; text-align: center;">#</th>
+                <th style="width: 14%;">Item Code</th>
+                <th style="width: 28%;">Item Name</th>
+                <th style="width: 13%;">Cone No</th>
+                <th style="width: 14%;">Shade / Color</th>
+                <th style="width: 8%; text-align: center;">Unit</th>
+                <th style="width: 10%;">Supplier</th>
+                <th style="width: 8%; text-align: right;">Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+
+          <div class="signatures">
+            <div>
+              <div class="sig-line"></div>
+              <div class="sig-title">Prepared By (Store Executive)</div>
+            </div>
+            <div>
+              <div class="sig-line"></div>
+              <div class="sig-title">Verified By (Yarn Supervisor)</div>
+            </div>
+            <div>
+              <div class="sig-line"></div>
+              <div class="sig-title">Approved By (Store In-Charge)</div>
+            </div>
+          </div>
+
+          <div class="footer-note">
+            * Official Computer-Generated Yarn Item Code Registry • Antigravity PDMS Inventory System
+          </div>
+
+          <script>
+            window.onload = function() {
+              window.print();
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
   // Bulk CSV Import Handler
   const handleBulkImport = async () => {
     if (!importText.trim()) {
@@ -775,9 +1021,34 @@ export default function ConeItemCodeView({ currentUser }) {
             <span>Export CSV</span>
           </button>
 
+          {/* Direct Print Screen Button */}
+          <button
+            onClick={handleDirectPrint}
+            disabled={!coneItems.length}
+            title="Open printable screen and directly print Yarn Item Code Registry"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: '1px solid #0284c7',
+              background: '#f0f9ff',
+              color: '#0284c7',
+              fontSize: '13px',
+              fontWeight: '700',
+              cursor: 'pointer'
+            }}
+          >
+            <Printer size={15} />
+            <span>Direct Print</span>
+          </button>
+
+          {/* Download PDF Button */}
           <button
             onClick={handleExportPDF}
             disabled={!coneItems.length}
+            title="Generate and download official PDF report"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -788,32 +1059,12 @@ export default function ConeItemCodeView({ currentUser }) {
               background: '#fef2f2',
               color: '#dc2626',
               fontSize: '13px',
-              fontWeight: '600',
+              fontWeight: '700',
               cursor: 'pointer'
             }}
           >
-            <Printer size={15} />
-            <span>Print / PDF</span>
-          </button>
-
-          <button
-            onClick={() => setShowImportModal(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid #4f46e5',
-              background: '#eef2ff',
-              color: '#4f46e5',
-              fontSize: '13px',
-              fontWeight: '600',
-              cursor: 'pointer'
-            }}
-          >
-            <Upload size={15} />
-            <span>Bulk CSV</span>
+            <FileText size={15} />
+            <span>Download PDF</span>
           </button>
         </div>
       </div>

@@ -1270,24 +1270,35 @@ export default function MaterialIssueView({
     mappedLotIdRef.current = mappingKey;
 
     // Extract issued components for this lot (only for initial mode)
-    const logs = issueLogs.filter(log => String(log.lotId) === String(selectedDesign.id) && !log.isReissue);
-    const issuedNames = new Set();
+    const targetLotId = String(selectedDesign.id || '').trim();
+    const targetLotNo = String(selectedDesign.lotNo || selectedDesign.lotNumber || selectedDesign.id || '').trim().toLowerCase();
+    
+    const logs = issueLogs.filter(log => {
+      if (log.isReissue) return false;
+      const logLotId = String(log.lotId || '').trim();
+      const logLotNo = String(log.lotNo || log.lotNumber || '').trim().toLowerCase();
+      return (targetLotId && logLotId === targetLotId) || (targetLotNo && (logLotId.toLowerCase() === targetLotNo || logLotNo === targetLotNo));
+    });
+
+    const issuedMap = new Map(); // bomItemName.toLowerCase() -> { totalQty, challans: [] }
     logs.forEach(log => {
-      if (log.materials) {
+      if (Array.isArray(log.materials)) {
         log.materials.forEach(m => {
-          if (m.bomItemName) {
-            issuedNames.add(m.bomItemName);
-          } else {
+          let bName = m.bomItemName || m.bomComponentName || '';
+          if (!bName && selectedDesign.bom) {
             const matchedBom = selectedDesign.bom.find(b => {
-              const bName = (b.name || '').toLowerCase();
-              const bDetail = (b.detail || '').toLowerCase();
-              const mName = (m.name || '').toLowerCase();
-              return bName.includes(mName) || mName.includes(bName) ||
-                bDetail.includes(mName) || mName.includes(bDetail);
+              const bn = (b.name || '').toLowerCase();
+              const mn = (m.name || m.materialName || '').toLowerCase();
+              return bn === mn || bn.includes(mn) || mn.includes(bn);
             });
-            if (matchedBom) {
-              issuedNames.add(matchedBom.name);
-            }
+            if (matchedBom) bName = matchedBom.name;
+          }
+          if (bName) {
+            const key = bName.trim().toLowerCase();
+            const prev = issuedMap.get(key) || { totalQty: 0, challans: [] };
+            prev.totalQty += (Number(m.totalRequired || m.quantity || m.qty || m.totalQty) || 0);
+            if (log.id && !prev.challans.includes(log.id)) prev.challans.push(log.id);
+            issuedMap.set(key, prev);
           }
         });
       }
@@ -1324,15 +1335,29 @@ export default function MaterialIssueView({
         }
       }
 
-      const wasAlreadyIssued = issueMode === 'initial' && issuedNames.has(bomItem.name);
+      const priorData = issuedMap.get(nameLower) || (() => {
+        for (const [k, v] of issuedMap.entries()) {
+          if (k.includes(nameLower) || nameLower.includes(k)) return v;
+        }
+        return null;
+      })();
+
+      const wasAlreadyIssued = issueMode === 'initial' && !!priorData;
+      const basePieces = pieces > 0 ? pieces : 1;
 
       return {
         bomItemName: bomItem.name,
         bomItemDetail: bomItem.description || 'Required',
         materialId: isMapped ? matchedMaterialId : '',
         ratePerPiece: defaultRate,
-        issued: !wasAlreadyIssued, // Both mapped and unmapped components are eligible for issue!
+        multiplierOp: 'multiply',
+        multiplier: defaultRate,
+        baseQty: basePieces,
+        totalRequired: Math.ceil(basePieces * defaultRate),
+        issued: !wasAlreadyIssued, // Unchecked if already issued
         alreadyIssued: wasAlreadyIssued,
+        alreadyIssuedQty: priorData ? priorData.totalQty : 0,
+        alreadyIssuedChallans: priorData ? priorData.challans : [],
         isMapped: isMapped,
         isOrigBomMapped: isMapped,
         bomUnit: bomItem.unit || 'pcs'
@@ -1342,28 +1367,76 @@ export default function MaterialIssueView({
     setBomMappings(initialMappings);
     setFormError('');
     setFormSuccess('');
-  }, [selectedDesignId, issueMode, selectedDesign, materials]);
+  }, [selectedDesignId, issueMode, selectedDesign, materials, issueLogs]);
+
+  // Keep bomMappings baseQty in sync with pieces if user or API updates pieces
+  useEffect(() => {
+    if (pieces > 0) {
+      setBomMappings(prev => {
+        if (!prev || prev.length === 0) return prev;
+        return prev.map(item => {
+          if (item.alreadyIssued) return item;
+          const op = item.multiplierOp || 'multiply';
+          const mult = Number(item.multiplier !== undefined && item.multiplier !== '' ? item.multiplier : (item.ratePerPiece || 1)) || 1;
+          const newBase = pieces;
+          const newTotal = op === 'divide' ? Math.ceil(newBase / (mult || 1)) : Math.ceil(newBase * mult);
+          return {
+            ...item,
+            baseQty: newBase,
+            totalRequired: newTotal
+          };
+        });
+      });
+    }
+  }, [pieces]);
 
   const handleMappingChange = (index, field, value) => {
     const updated = [...bomMappings];
-    if (field === 'ratePerPiece') {
-      const parsed = parseFloat(value);
-      updated[index][field] = isNaN(parsed) ? 0 : Math.max(0, parsed);
+    const current = { ...updated[index] };
+
+    if (field === 'multiplierOp') {
+      current.multiplierOp = value;
+      const mult = Number(current.multiplier !== undefined && current.multiplier !== '' ? current.multiplier : (current.ratePerPiece || 1)) || 1;
+      const bQty = Number(current.baseQty !== undefined && current.baseQty !== '' ? current.baseQty : (pieces > 0 ? pieces : 1)) || 1;
+      current.totalRequired = value === 'divide' ? Math.ceil(bQty / (mult || 1)) : Math.ceil(bQty * mult);
+      current.ratePerPiece = value === 'divide' ? (1 / (mult || 1)) : mult;
+    } else if (field === 'multiplier') {
+      current.multiplier = value;
+      const mult = parseFloat(value);
+      const safeMult = isNaN(mult) ? 0 : Math.max(0, mult);
+      const op = current.multiplierOp || 'multiply';
+      const bQty = Number(current.baseQty !== undefined && current.baseQty !== '' ? current.baseQty : (pieces > 0 ? pieces : 1)) || 1;
+      current.totalRequired = op === 'divide' ? (safeMult > 0 ? Math.ceil(bQty / safeMult) : 0) : Math.ceil(bQty * safeMult);
+      current.ratePerPiece = op === 'divide' ? (safeMult > 0 ? 1 / safeMult : 0) : safeMult;
+    } else if (field === 'baseQty') {
+      current.baseQty = value;
+      const bQty = parseFloat(value);
+      const safeBQty = isNaN(bQty) ? 0 : Math.max(0, bQty);
+      const op = current.multiplierOp || 'multiply';
+      const mult = Number(current.multiplier !== undefined && current.multiplier !== '' ? current.multiplier : (current.ratePerPiece || 1)) || 1;
+      current.totalRequired = op === 'divide' ? Math.ceil(safeBQty / (mult || 1)) : Math.ceil(safeBQty * mult);
     } else if (field === 'totalRequired') {
       const parsed = parseFloat(value);
-      const currentPieces = Math.max(1, pieces);
-      updated[index]['ratePerPiece'] = isNaN(parsed) ? 0 : Math.max(0, parsed / currentPieces);
+      current.totalRequired = isNaN(parsed) ? 0 : Math.max(0, parsed);
+    } else if (field === 'ratePerPiece') {
+      const parsed = parseFloat(value);
+      current.ratePerPiece = isNaN(parsed) ? 0 : Math.max(0, parsed);
+      current.multiplier = current.ratePerPiece;
+      const bQty = Number(current.baseQty !== undefined && current.baseQty !== '' ? current.baseQty : (pieces > 0 ? pieces : 1)) || 1;
+      current.totalRequired = Math.ceil(bQty * current.ratePerPiece);
     } else if (field === 'issued') {
-      updated[index][field] = !!value;
+      current.issued = !!value;
     } else if (field === 'materialId') {
-      updated[index][field] = value;
-      updated[index].isMapped = !!materials.find(m => String(m.id) === String(value));
-      if (updated[index].isMapped) {
-        updated[index].issued = true;
+      current.materialId = value;
+      current.isMapped = !!materials.find(m => String(m.id) === String(value));
+      if (current.isMapped) {
+        current.issued = true;
       }
     } else {
-      updated[index][field] = value;
+      current[field] = value;
     }
+
+    updated[index] = current;
     setBomMappings(updated);
     setFormError('');
   };
@@ -1524,14 +1597,27 @@ export default function MaterialIssueView({
   const getValidationDetails = () => {
     let hasShortage = false;
     const computedItems = bomMappings.map(mapping => {
-      const material = materials.find(m => m.id === mapping.materialId);
-      const totalRequired = Math.round(pieces * mapping.ratePerPiece * 100) / 100;
-      const currentStock = material ? material.stock : 0;
+      const material = materials.find(m => String(m.id) === String(mapping.materialId));
+      
+      const bQty = (mapping.baseQty !== undefined && mapping.baseQty !== null && mapping.baseQty !== '')
+        ? Number(mapping.baseQty)
+        : (pieces > 0 ? pieces : 1);
+      const op = mapping.multiplierOp || 'multiply';
+      const mult = (mapping.multiplier !== undefined && mapping.multiplier !== null && mapping.multiplier !== '')
+        ? Number(mapping.multiplier)
+        : (mapping.ratePerPiece !== undefined ? Number(mapping.ratePerPiece) : 1);
+
+      const totalRequired = mapping.totalRequired !== undefined && mapping.totalRequired !== null
+        ? Number(mapping.totalRequired)
+        : (op === 'divide' ? Math.ceil(bQty / (mult || 1)) : Math.ceil(bQty * mult));
+
+      const currentStock = material ? (Number(material.stock) || 0) : 0;
+      const balance = Math.round((currentStock - totalRequired) * 100) / 100;
       // Only mapped materials deduct inventory and can cause an inventory shortage.
       // Unmapped components issue without inventory stock deduction.
-      const isShortage = mapping.materialId ? (totalRequired > currentStock) : false;
+      const isShortage = mapping.materialId ? (balance < 0) : false;
 
-      if (isShortage && mapping.issued) {
+      if (isShortage && mapping.issued && !mapping.alreadyIssued) {
         hasShortage = true;
       }
 
@@ -1541,12 +1627,16 @@ export default function MaterialIssueView({
 
       return {
         ...mapping,
+        baseQty: bQty,
+        multiplierOp: op,
+        multiplier: mult,
         materialName: material ? (material.color && material.color !== 'Default' ? `${material.name} (${material.color})` : material.name) : (mapping.isMapped ? 'Unknown Material' : `${mapping.bomItemName} (Unmapped)`),
         unit: material ? material.unit : (mapping.bomUnit || 'pcs'),
         itemCode: cleanItemCode,
         location: loc,
         currentStock,
         totalRequired,
+        balance,
         isShortage
       };
     });
@@ -3616,200 +3706,269 @@ export default function MaterialIssueView({
               </div>
             )}
 
-            {/* Full-Width Spacious BOM Component & Inventory Item Map Table (Matching Image 1) */}
-            <div className="custom-table-container" style={{ width: '100%', paddingBottom: '6px' }}>
-              <table className="custom-table" style={{ fontSize: '13.5px', width: '100%', tableLayout: 'auto' }}>
+            {/* ── SECTION 3: MATERIAL ALLOCATION & STOCK DEDUCTION GRID (Matching Image 1) ── */}
+            <div style={{
+              background: '#1e3a8a',
+              color: '#ffffff',
+              padding: '10px 14px',
+              borderRadius: '8px 8px 0 0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
+              marginTop: '10px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '800' }}>
+                <Package size={16} />
+                <span>3. Material Allocation &amp; Stock Deduction Grid</span>
+              </div>
+              <span style={{ fontSize: '11px', color: '#bfdbfe' }}>
+                Select one or multiple BOM items to issue. Inventory stock will be deducted and recorded on the official Challan / Bill.
+              </span>
+            </div>
+
+            <div className="custom-table-container" style={{ width: '100%', overflowX: 'auto', border: '1px solid #1e3a8a', borderTop: 'none', borderRadius: '0 0 8px 8px', paddingBottom: '4px', background: '#ffffff' }}>
+              <table className="custom-table" style={{ fontSize: '12.5px', width: '100%', minWidth: '1200px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
-                  <tr>
-                    <th style={{ width: '38px', textAlign: 'center', padding: '12px 8px' }}>
-                      <input
-                        type="checkbox"
-                        checked={
-                          computedItems.length > 0 &&
-                          computedItems.filter(item => !item.alreadyIssued).length > 0 &&
-                          computedItems.filter(item => !item.alreadyIssued).every(item => item.issued)
-                        }
-                        onChange={(e) => {
-                          const allChecked = e.target.checked;
-                          const updated = bomMappings.map(m => {
-                            if (m.alreadyIssued) return m;
-                            return { ...m, issued: allChecked };
-                          });
-                          setBomMappings(updated);
-                        }}
-                        style={{ cursor: 'pointer', width: '16px', height: '16px' }}
-                        title="Select / Deselect All Components"
-                      />
+                  <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    <th style={{ padding: '10px 8px', width: '36px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
+                    <th style={{ padding: '10px 12px', minWidth: '380px', whiteSpace: 'nowrap' }}>
+                      Component / Item Map ({computedItems.length})
                     </th>
-                    <th style={{ width: '180px', padding: '12px 10px', fontSize: '13px' }}>BOM Component</th>
-                    <th style={{ minWidth: '320px', padding: '12px 10px', fontSize: '13px' }}>Inventory Item Map</th>
-                    <th style={{ minWidth: '160px', padding: '12px 10px', fontSize: '13px' }}>Description</th>
-                    <th style={{ textAlign: 'center', width: '130px', padding: '12px 10px', fontSize: '13px' }}>Total Needed</th>
-                    <th style={{ textAlign: 'center', width: '120px', padding: '12px 10px', fontSize: '13px' }}>Current Stock</th>
-                    <th style={{ textAlign: 'center', width: '140px', padding: '12px 10px', fontSize: '13px' }}>After Issue</th>
+                    <th style={{ padding: '10px 10px', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>Current Stock</th>
+                    <th style={{ padding: '10px 8px', width: '110px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div>Garment Pieces</div>
+                      <div style={{ fontSize: '9px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                        ({(pieces > 0 ? pieces : 1).toLocaleString()} Pcs)
+                      </div>
+                    </th>
+                    <th style={{ padding: '10px 6px', width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div>Mult / Per Pc</div>
+                      <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                        (× / ÷)
+                      </div>
+                    </th>
+                    <th style={{ padding: '10px 6px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div>Multiplier</div>
+                      <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                        (e.g. 10 / Pc)
+                      </div>
+                    </th>
+                    <th style={{ padding: '10px 10px', width: '155px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div>Issue Pieces</div>
+                      <div style={{ fontSize: '9px', color: '#86efac', fontWeight: '700', textTransform: 'none' }}>
+                        (Total Issue Qty • 1% Var)
+                      </div>
+                    </th>
+                    <th style={{ padding: '10px 8px', width: '75px', textAlign: 'center', whiteSpace: 'nowrap' }}>Unit</th>
+                    <th style={{ padding: '10px 10px', width: '115px', textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
+                    <th style={{ padding: '10px 8px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            computedItems.length > 0 &&
+                            computedItems.filter(item => !item.alreadyIssued).length > 0 &&
+                            computedItems.filter(item => !item.alreadyIssued).every(item => item.issued)
+                          }
+                          onChange={(e) => {
+                            const allChecked = e.target.checked;
+                            const updated = bomMappings.map(m => {
+                              if (m.alreadyIssued) return m;
+                              return { ...m, issued: allChecked };
+                            });
+                            setBomMappings(updated);
+                          }}
+                          style={{ cursor: 'pointer', width: '15px', height: '15px' }}
+                          title="Select / Deselect All Remaining Components"
+                        />
+                        <span style={{ fontSize: '10.5px' }}>Action</span>
+                      </div>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {computedItems.map((item, idx) => {
-                    const afterIssue = item.issued
-                      ? Math.round((item.currentStock - item.totalRequired) * 100) / 100
-                      : item.currentStock;
-                    const isShortage = item.issued && afterIssue < 0;
                     const isTargeted = scanTargetIdx === idx;
-                    const isMapped = !!item.materialId;
+                    const isDone = !!item.alreadyIssued;
 
                     return (
                       <tr key={idx} style={{
-                        opacity: item.issued && !item.alreadyIssued ? 1 : 0.6,
+                        borderBottom: '1px solid #e2e8f0',
                         backgroundColor: isTargeted
                           ? 'rgba(37, 99, 235, 0.08)'
-                          : (item.issued && !item.alreadyIssued)
-                          ? 'transparent'
-                          : 'var(--bg-primary)',
+                          : isDone
+                          ? '#f8fafc'
+                          : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
                         outline: isTargeted ? '2px solid #2563eb' : 'none',
-                        transition: 'opacity 0.2s, background-color 0.2s',
-                        color: item.alreadyIssued ? 'var(--text-muted)' : 'inherit'
+                        transition: 'background-color 0.15s ease',
+                        opacity: isDone ? 0.85 : 1
                       }}>
-                        <td style={{ textAlign: 'center', padding: '12px 8px' }}>
-                          <input
-                            type="checkbox"
-                            checked={!!item.issued}
-                            onChange={(e) => handleMappingChange(idx, 'issued', e.target.checked)}
-                            disabled={item.alreadyIssued}
-                            style={{ cursor: item.alreadyIssued ? 'not-allowed' : 'pointer', width: '16px', height: '16px' }}
-                            title={item.alreadyIssued ? "Already issued" : (isMapped ? "Select to issue mapped material" : "Select to issue unmapped component")}
-                          />
-                        </td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <strong style={{
-                              fontSize: '13.5px',
-                              textDecoration: (item.alreadyIssued || !item.issued) ? 'line-through' : 'none',
-                              color: (item.alreadyIssued || !item.issued) ? 'var(--text-muted)' : 'inherit'
+                        {/* 1. Sequence # */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', fontWeight: '800', color: isDone ? '#15803d' : '#64748b', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '20px',
+                              height: '20px',
+                              borderRadius: '50%',
+                              backgroundColor: '#dcfce7',
+                              color: '#15803d',
+                              fontSize: '11px',
+                              fontWeight: '900',
+                              border: '1px solid #86efac'
                             }}>
-                              {item.bomItemName}
-                            </strong>
-                            {!isMapped && !item.alreadyIssued && (
-                              <div style={{ marginTop: '3px' }}>
-                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700' }}>
+                              ✓
+                            </span>
+                          ) : (
+                            idx + 1
+                          )}
+                        </td>
+
+                        {/* 2. Component & Inventory Item Map (Single-Line Dimensioned) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', width: '100%', whiteSpace: 'nowrap' }}>
+                            {/* Component Name Badge */}
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, minWidth: '130px' }}>
+                              <strong style={{
+                                fontSize: '13px',
+                                fontWeight: '800',
+                                color: isDone ? '#15803d' : '#0f172a',
+                                whiteSpace: 'nowrap'
+                              }}>
+                                {item.bomItemName}
+                              </strong>
+                              {isDone ? (
+                                <span style={{
+                                  fontSize: '10.5px',
+                                  fontWeight: '900',
+                                  backgroundColor: '#dcfce7',
+                                  color: '#15803d',
+                                  border: '1.5px solid #86efac',
+                                  padding: '1.5px 6px',
+                                  borderRadius: '4px',
+                                  whiteSpace: 'nowrap',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '2px'
+                                }}>
+                                  ✓ DONE
+                                </span>
+                              ) : !item.materialId ? (
+                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700', border: '1px solid #fde68a', whiteSpace: 'nowrap' }}>
                                   ⚠️ Unmapped
                                 </span>
-                              </div>
-                            )}
-                            {item.alreadyIssued && (
-                              <div style={{ marginTop: '3px' }}>
-                                <span className="status-badge verified" style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: 'var(--success-light)', color: 'var(--success)', display: 'inline-block' }}>
-                                  Issued
+                              ) : null}
+                              {isTargeted && (
+                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                  🎯 Target
                                 </span>
-                              </div>
-                            )}
-                            {isTargeted && (
-                              <div style={{ marginTop: '3px' }}>
-                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700' }}>
-                                  🎯 Scanning Target
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ padding: '10px 10px', minWidth: '340px' }}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                              )}
+                            </div>
+
+                            {/* Mapped Material Card OR Dropdown */}
                             <div style={{ flex: 1, minWidth: 0 }}>
                               {item.isMapped && item.materialId && editingMappingIdx !== idx ? (
                                 (() => {
                                   const mat = materials.find(m => String(m.id) === String(item.materialId));
                                   return (
                                     <div style={{
-                                      display: 'flex',
+                                      display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '8px',
-                                      padding: '6px 10px',
+                                      padding: '3px 8px',
                                       borderRadius: '6px',
-                                      backgroundColor: 'rgba(59, 130, 246, 0.04)',
-                                      border: '1px solid #bfdbfe'
+                                      backgroundColor: isDone ? '#f0fdf4' : '#f8fafc',
+                                      border: isDone ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
+                                      whiteSpace: 'nowrap',
+                                      maxWidth: '100%'
                                     }}>
-                                      {mat?.imageUrl && (
-                                        <div style={{ width: '28px', height: '28px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
+                                      {mat?.imageUrl ? (
+                                        <div style={{ width: '22px', height: '22px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
                                           <img src={mat.imageUrl} alt={mat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                         </div>
-                                      )}
-                                      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-                                        <span style={{ fontWeight: '700', fontSize: '12px', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                          {mat ? (mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name) : 'Mapped Material'}
-                                        </span>
-                                        <div style={{ display: 'flex', gap: '5px', fontSize: '10.5px' }}>
-                                          <span style={{ fontFamily: 'monospace', color: '#4338ca', fontWeight: '700' }}>
-                                            🏷️ {mat?.itemCode || mat?.stCode || '—'}
-                                          </span>
-                                          <span style={{ color: '#475569' }}>
-                                            • 📁 {mat?.category || 'Accessory'}
-                                          </span>
-                                          {mat?.stock !== undefined && (
-                                            <span style={{ color: '#059669', fontWeight: '700' }}>
-                                              • 📦 Stock: {mat.stock} {mat.unit || 'pcs'}
-                                            </span>
-                                          )}
+                                      ) : (
+                                        <div style={{ width: '22px', height: '22px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', flexShrink: 0 }}>
+                                          📦
                                         </div>
-                                      </div>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                                      )}
+                                      <span style={{ fontWeight: '700', fontSize: '12.5px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                        {mat ? (mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name) : 'Mapped Material'}
+                                      </span>
+                                      <span style={{ fontFamily: 'monospace', color: '#4338ca', fontWeight: '700', fontSize: '10.5px', backgroundColor: '#eef2ff', padding: '1px 5px', borderRadius: '4px', border: '1px solid #c7d2fe', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                        🏷️ {mat?.itemCode || mat?.stCode || '—'}
+                                      </span>
+                                      <span style={{ color: '#475569', fontSize: '10.5px', backgroundColor: '#f1f5f9', padding: '1px 5px', borderRadius: '4px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                        📁 {mat?.category || 'Accessory'}
+                                      </span>
+                                      {isDone ? (
+                                        <span style={{ color: '#15803d', fontWeight: '800', fontSize: '10.5px', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px', border: '1px solid #86efac', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                          ✓ {item.alreadyIssuedQty > 0 ? `${item.alreadyIssuedQty.toLocaleString()} ${item.unit} Done` : 'Issued'}
+                                        </span>
+                                      ) : (
                                         <span style={{
                                           fontSize: '10px',
                                           fontWeight: '700',
                                           color: item.isOrigBomMapped ? '#059669' : '#2563eb',
                                           backgroundColor: item.isOrigBomMapped ? 'rgba(16, 185, 129, 0.1)' : 'rgba(37, 99, 235, 0.1)',
                                           border: item.isOrigBomMapped ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid rgba(37, 99, 235, 0.25)',
-                                          padding: '2px 6px',
+                                          padding: '1px 5px',
                                           borderRadius: '4px',
-                                          whiteSpace: 'nowrap'
+                                          whiteSpace: 'nowrap',
+                                          marginLeft: 'auto',
+                                          flexShrink: 0
                                         }}>
                                           {item.isOrigBomMapped ? '🔒 BOM Mapped' : '✓ Store Mapped'}
                                         </span>
-                                        {!item.alreadyIssued && (
-                                          <>
-                                            <button
-                                              type="button"
-                                              onClick={() => setEditingMappingIdx(idx)}
-                                              style={{
-                                                padding: '3px 7px',
-                                                fontSize: '10.5px',
-                                                fontWeight: '600',
-                                                color: '#334155',
-                                                backgroundColor: '#f1f5f9',
-                                                border: '1px solid #cbd5e1',
-                                                borderRadius: '4px',
-                                                cursor: 'pointer',
-                                                whiteSpace: 'nowrap'
-                                              }}
-                                              title="Choose a different inventory material"
-                                            >
-                                              Change
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleMappingChange(idx, 'materialId', '')}
-                                              style={{
-                                                padding: '3px 7px',
-                                                fontSize: '10.5px',
-                                                fontWeight: '600',
-                                                color: '#dc2626',
-                                                backgroundColor: '#fef2f2',
-                                                border: '1px solid #fecaca',
-                                                borderRadius: '4px',
-                                                cursor: 'pointer',
-                                                whiteSpace: 'nowrap'
-                                              }}
-                                              title="Unmap this material to issue directly without inventory deduction"
-                                            >
-                                              ✕ Unmap
-                                            </button>
-                                          </>
-                                        )}
-                                      </div>
+                                      )}
+                                      {!isDone && (
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingMappingIdx(idx)}
+                                            style={{
+                                              padding: '2px 6px',
+                                              fontSize: '10.5px',
+                                              fontWeight: '600',
+                                              color: '#334155',
+                                              backgroundColor: '#ffffff',
+                                              border: '1px solid #cbd5e1',
+                                              borderRadius: '4px',
+                                              cursor: 'pointer',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                            title="Choose a different inventory material"
+                                          >
+                                            Change
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMappingChange(idx, 'materialId', '')}
+                                            style={{
+                                              padding: '2px 6px',
+                                              fontSize: '10.5px',
+                                              fontWeight: '600',
+                                              color: '#dc2626',
+                                              backgroundColor: '#fef2f2',
+                                              border: '1px solid #fecaca',
+                                              borderRadius: '4px',
+                                              cursor: 'pointer',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                            title="Unmap this material to issue directly without inventory deduction"
+                                          >
+                                            ✕ Unmap
+                                          </button>
+                                        </div>
+                                      )}
                                     </div>
                                   );
                                 })()
                               ) : (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <SearchableMaterialSelect
                                       materials={materials}
@@ -3818,7 +3977,7 @@ export default function MaterialIssueView({
                                         handleMappingChange(idx, 'materialId', val);
                                         setEditingMappingIdx(null);
                                       }}
-                                      disabled={item.alreadyIssued}
+                                      disabled={isDone}
                                       placeholder="🔍 Choose Inventory Material to Map..."
                                       brandHint={selectedDesign?.brand || ''}
                                       componentHint={item.bomItemName}
@@ -3830,7 +3989,7 @@ export default function MaterialIssueView({
                                       type="button"
                                       onClick={() => setEditingMappingIdx(null)}
                                       style={{
-                                        padding: '5px 8px',
+                                        padding: '4px 7px',
                                         fontSize: '11px',
                                         backgroundColor: '#f1f5f9',
                                         color: '#475569',
@@ -3838,7 +3997,8 @@ export default function MaterialIssueView({
                                         borderRadius: '6px',
                                         cursor: 'pointer',
                                         fontWeight: '600',
-                                        whiteSpace: 'nowrap'
+                                        whiteSpace: 'nowrap',
+                                        height: '30px'
                                       }}
                                     >
                                       Cancel
@@ -3848,8 +4008,8 @@ export default function MaterialIssueView({
                                     <span style={{
                                       fontSize: '10px',
                                       backgroundColor: '#fffbeb',
-                                      padding: '4px 7px',
-                                      borderRadius: '5px',
+                                      padding: '3px 7px',
+                                      borderRadius: '4px',
                                       color: '#92400e',
                                       fontWeight: '700',
                                       border: '1px dashed #f59e0b',
@@ -3862,7 +4022,9 @@ export default function MaterialIssueView({
                                 </div>
                               )}
                             </div>
-                            {!item.alreadyIssued && (
+
+                            {/* Scan Button */}
+                            {!isDone && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3873,96 +4035,321 @@ export default function MaterialIssueView({
                                 }}
                                 className="btn"
                                 style={{
-                                  padding: '6px 10px',
-                                  fontSize: '11.5px',
+                                  padding: '4px 8px',
+                                  fontSize: '11px',
                                   fontWeight: '700',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '4px',
-                                  backgroundColor: isTargeted ? '#2563eb' : '#f1f5f9',
+                                  gap: '3px',
+                                  backgroundColor: isTargeted ? '#2563eb' : '#f8fafc',
                                   color: isTargeted ? '#ffffff' : '#334155',
                                   border: isTargeted ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
                                   borderRadius: '6px',
                                   cursor: 'pointer',
-                                  flexShrink: 0
+                                  flexShrink: 0,
+                                  whiteSpace: 'nowrap',
+                                  height: '30px'
                                 }}
                                 title="Scan material barcode specifically for this BOM component"
                               >
-                                <Scan size={13} />
+                                <Scan size={12} />
                                 <span>{isTargeted ? 'Active' : 'Scan'}</span>
                               </button>
                             )}
                           </div>
                         </td>
 
-                        <td style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '12px 10px' }}>
-                          {item.bomItemDetail || '—'}
+                        {/* 3. Current Stock */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {item.materialId ? (
+                            <div>
+                              <span style={{
+                                fontSize: '13px',
+                                fontWeight: '900',
+                                color: item.currentStock > 0 ? '#15803d' : '#dc2626'
+                              }}>
+                                {Number(item.currentStock || 0).toLocaleString()} {item.unit}
+                              </span>
+                              {item.location && (
+                                <div style={{ fontSize: '10px', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', marginTop: '1px' }}>
+                                  <span>📍 {item.location}</span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontWeight: '700' }}>—</span>
+                          )}
                         </td>
-                        <td style={{ textAlign: 'center', padding: '12px 10px' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', justifyContent: 'center' }}>
+
+                        {/* 4. Garment Pieces (Base) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                          ) : (
                             <input
                               type="number"
-                              step="any"
+                              step="1"
                               min="0"
-                              className="form-input"
-                              style={{ height: '32px', width: '75px', padding: '4px', textAlign: 'center', display: 'inline-block', fontSize: '13px', fontWeight: 'bold' }}
-                              value={item.totalRequired}
-                              onChange={(e) => handleMappingChange(idx, 'totalRequired', e.target.value)}
-                              disabled={!item.issued || item.alreadyIssued}
+                              value={item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1)}
+                              onChange={(e) => handleMappingChange(idx, 'baseQty', e.target.value)}
+                              disabled={!item.issued}
+                              style={{
+                                width: '75px',
+                                height: '32px',
+                                padding: '0 6px',
+                                borderRadius: '6px',
+                                border: '1.5px solid #cbd5e1',
+                                background: '#ffffff',
+                                textAlign: 'center',
+                                fontSize: '13px',
+                                fontWeight: '800',
+                                color: '#0f172a',
+                                boxSizing: 'border-box'
+                              }}
+                              title="Garment production batch pieces"
                             />
-                            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{item.unit}</span>
-                          </div>
+                          )}
                         </td>
-                        <td style={{ textAlign: 'center', fontWeight: '600', color: (item.issued && !item.alreadyIssued) ? 'inherit' : 'var(--text-muted)', padding: '12px 10px', fontSize: '13px' }}>
-                          {item.materialId ? `${item.currentStock} ${item.unit}` : <span style={{ color: '#94a3b8', fontSize: '12px' }}>— (Unmapped)</span>}
-                        </td>
-                        <td style={{ textAlign: 'center', padding: '12px 10px' }}>
-                          {item.alreadyIssued ? (
-                            <span className="status-badge verified" style={{ backgroundColor: 'var(--success-light)', color: 'var(--success)', fontWeight: 'bold', fontSize: '12px', padding: '3px 8px' }}>
-                              Already Issued
-                            </span>
-                          ) : item.issued ? (
-                            item.materialId ? (
-                              <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px', verticalAlign: 'middle' }}>
-                                <span
-                                  className={`status-badge ${isShortage ? 'rejected' : 'verified'}`}
-                                  style={{
-                                    display: 'inline-flex',
-                                    gap: '4px',
-                                    alignItems: 'center',
-                                    fontWeight: 'bold',
-                                    fontSize: '12px',
-                                    padding: '3px 8px'
-                                  }}
-                                >
-                                  {isShortage
-                                    ? `${afterIssue} ${item.unit} (Short)`
-                                    : `${afterIssue} ${item.unit}`
-                                  }
-                                </span>
-                              </div>
-                            ) : (
-                              <span
-                                className="status-badge"
+
+                        {/* 5. Mult / Per Pc Operator (× / ÷) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextOp = item.multiplierOp === 'divide' ? 'multiply' : 'divide';
+                                  handleMappingChange(idx, 'multiplierOp', nextOp);
+                                }}
+                                disabled={!item.issued}
+                                title={`Toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
                                 style={{
-                                  display: 'inline-flex',
-                                  gap: '4px',
+                                  border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
+                                  background: item.multiplierOp === 'divide' ? '#fef3c7' : '#e0e7ff',
+                                  color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
+                                  borderRadius: '6px',
+                                  fontSize: '15px',
+                                  fontWeight: '900',
+                                  cursor: item.issued ? 'pointer' : 'not-allowed',
+                                  height: '32px',
+                                  width: '32px',
+                                  display: 'flex',
                                   alignItems: 'center',
-                                  fontWeight: 'bold',
-                                  fontSize: '12px',
-                                  padding: '3px 8px',
-                                  backgroundColor: '#eff6ff',
-                                  color: '#1d4ed8',
-                                  border: '1px solid #bfdbfe'
+                                  justifyContent: 'center',
+                                  transition: 'all 0.15s ease'
                                 }}
                               >
-                                ✓ Direct Issue
-                              </span>
-                            )
+                                {item.multiplierOp === 'divide' ? '÷' : '×'}
+                              </button>
+                            </div>
+                          )}
+                        </td>
+
+                        {/* 6. Multiplier (e.g. 10 / Pc) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
                           ) : (
-                            <span className="status-badge" style={{ backgroundColor: 'var(--border-color)', color: 'var(--text-muted)', fontWeight: 'bold', fontSize: '12px', padding: '3px 8px' }}>
-                              Skipped
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                placeholder={item.multiplierOp === 'divide' ? '÷12' : '1'}
+                                value={item.multiplier !== undefined ? item.multiplier : (item.ratePerPiece || 1)}
+                                onChange={(e) => handleMappingChange(idx, 'multiplier', e.target.value)}
+                                disabled={!item.issued}
+                                style={{
+                                  width: '65px',
+                                  height: '32px',
+                                  padding: '0 4px',
+                                  borderRadius: '6px',
+                                  border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
+                                  background: item.multiplierOp === 'divide' ? '#fffbeb' : '#f5f3ff',
+                                  fontSize: '13px',
+                                  fontWeight: '800',
+                                  color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
+                                  textAlign: 'center',
+                                  boxSizing: 'border-box'
+                                }}
+                              />
+                            </div>
+                          )}
+                        </td>
+
+                        {/* 7. Issue Pieces (Total Issue Qty with 1% Variance) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                              <span style={{ fontSize: '12px', fontWeight: '900', color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: '4px', border: '1px solid #86efac', whiteSpace: 'nowrap' }}>
+                                ✓ {item.alreadyIssuedQty > 0 ? `${item.alreadyIssuedQty.toLocaleString()} ${item.unit} Done` : 'Done'}
+                              </span>
+                              {item.alreadyIssuedChallans?.length > 0 && (
+                                <span style={{ fontSize: '9px', color: '#15803d', fontWeight: '700' }}>
+                                  Challan #{item.alreadyIssuedChallans[0]}
+                                </span>
+                              )}
+                            </div>
+                          ) : (() => {
+                            const bVal = Number(item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1));
+                            const multVal = Number(item.multiplier !== undefined && item.multiplier !== '' ? item.multiplier : (item.ratePerPiece || 1)) || 1;
+                            const stdIssuePcs = item.multiplierOp === 'divide' ? Math.ceil(bVal / (multVal || 1)) : Math.ceil(bVal * multVal);
+                            const issue1Pct = Math.round(stdIssuePcs * 0.01);
+                            const maxIssueWith1Pct = stdIssuePcs + issue1Pct;
+                            const curIssuePcs = Number(item.totalRequired !== undefined && item.totalRequired !== null ? item.totalRequired : stdIssuePcs);
+                            const isIssueExceeded = curIssuePcs > maxIssueWith1Pct;
+                            const isWithin1Pct = curIssuePcs >= stdIssuePcs && curIssuePcs <= maxIssueWith1Pct && issue1Pct > 0;
+                            const excessIssue = curIssuePcs - maxIssueWith1Pct;
+
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={item.totalRequired !== undefined ? item.totalRequired : stdIssuePcs}
+                                  onChange={(e) => handleMappingChange(idx, 'totalRequired', e.target.value)}
+                                  disabled={!item.issued}
+                                  style={{
+                                    width: '90px',
+                                    height: '32px',
+                                    padding: '0 6px',
+                                    borderRadius: '6px',
+                                    border: item.isShortage ? '2px solid #dc2626' : (isIssueExceeded ? '2px solid #ef4444' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '1.5px solid #10b981' : '1.5px solid #cbd5e1'),
+                                    background: item.isShortage ? '#fef2f2' : (isIssueExceeded ? '#fef2f2' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '#f0fdf4' : '#ffffff'),
+                                    textAlign: 'right',
+                                    fontSize: '13px',
+                                    fontWeight: '900',
+                                    color: item.isShortage ? '#b91c1c' : (isIssueExceeded ? '#b91c1c' : '#0f172a'),
+                                    boxSizing: 'border-box'
+                                  }}
+                                  title={`Issue Pieces: Standard ${stdIssuePcs} + 1% Var (${issue1Pct}) = Max ${maxIssueWith1Pct}`}
+                                />
+                                <span style={{ fontSize: '8.5px', color: '#64748b', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                  {item.multiplierOp === 'divide'
+                                    ? `(= ${bVal.toLocaleString()} ÷ ${item.multiplier || 12} = ${stdIssuePcs})`
+                                    : `(= ${bVal.toLocaleString()} × ${item.multiplier !== undefined ? item.multiplier : 1} = ${stdIssuePcs})`}
+                                </span>
+
+                                {/* 1% Variance on Issue Pieces Buttons & Badges */}
+                                {isIssueExceeded && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginTop: '1px' }}>
+                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#dc2626', background: '#fee2e2', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap' }}>
+                                      ⚠️ &gt;1% (+{excessIssue})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
+                                      style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '800', padding: '1px 4px' }}
+                                      title={`Set to 1% variance (${maxIssueWith1Pct})`}
+                                    >
+                                      Set 1% ({maxIssueWith1Pct})
+                                    </button>
+                                  </div>
+                                )}
+
+                                {!isIssueExceeded && curIssuePcs === stdIssuePcs && issue1Pct > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
+                                    style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 5px', marginTop: '1px' }}
+                                    title={`Apply 1% variance on Issue Pieces: +${issue1Pct} ${item.unit || 'pcs'} (Total ${maxIssueWith1Pct})`}
+                                  >
+                                    +1% Var ({maxIssueWith1Pct})
+                                  </button>
+                                )}
+
+                                {!isIssueExceeded && curIssuePcs === maxIssueWith1Pct && issue1Pct > 0 && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '1px' }}>
+                                    <span style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', fontWeight: '800', padding: '1px 4px' }}>
+                                      ✓ 1% (+{issue1Pct}) Active
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMappingChange(idx, 'totalRequired', stdIssuePcs)}
+                                      style={{ fontSize: '8.5px', color: '#475569', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 4px' }}
+                                      title={`Reset to standard issue pieces (${stdIssuePcs})`}
+                                    >
+                                      Reset ({stdIssuePcs})
+                                    </button>
+                                  </div>
+                                )}
+
+                                {item.isShortage && (
+                                  <span style={{ fontSize: '9px', fontWeight: '800', color: '#991b1b', background: '#fee2e2', border: '1px solid #fca5a5', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap', marginTop: '1px' }}>
+                                    ⛔ Shortage!
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* 8. Unit */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <span style={{
+                            minWidth: '46px',
+                            padding: '4px 6px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            background: '#f8fafc',
+                            color: '#334155',
+                            fontSize: '11.5px',
+                            fontWeight: '800',
+                            textAlign: 'center',
+                            display: 'inline-block',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {item.unit || 'pcs'}
+                          </span>
+                        </td>
+
+                        {/* 9. Balance */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                          ) : item.materialId ? (
+                            <div style={{ textAlign: 'right' }}>
+                              <span style={{
+                                fontWeight: '900',
+                                fontSize: '13px',
+                                color: item.isShortage ? '#dc2626' : '#15803d'
+                              }}>
+                                {item.balance.toLocaleString()} {item.unit}
+                              </span>
+                            </div>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '11px' }}>—</span>
+                          )}
+                        </td>
+
+                        {/* 10. Action (Select Checkbox OR Done Badge) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          {isDone ? (
+                            <span style={{
+                              fontSize: '11px',
+                              fontWeight: '900',
+                              color: '#15803d',
+                              background: '#dcfce7',
+                              border: '1.5px solid #86efac',
+                              padding: '3px 8px',
+                              borderRadius: '4px',
+                              whiteSpace: 'nowrap',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px'
+                            }}>
+                              ✓ DONE
                             </span>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <input
+                                type="checkbox"
+                                checked={!!item.issued}
+                                onChange={(e) => handleMappingChange(idx, 'issued', e.target.checked)}
+                                style={{ cursor: 'pointer', width: '18px', height: '18px', accentColor: '#2563eb' }}
+                                title={item.issued ? "Selected for issue" : "Click to select for issue"}
+                              />
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -3974,8 +4361,8 @@ export default function MaterialIssueView({
 
             {/* Bottom Quick Issue Cart Action Bar */}
             <div style={{
-              marginTop: '20px',
-              padding: '16px 20px',
+              marginTop: '16px',
+              padding: '14px 20px',
               backgroundColor: 'var(--bg-primary)',
               borderRadius: '10px',
               border: '1.5px solid var(--border-color)',
@@ -3986,18 +4373,31 @@ export default function MaterialIssueView({
               gap: '14px'
             }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <ShoppingCart size={20} style={{ color: '#2563eb' }} />
                   <strong style={{ fontSize: '15px' }}>
-                    Ready to Issue: {computedItems.filter(i => i.issued).length} / {computedItems.length} Components Selected
-                    {computedItems.filter(i => i.issued && !i.materialId).length > 0 && (
-                      <span style={{ fontSize: '12px', color: '#b45309', fontWeight: '600', marginLeft: '6px' }}>
-                        ({computedItems.filter(i => i.issued && !i.materialId).length} unmapped)
-                      </span>
-                    )}
+                    Ready to Issue: {computedItems.filter(i => i.issued && !i.alreadyIssued).length} / {computedItems.filter(i => !i.alreadyIssued).length} Components Selected
                   </strong>
+                  {computedItems.filter(i => i.alreadyIssued).length > 0 && (
+                    <span style={{
+                      fontSize: '12px',
+                      color: '#15803d',
+                      fontWeight: '800',
+                      backgroundColor: '#dcfce7',
+                      padding: '2px 8px',
+                      borderRadius: '5px',
+                      border: '1px solid #86efac'
+                    }}>
+                      ✓ {computedItems.filter(i => i.alreadyIssued).length} Already DONE
+                    </span>
+                  )}
+                  {computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length > 0 && (
+                    <span style={{ fontSize: '12px', color: '#b45309', fontWeight: '600' }}>
+                      ({computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length} unmapped)
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
                   Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>
                 </div>
               </div>
