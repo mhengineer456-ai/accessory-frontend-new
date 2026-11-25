@@ -113,7 +113,7 @@ export default function WarehouseLocationView({
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
     return [];
   });
   const [dbMaterials, setDbMaterials] = useState(() => (Array.isArray(materials) ? materials : []));
@@ -150,6 +150,10 @@ export default function WarehouseLocationView({
   const [transferSuccess, setTransferSuccess] = useState('');
   const [previewImage, setPreviewImage] = useState(null);
 
+  // Yarn & Cone Live Inventory & Partial Return Inward State
+  const [coneMaterials, setConeMaterials] = useState([]);
+  const [coneReturns, setConeReturns] = useState([]);
+
   // Search & Filters State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWarehouse, setSelectedWarehouse] = useState('All');
@@ -158,10 +162,12 @@ export default function WarehouseLocationView({
   const fetchLiveLocations = async (isInitial = false) => {
     try {
       if (isInitial) setLoading(true);
-      const [locRes, capRes, matRes] = await Promise.all([
+      const [locRes, capRes, matRes, coneMatRes, coneRetRes] = await Promise.all([
         fetch(`${getBackendUrl()}/api/warehouse-locations`).catch(() => null),
         fetch(`${getBackendUrl()}/api/weight-capture?summary=true`).catch(() => null),
-        fetch(`${getBackendUrl()}/api/materials`).catch(() => null)
+        fetch(`${getBackendUrl()}/api/materials`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/cone/materials`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/cone/return`).catch(() => null)
       ]);
       if (locRes && locRes.ok) {
         const lData = await locRes.json();
@@ -169,7 +175,7 @@ export default function WarehouseLocationView({
         setDbLocations(list);
         try {
           localStorage.setItem('gpdms_cached_warehouse_locations', JSON.stringify(list));
-        } catch (_) {}
+        } catch (_) { }
       }
       if (capRes && capRes.ok) {
         const cData = await capRes.json();
@@ -179,6 +185,16 @@ export default function WarehouseLocationView({
         const mData = await matRes.json();
         const mList = (Array.isArray(mData) ? mData : (mData.data || [])).filter(m => Number(m.stock) > 0);
         setDbMaterials(mList);
+      }
+      if (coneMatRes && coneMatRes.ok) {
+        const cmData = await coneMatRes.json();
+        const cmList = Array.isArray(cmData) ? cmData : (cmData.materials || cmData.data || []);
+        setConeMaterials(cmList);
+      }
+      if (coneRetRes && coneRetRes.ok) {
+        const crData = await coneRetRes.json();
+        const crList = Array.isArray(crData) ? crData : (crData.returns || crData.data || []);
+        setConeReturns(crList);
       }
     } catch (err) {
       console.warn("Could not fetch warehouse locations from DB:", err);
@@ -211,11 +227,11 @@ export default function WarehouseLocationView({
 
   const getLocTokens = (str) => {
     const norm = normalizeLoc(str);
-    const hallMatch = norm.match(/(?:hall|warehouse|store)\s*(\d+)?/i);
+    const hallMatch = norm.match(/(?:hall|warehouse|store|yarn|yarn store)\s*(\d+)?/i);
     const rackMatch = norm.match(/rack\s*(\d+[a-z]?|\w+)/i) || norm.match(/bay\s*(\d+[a-z]?|\w+)/i);
 
     const hall = hallMatch ? hallMatch[0].replace(/\s+/g, '') : '';
-    const rack = rackMatch ? rackMatch[1].trim() : norm.replace(/^(?:hall|warehouse|store)\s*\d*\s*[-–]?\s*/i, '').trim();
+    const rack = rackMatch ? rackMatch[1].trim() : norm.replace(/^(?:hall|warehouse|store|yarn|yarn store)\s*\d*\s*[-–]?\s*/i, '').trim();
 
     return { hall, rack, full: norm };
   };
@@ -237,6 +253,14 @@ export default function WarehouseLocationView({
     return false;
   };
 
+  const normalizeWarehouse = (wh) => {
+    if (!wh) return 'Main Store';
+    const s = String(wh).trim();
+    if (/^yarn(\s*store)?$/i.test(s)) return 'Yarn Store';
+    if (/^main(\s*store)?$/i.test(s)) return 'Main Store';
+    return s;
+  };
+
   const canonicalizeLocation = (rawStr, defaultWarehouse = 'Main Store') => {
     if (!rawStr) return '';
     let str = String(rawStr).trim();
@@ -244,12 +268,12 @@ export default function WarehouseLocationView({
 
     str = str.replace(/\(\d+\s*pkts?\)/gi, '').trim();
 
-    let warehouse = defaultWarehouse || 'Main Store';
+    let warehouse = normalizeWarehouse(defaultWarehouse || 'Main Store');
     if (/^([a-z0-9\s]+?)\s*[-–]\s*/i.test(str)) {
       const parts = str.split(/[-–]/);
       const potentialWh = parts[0].trim();
       if (potentialWh) {
-        warehouse = potentialWh;
+        warehouse = normalizeWarehouse(potentialWh);
       }
     }
 
@@ -259,8 +283,8 @@ export default function WarehouseLocationView({
       prev = remainder;
       remainder = remainder
         .replace(new RegExp(`^${warehouse}\\s*[-–]?\\s*`, 'i'), '')
-        .replace(/^rack\s*[-–]?\s*/i, '')
-        .replace(new RegExp(`^${warehouse}\\s*[-–]?\\s*`, 'i'), '')
+        .replace(/^yarn(?:\s*store)?\s*[-–]?\s*/i, '')
+        .replace(/^main(?:\s*store)?\s*[-–]?\s*/i, '')
         .replace(/^rack\s*[-–]?\s*/i, '')
         .trim();
     }
@@ -268,7 +292,7 @@ export default function WarehouseLocationView({
     let rackPart = remainder || '1';
     if (/^\d+$/i.test(rackPart)) {
       rackPart = `RACK ${rackPart}`;
-    } else if (!rackPart.toLowerCase().startsWith('rack') && !rackPart.toLowerCase().startsWith('hall') && !rackPart.toLowerCase().startsWith('shelf') && !rackPart.toLowerCase().startsWith('bin')) {
+    } else if (!rackPart.toLowerCase().startsWith('rack') && !rackPart.toLowerCase().startsWith('hall') && !rackPart.toLowerCase().startsWith('shelf') && !rackPart.toLowerCase().startsWith('bin') && !rackPart.toLowerCase().startsWith('floor')) {
       rackPart = `RACK ${rackPart}`;
     }
 
@@ -282,6 +306,7 @@ export default function WarehouseLocationView({
   /**
    * Construct locations array strictly from manually configured / DB entries
    * HIGH-PERFORMANCE PRE-INDEXED RESOLUTION FOR LARGE DATASETS
+   * STRICT SEPARATION: Yarn Store ONLY stores Yarn. Main Store NEVER contains Yarn.
    */
   const locations = useMemo(() => {
     // If locations from DB are still loading and we have no cached locations, wait for live data
@@ -297,11 +322,12 @@ export default function WarehouseLocationView({
     // 1. Add official locations from warehouse_locations DB table
     dbLocations.forEach(d => {
       const rawCode = String(d.code || d.id || '').trim();
-      const cleanDisplay = canonicalizeLocation(rawCode, d.warehouse);
+      const rawWh = normalizeWarehouse(d.warehouse);
+      const cleanDisplay = canonicalizeLocation(rawCode, rawWh);
       if (!cleanDisplay) return;
       const codeKey = cleanDisplay.toUpperCase();
       const shortRack = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ') : cleanDisplay;
-      const wh = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ')[0].trim() : (d.warehouse || 'Main Store');
+      const wh = cleanDisplay.includes(' - ') ? normalizeWarehouse(cleanDisplay.split(' - ')[0]) : rawWh;
 
       if (!slotMap.has(codeKey)) {
         slotMap.set(codeKey, {
@@ -309,7 +335,7 @@ export default function WarehouseLocationView({
           code: cleanDisplay,
           rack: shortRack,
           warehouse: wh,
-          capacity: Number(d.capacity) || 20
+          capacity: Number(d.capacity) || (wh === 'Yarn Store' ? 54 : 20)
         });
       }
     });
@@ -317,11 +343,12 @@ export default function WarehouseLocationView({
     // 2. Add configured racks from settings if not already in DB
     (racks || []).forEach(r => {
       const rawCode = String(r.code || r.name || '').trim();
-      const cleanDisplay = canonicalizeLocation(rawCode, r.warehouse);
+      const rawWh = normalizeWarehouse(r.warehouse);
+      const cleanDisplay = canonicalizeLocation(rawCode, rawWh);
       if (!cleanDisplay) return;
       const codeKey = cleanDisplay.toUpperCase();
       const shortRack = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ') : cleanDisplay;
-      const wh = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ')[0].trim() : (r.warehouse || 'Main Store');
+      const wh = cleanDisplay.includes(' - ') ? normalizeWarehouse(cleanDisplay.split(' - ')[0]) : rawWh;
 
       if (!slotMap.has(codeKey)) {
         slotMap.set(codeKey, {
@@ -329,12 +356,12 @@ export default function WarehouseLocationView({
           code: cleanDisplay,
           rack: shortRack,
           warehouse: wh,
-          capacity: Number(r.capacity) || 20
+          capacity: Number(r.capacity) || (wh === 'Yarn Store' ? 54 : 20)
         });
       }
     });
 
-    // 3. Add active storage locations referenced by materials only if not already present
+    // 3. Add active storage locations referenced by general materials (Main Store & Halls ONLY, NEVER Yarn Store)
     (activeMaterials || []).forEach(m => {
       const locStr = String(m.location || '').trim();
       if (!locStr || locStr === 'N/A' || locStr === 'null') return;
@@ -343,14 +370,16 @@ export default function WarehouseLocationView({
         const cleanRaw = p.replace(/\(\d+\s*pkts?\)/i, '').trim();
         const cleanDisplay = canonicalizeLocation(cleanRaw, 'Main Store');
         if (!cleanDisplay) return;
-        const codeKey = cleanDisplay.toUpperCase();
-        const shortRack = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ') : cleanDisplay;
-        const wh = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ')[0].trim() : 'Main Store';
+        let wh = cleanDisplay.includes(' - ') ? normalizeWarehouse(cleanDisplay.split(' - ')[0]) : 'Main Store';
+        if (wh === 'Yarn Store') wh = 'Main Store'; // General accessories are NEVER in Yarn Store
+        const safeDisplay = `${wh} - ${cleanDisplay.split(' - ').slice(1).join(' - ')}`;
+        const codeKey = safeDisplay.toUpperCase();
+        const shortRack = safeDisplay.split(' - ').slice(1).join(' - ');
 
         if (!slotMap.has(codeKey)) {
           slotMap.set(codeKey, {
             id: codeKey.toLowerCase().replace(/\s+/g, '-'),
-            code: cleanDisplay,
+            code: safeDisplay,
             rack: shortRack,
             warehouse: wh,
             capacity: 20
@@ -359,8 +388,49 @@ export default function WarehouseLocationView({
       });
     });
 
-    // ── Pre-Index Materials & Captures in O(N) for Instant Lookup ──
-    const materialIndex = new Map();
+    // 4. Add referenced locations from coneMaterials & coneReturns (YARN STORE ONLY)
+    (coneMaterials || []).forEach(cm => {
+      const locStr = String(cm.location || '').trim();
+      if (!locStr || locStr === 'N/A' || locStr === 'null') return;
+      const cleanDisplay = canonicalizeLocation(locStr, 'Yarn Store');
+      if (!cleanDisplay) return;
+      const shortRack = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ') : cleanDisplay;
+      const safeDisplay = `Yarn Store - ${shortRack}`;
+      const codeKey = safeDisplay.toUpperCase();
+
+      if (!slotMap.has(codeKey)) {
+        slotMap.set(codeKey, {
+          id: codeKey.toLowerCase().replace(/\s+/g, '-'),
+          code: safeDisplay,
+          rack: shortRack,
+          warehouse: 'Yarn Store',
+          capacity: 54
+        });
+      }
+    });
+
+    (coneReturns || []).forEach(cr => {
+      const locStr = String(cr.return_location || '').trim();
+      if (!locStr || locStr === 'N/A' || locStr === 'null') return;
+      const cleanDisplay = canonicalizeLocation(locStr, 'Yarn Store');
+      if (!cleanDisplay) return;
+      const shortRack = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ') : cleanDisplay;
+      const safeDisplay = `Yarn Store - ${shortRack}`;
+      const codeKey = safeDisplay.toUpperCase();
+
+      if (!slotMap.has(codeKey)) {
+        slotMap.set(codeKey, {
+          id: codeKey.toLowerCase().replace(/\s+/g, '-'),
+          code: safeDisplay,
+          rack: shortRack,
+          warehouse: 'Yarn Store',
+          capacity: 54
+        });
+      }
+    });
+
+    // ── Pre-Index 1: General Accessories Index (Main Store & Halls ONLY) ──
+    const generalMaterialIndex = new Map();
     (activeMaterials || []).forEach(m => {
       const locStr = String(m.location || '').trim();
       if (!locStr) return;
@@ -373,14 +443,21 @@ export default function WarehouseLocationView({
         const pktMatch = cleanPart.match(/\((\d+)\s*pkt/);
         const pktsCount = pktMatch ? (parseInt(pktMatch[1], 10) || 1) : totalPkts;
 
-        const norm1 = normalizeSlotCode(pureLoc)?.toLowerCase();
-        const norm2 = pureLoc.toLowerCase();
-        const cleanTarget = pureLoc.toLowerCase().replace(/^(hall|warehouse|main store|store)\s*\d*\s*[-–]?\s*/i, '').trim();
-        const norm3 = cleanTarget ? `rack ${cleanTarget}` : '';
+        const cleanDisplay = canonicalizeLocation(pureLoc, 'Main Store');
+        let matWh = normalizeWarehouse(cleanDisplay.split(' - ')[0] || 'Main Store');
+        if (matWh === 'Yarn Store') matWh = 'Main Store';
 
-        [norm1, norm2, cleanTarget, norm3].filter(Boolean).forEach(k => {
-          if (!materialIndex.has(k)) materialIndex.set(k, []);
-          materialIndex.get(k).push({
+        const rackPart = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ').trim() : cleanDisplay;
+        const rackClean = rackPart.toLowerCase().replace(/^rack\s*/i, '').trim();
+
+        // STRICT WAREHOUSE-PREFIXED KEYS (prevents Rack 1 in Main Store matching Rack 1 in Yarn Store)
+        const k1 = cleanDisplay.toLowerCase();
+        const k2 = `${matWh.toLowerCase()}::${rackPart.toLowerCase()}`;
+        const k3 = `${matWh.toLowerCase()}::${rackClean}`;
+
+        [k1, k2, k3].filter(Boolean).forEach(k => {
+          if (!generalMaterialIndex.has(k)) generalMaterialIndex.set(k, []);
+          generalMaterialIndex.get(k).push({
             material: m,
             effectivePkts: pktsCount,
             totalPkts
@@ -389,59 +466,160 @@ export default function WarehouseLocationView({
       });
     });
 
+    // ── Pre-Index 2: Yarn Cones Index (Yarn Store ONLY) ──
+    const yarnMaterialIndex = new Map();
+    (coneMaterials || []).forEach(cm => {
+      const availStock = Number(cm.available_cone_pcs) || 0;
+      if (availStock <= 0 && (!cm.total_purchased_pcs || cm.total_purchased_pcs <= 0)) return;
+      const locStr = String(cm.location || 'Yarn Store - RACK 1').trim();
+      const cleanDisplay = canonicalizeLocation(locStr, 'Yarn Store');
+      const rackPart = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ').trim() : cleanDisplay;
+      const rackClean = rackPart.toLowerCase().replace(/^rack\s*/i, '').trim();
+      const totalPkts = Math.max(1, Math.min(54, availStock));
+
+      const synthMat = {
+        id: `cone-${cm.cone_item_code}`,
+        itemCode: cm.cone_item_code,
+        name: cm.cone_material_name || cm.item_name || 'Yarn Cone Material',
+        rawName: cm.cone_material_name || cm.item_name,
+        category: 'YARN',
+        brand: cm.supplier_name || cm.brand || 'Yarn Store',
+        color: cm.shade || '',
+        packets: totalPkts,
+        stock: availStock,
+        unit: 'CONE',
+        poNumber: cm.cone_item_code,
+        isYarn: true,
+        coneDetails: cm
+      };
+
+      const k1 = `yarn store - ${rackPart}`.toLowerCase();
+      const k2 = `yarn store::${rackPart.toLowerCase()}`;
+      const k3 = `yarn store::${rackClean}`;
+
+      [k1, k2, k3].filter(Boolean).forEach(k => {
+        if (!yarnMaterialIndex.has(k)) yarnMaterialIndex.set(k, []);
+        yarnMaterialIndex.get(k).push({
+          material: synthMat,
+          effectivePkts: totalPkts,
+          totalPkts
+        });
+      });
+    });
+
+    // ── Pre-Index 3: Partial Cone Returns Index (Yarn Store ONLY) ──
+    const partialConesIndex = new Map();
+    (coneReturns || []).forEach(cr => {
+      const pQty = Number(cr.partial_cone_pcs) || 0;
+      if (pQty <= 0) return;
+      const locStr = String(cr.return_location || 'Yarn Store - RACK 1').trim();
+      const cleanDisplay = canonicalizeLocation(locStr, 'Yarn Store');
+      const rackPart = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ').trim() : cleanDisplay;
+      const rackClean = rackPart.toLowerCase().replace(/^rack\s*/i, '').trim();
+
+      const k1 = `yarn store - ${rackPart}`.toLowerCase();
+      const k2 = `yarn store::${rackPart.toLowerCase()}`;
+      const k3 = `yarn store::${rackClean}`;
+
+      [k1, k2, k3].filter(Boolean).forEach(k => {
+        if (!partialConesIndex.has(k)) partialConesIndex.set(k, []);
+        partialConesIndex.get(k).push(cr);
+      });
+    });
+
+    // ── Pre-Index 4: General Inward Captures Index (Main Store & Halls ONLY) ──
     const captureIndex = new Map();
     (captures || []).forEach(c => {
       const cLoc = String(c.storeLocation || '').trim();
       if (!cLoc) return;
-      const norm1 = normalizeSlotCode(cLoc)?.toLowerCase();
-      const norm2 = cLoc.toLowerCase();
-      const cleanTarget = cLoc.toLowerCase().replace(/^(hall|warehouse|main store|store)\s*\d*\s*[-–]?\s*/i, '').trim();
-      const norm3 = cleanTarget ? `rack ${cleanTarget}` : '';
+      const cleanDisplay = canonicalizeLocation(cLoc, 'Main Store');
+      let matWh = normalizeWarehouse(cleanDisplay.split(' - ')[0] || 'Main Store');
+      if (matWh === 'Yarn Store') matWh = 'Main Store';
+      const rackPart = cleanDisplay.includes(' - ') ? cleanDisplay.split(' - ').slice(1).join(' - ').trim() : cleanDisplay;
+      const rackClean = rackPart.toLowerCase().replace(/^rack\s*/i, '').trim();
 
-      [norm1, norm2, cleanTarget, norm3].filter(Boolean).forEach(k => {
+      const k1 = cleanDisplay.toLowerCase();
+      const k2 = `${matWh.toLowerCase()}::${rackPart.toLowerCase()}`;
+      const k3 = `${matWh.toLowerCase()}::${rackClean}`;
+
+      [k1, k2, k3].filter(Boolean).forEach(k => {
         if (!captureIndex.has(k)) captureIndex.set(k, []);
         captureIndex.get(k).push(c);
       });
     });
 
-    // O(1) Fast Resolution Per Slot
+    // O(1) Strict Per-Warehouse Resolution Per Slot
     const result = [];
     slotMap.forEach((slot, codeKey) => {
       const code = slot.code || codeKey;
-      const capacity = slot.capacity || 20;
-      const cleanSlot = String(code).toLowerCase().trim();
-      const normSlotKey = normalizeSlotCode(code)?.toLowerCase();
-      const cleanTarget = cleanSlot.replace(/^(hall|warehouse|main store|store)\s*\d*\s*[-–]?\s*/i, '').trim();
+      const warehouse = normalizeWarehouse(slot.warehouse);
+      const isYarnSlot = warehouse === 'Yarn Store';
+      const capacity = slot.capacity || (isYarnSlot ? 54 : 20);
+
+      const shortRack = slot.rack || (code.includes(' - ') ? code.split(' - ').slice(1).join(' - ').trim() : code);
+      const rackClean = shortRack.toLowerCase().replace(/^rack\s*/i, '').trim();
+
+      const searchKeys = [
+        code.toLowerCase(),
+        `${warehouse.toLowerCase()}::${shortRack.toLowerCase()}`,
+        `${warehouse.toLowerCase()}::${rackClean}`
+      ];
 
       const seenMatIds = new Set();
       const matchedMaterialsEntries = [];
-      [cleanSlot, normSlotKey, cleanTarget, cleanTarget ? `rack ${cleanTarget}` : ''].filter(Boolean).forEach(k => {
-        const list = materialIndex.get(k) || [];
-        list.forEach(item => {
-          if (!seenMatIds.has(item.material.id)) {
-            seenMatIds.add(item.material.id);
-            matchedMaterialsEntries.push(item);
-          }
-        });
-      });
-
       const seenCapIds = new Set();
       const matchedCaptures = [];
-      [cleanSlot, normSlotKey, cleanTarget, cleanTarget ? `rack ${cleanTarget}` : ''].filter(Boolean).forEach(k => {
-        const list = captureIndex.get(k) || [];
-        list.forEach(c => {
-          const capId = c.id || c.barcodeId || (c.materialCode + c.capturedAt);
-          if (!seenCapIds.has(capId)) {
-            seenCapIds.add(capId);
-            matchedCaptures.push(c);
-          }
+      const seenReturnIds = new Set();
+      const matchedPartialReturns = [];
+
+      if (isYarnSlot) {
+        // STRICT: ONLY YARN MATERIALS IN YARN STORE (NO ACCESSORIES EVER)
+        searchKeys.forEach(k => {
+          const list = yarnMaterialIndex.get(k) || [];
+          list.forEach(item => {
+            if (!seenMatIds.has(item.material.id)) {
+              seenMatIds.add(item.material.id);
+              matchedMaterialsEntries.push(item);
+            }
+          });
+
+          const retList = partialConesIndex.get(k) || [];
+          retList.forEach(ret => {
+            const retId = ret.id || ret.return_no;
+            if (!seenReturnIds.has(retId)) {
+              seenReturnIds.add(retId);
+              matchedPartialReturns.push(ret);
+            }
+          });
         });
-      });
+      } else {
+        // STRICT: ONLY GENERAL ACCESSORIES IN MAIN STORE / OTHER HALLS (NO YARN EVER)
+        searchKeys.forEach(k => {
+          const list = generalMaterialIndex.get(k) || [];
+          list.forEach(item => {
+            if (!seenMatIds.has(item.material.id)) {
+              seenMatIds.add(item.material.id);
+              matchedMaterialsEntries.push(item);
+            }
+          });
+
+          const capList = captureIndex.get(k) || [];
+          capList.forEach(c => {
+            const capId = c.id || c.barcodeId || (c.materialCode + c.capturedAt);
+            if (!seenCapIds.has(capId)) {
+              seenCapIds.add(capId);
+              matchedCaptures.push(c);
+            }
+          });
+        });
+      }
+
+      const partialConesCount = matchedPartialReturns.reduce((sum, r) => sum + (Number(r.partial_cone_pcs) || 0), 0);
 
       let currentPackets = 0;
       let totalQty = 0;
       let totalWeightKg = 0;
-      let unit = 'Pcs';
+      let unit = isYarnSlot ? 'CONE' : 'Pcs';
       let materialDetailsList = [];
       let poNumbers = [];
       let lotNumbers = [];
@@ -453,7 +631,7 @@ export default function WarehouseLocationView({
         const safeTotalPkts = Math.max(1, totalPkts || 1);
         const itemSlotQty = Math.round((Number(m.stock || 0) / safeTotalPkts) * Math.max(1, effectivePkts));
         totalQty += itemSlotQty;
-        unit = m.unit || 'Pcs';
+        unit = m.unit || (isYarnSlot ? 'CONE' : 'Pcs');
         const matLabel = m.color && m.color !== 'Default' ? `${m.name} (${m.color})` : m.name;
         const capMatch = matchedCaptures.find(c => String(c.materialCode) === String(m.id) || String(c.barcodeId) === String(m.id) || (m.itemCode && String(c.itemCode) === String(m.itemCode)));
         const resolvedImage = m.imageUrl || capMatch?.imageUrl || '';
@@ -463,19 +641,20 @@ export default function WarehouseLocationView({
           itemCode: m.itemCode || m.id,
           name: matLabel,
           rawName: m.name,
-          category: m.category || '',
-          brand: m.brand || '',
+          category: m.category || (isYarnSlot ? 'YARN' : ''),
+          brand: m.brand || (isYarnSlot ? 'Yarn Store' : ''),
           color: m.color,
           packets: effectivePkts,
           stock: m.stock,
           quantity: itemSlotQty > 0 ? itemSlotQty : (Number(m.stock) || 0),
-          unit: m.unit || 'Pcs',
+          unit: m.unit || (isYarnSlot ? 'CONE' : 'Pcs'),
           poNumber: m.poNumber,
           imageUrl: resolvedImage,
-          fullMaterial: m
+          fullMaterial: m,
+          isYarn: Boolean(m.isYarn)
         });
         if (m.poNumber && m.poNumber !== 'N/A') poNumbers.push(m.poNumber);
-        lotNumbers.push(`Lot #${m.itemCode || m.id}`);
+        lotNumbers.push(isYarnSlot ? `${m.itemCode || m.id}` : `Lot #${m.itemCode || m.id}`);
       });
 
       matchedCaptures.forEach(c => {
@@ -488,40 +667,47 @@ export default function WarehouseLocationView({
         }
       });
 
+      if (partialConesCount > 0) {
+        if (totalQty === 0) {
+          totalQty = partialConesCount;
+          unit = 'CONE';
+        }
+        if (currentPackets === 0) {
+          currentPackets = Math.min(capacity, partialConesCount);
+        }
+      }
+
       let status = 'Empty';
       if (currentPackets >= capacity && capacity > 0) {
         status = 'Occupied';
-      } else if (currentPackets > 0) {
+      } else if (currentPackets > 0 || partialConesCount > 0) {
         status = 'Picking';
       } else {
         status = 'Empty';
-      }
-
-      // Format short rack name (e.g. from "Hall 1 - Rack 10" extract "Rack 10")
-      let shortRack = slot.rack;
-      if (shortRack.includes(' - ')) {
-        shortRack = shortRack.split(' - ').slice(1).join(' - ');
       }
 
       result.push({
         id: slot.id || codeKey,
         code,
         rack: shortRack || code,
-        warehouse: slot.warehouse || 'Main Store',
+        warehouse,
         capacity,
         currentPackets,
         status,
         qty: totalQty,
         unit,
         imageUrl: materialDetailsList[0]?.imageUrl || '',
-        materialName: materialDetailsList.map(m => m.name).join(', ') || 'Empty Slot',
+        materialName: materialDetailsList.map(m => m.name).join(', ') || (partialConesCount > 0 ? `${partialConesCount} Partial Cones (Ware In)` : 'Empty Slot'),
         materialDetailsList,
         matchedMaterials: matchedMaterialsEntries.map(e => e.material),
-        poNumber: poNumbers[0] || (matchedMaterialsEntries[0]?.material?.poNumber || 'N/A'),
-        lotNumber: lotNumbers[0] || 'N/A',
+        partialConesList: matchedPartialReturns,
+        partialConesCount,
+        hasPartialCones: partialConesCount > 0,
+        poNumber: poNumbers[0] || (matchedMaterialsEntries[0]?.material?.poNumber || (matchedPartialReturns[0]?.return_no || 'N/A')),
+        lotNumber: lotNumbers[0] || (matchedPartialReturns[0]?.cone_item_code || 'N/A'),
         weight: totalWeightKg > 0 ? `${totalWeightKg.toFixed(1)} kg` : (totalQty > 0 ? `${totalQty} ${formatItemUnit(unit, totalQty)}` : '0 kg'),
         storeIncharge: storeIncharges[0] || 'Store Team',
-        lastUpdated: lastUpdated || 'Active'
+        lastUpdated: lastUpdated || (matchedPartialReturns[0] ? 'Recent Return' : 'Active')
       });
     });
 
@@ -529,7 +715,7 @@ export default function WarehouseLocationView({
       (a.warehouse || '').localeCompare(b.warehouse || '', undefined, { numeric: true, sensitivity: 'base' }) ||
       (a.code || '').localeCompare(b.code || '', undefined, { numeric: true, sensitivity: 'base' })
     );
-  }, [racks, dbLocations, dbMaterials, materials, captures]);
+  }, [racks, dbLocations, dbMaterials, materials, captures, coneMaterials, coneReturns]);
 
   // Extract unique warehouses
   const warehouses = useMemo(() => {
@@ -588,6 +774,39 @@ export default function WarehouseLocationView({
     setIsAddModalOpen(true);
   };
 
+  // Helper to deduplicate repeated labels (e.g. "rfd — rfd (Shade: white) (white) (white)")
+  const cleanMaterialTitle = (rawName, color = '') => {
+    if (!rawName) return '';
+    let str = String(rawName).trim();
+    // 1. Remove duplicate symmetric prefix across dash: e.g. "rfd — rfd (Shade: white)" -> "rfd (Shade: white)"
+    str = str.replace(/^([a-zA-Z0-9_\s]+)\s*[-—–]\s*\1\b/i, '$1');
+    const dashParts = str.split(/\s*[-—–]\s*/);
+    if (dashParts.length === 2 && dashParts[0].trim().toLowerCase() === dashParts[1].trim().toLowerCase()) {
+      str = dashParts[0].trim();
+    }
+    // 2. Remove consecutive duplicate parenthesized expressions: e.g. "(white) (white)" -> "(white)"
+    str = str.replace(/(\([^)]+\))\s*(?:\1\s*)+/gi, '$1 ');
+    // 3. If "(Shade: <val>)" is present, remove redundant "(<val>)"
+    const shadeMatch = str.match(/\(Shade:\s*([^)]+)\)/i);
+    if (shadeMatch) {
+      const shadeVal = shadeMatch[1].trim();
+      const duplicateParen = new RegExp(`\\(${shadeVal}\\)`, 'gi');
+      str = str.replace(duplicateParen, '');
+    }
+    // 4. Handle color parameter
+    if (color && color !== 'Default') {
+      const colorRegex = new RegExp(`\\(${color}\\)`, 'gi');
+      const matches = str.match(colorRegex) || [];
+      if (matches.length > 1) {
+        str = str.replace(colorRegex, '').trim();
+        str = `${str} (${color})`;
+      } else if (matches.length === 0 && !new RegExp(`shade:\\s*${color}`, 'i').test(str)) {
+        str = `${str} (${color})`;
+      }
+    }
+    return str.replace(/\s+/g, ' ').trim();
+  };
+
   // Open Transfer Modal
   const handleOpenTransferModal = (location = null, specificMaterial = null) => {
     setTransferError('');
@@ -604,20 +823,16 @@ export default function WarehouseLocationView({
 
     setTransferSourceLoc(srcCode);
 
-    if (specificMaterial) {
-      setTransferMaterial(specificMaterial);
-      setTransferPkts(Number(specificMaterial.packets) || 1);
-    } else if (targetLocObj && targetLocObj.materialDetailsList && targetLocObj.materialDetailsList.length > 0) {
-      setTransferMaterial(targetLocObj.materialDetailsList[0]);
-      setTransferPkts(Number(targetLocObj.materialDetailsList[0].packets) || 1);
-    } else {
-      setTransferMaterial(null);
-      setTransferPkts(1);
-    }
+    const mat = specificMaterial || (targetLocObj && targetLocObj.materialDetailsList && targetLocObj.materialDetailsList[0]) || null;
+    setTransferMaterial(mat);
+    setTransferPkts(mat ? (Number(mat.packets) || 1) : 1);
 
-    // Pick first different location as default target
-    const otherLoc = locations.find(l => l.code !== srcCode);
+    // Pick first different location in the SAME warehouse category (Yarn Store vs Main Store/Halls)
+    const isYarn = Boolean(mat?.isYarn || mat?.category === 'YARN' || (srcCode && srcCode.toLowerCase().includes('yarn')));
+    const compatibleLocs = locations.filter(l => isYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
+    const otherLoc = compatibleLocs.find(l => l.code !== srcCode) || locations.find(l => l.code !== srcCode);
     setTransferTargetLoc(otherLoc ? otherLoc.code : '');
+
     setIsTransferModalOpen(true);
   };
 
@@ -628,15 +843,17 @@ export default function WarehouseLocationView({
     const locObj = locations.find(l => l.code === newSourceCode) ||
       locations.find(l => l.code.toLowerCase().trim() === (newSourceCode || '').toLowerCase().trim()) ||
       locations.find(l => isLocMatch(l.code, newSourceCode));
-    if (locObj && locObj.materialDetailsList && locObj.materialDetailsList.length > 0) {
-      setTransferMaterial(locObj.materialDetailsList[0]);
-      setTransferPkts(Number(locObj.materialDetailsList[0].packets) || 1);
-    } else {
-      setTransferMaterial(null);
-      setTransferPkts(1);
-    }
-    if (transferTargetLoc.toLowerCase().trim() === (newSourceCode || '').toLowerCase().trim()) {
-      const other = locations.find(l => l.code.toLowerCase().trim() !== (newSourceCode || '').toLowerCase().trim());
+
+    const firstMat = locObj && locObj.materialDetailsList && locObj.materialDetailsList.length > 0 ? locObj.materialDetailsList[0] : null;
+    setTransferMaterial(firstMat);
+    setTransferPkts(firstMat ? (Number(firstMat.packets) || 1) : 1);
+
+    const isYarn = Boolean(firstMat?.isYarn || firstMat?.category === 'YARN' || (newSourceCode && newSourceCode.toLowerCase().includes('yarn')));
+    const compatibleLocs = locations.filter(l => isYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
+
+    const isCurrentTargetCompatible = compatibleLocs.some(l => l.code.toLowerCase().trim() === (transferTargetLoc || '').toLowerCase().trim());
+    if (!isCurrentTargetCompatible || transferTargetLoc.toLowerCase().trim() === (newSourceCode || '').toLowerCase().trim()) {
+      const other = compatibleLocs.find(l => l.code.toLowerCase().trim() !== (newSourceCode || '').toLowerCase().trim());
       setTransferTargetLoc(other ? other.code : '');
     }
   };
@@ -661,7 +878,7 @@ export default function WarehouseLocationView({
     }
     const qtyToMove = parseInt(transferPkts, 10) || 1;
     if (qtyToMove <= 0) {
-      setTransferError('Please enter a valid packet count.');
+      setTransferError('Please enter a valid quantity.');
       return;
     }
 
@@ -675,6 +892,54 @@ export default function WarehouseLocationView({
       ? transferMaterial
       : (sourceMaterials[0] || transferMaterial);
 
+    if (!activeMat) {
+      setTransferError('No material selected for transfer.');
+      return;
+    }
+
+    const isYarn = Boolean(activeMat?.isYarn || activeMat?.category === 'YARN' || (transferSourceLoc && transferSourceLoc.toLowerCase().includes('yarn')));
+
+    // ── Dedicated Yarn Store Transfer ──
+    if (isYarn) {
+      try {
+        setIsTransferSubmitting(true);
+        setTransferError('');
+        const coneCode = activeMat.itemCode || String(activeMat.id || '').replace(/^cone-/, '');
+        const targetCanon = canonicalizeLocation(transferTargetLoc.trim(), 'Yarn Store');
+
+        const coneRes = await fetch(`${getBackendUrl()}/api/cone/transfer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cone_item_code: coneCode,
+            from_location: canonicalizeLocation(transferSourceLoc, 'Yarn Store'),
+            to_location: targetCanon,
+            quantity: qtyToMove,
+            material_name: activeMat.name,
+            operator: currentUser?.name || 'Warehouse Store Team'
+          })
+        });
+
+        const coneData = await coneRes.json();
+        if (!coneRes.ok || !coneData.success) {
+          throw new Error(coneData.error || 'Failed to transfer yarn material');
+        }
+
+        setTransferSuccess(`Successfully transferred ${qtyToMove} Cones of ${cleanMaterialTitle(activeMat.name, activeMat.color)} to ${targetCanon}!`);
+        await fetchLiveLocations(false);
+        setTimeout(() => {
+          setIsTransferModalOpen(false);
+          setTransferSuccess('');
+        }, 1500);
+      } catch (err) {
+        setTransferError(err.message || 'Error transferring yarn material');
+      } finally {
+        setIsTransferSubmitting(false);
+      }
+      return;
+    }
+
+    // ── General Accessories Transfer ──
     const targetMatId = activeMat ? (activeMat.id || activeMat.materialCode) : null;
     let matObj = allMats.find(m => String(m.id).toLowerCase() === String(targetMatId).toLowerCase()) || (activeMat && activeMat.fullMaterial);
 
@@ -704,19 +969,19 @@ export default function WarehouseLocationView({
         const match = trimmed.match(/^(.+?)\s*\(\s*(\d+)\s*pkts?\s*\)$/i);
         if (match) {
           groups.push({
-            location: canonicalizeLocation(match[1].trim()),
+            location: canonicalizeLocation(match[1].trim(), 'Main Store'),
             count: parseInt(match[2], 10) || 1
           });
         } else {
           groups.push({
-            location: canonicalizeLocation(trimmed),
+            location: canonicalizeLocation(trimmed, 'Main Store'),
             count: totalPkts
           });
         }
       });
 
       if (groups.length === 0) {
-        groups.push({ location: canonicalizeLocation(transferSourceLoc), count: totalPkts });
+        groups.push({ location: canonicalizeLocation(transferSourceLoc, 'Main Store'), count: totalPkts });
       }
 
       // Deduplicate groups by canonical match if previously duplicated
@@ -747,7 +1012,7 @@ export default function WarehouseLocationView({
       groups = groups.filter(g => g.count > 0);
 
       // 3. Add to destination group
-      const targetCanon = canonicalizeLocation(transferTargetLoc.trim());
+      const targetCanon = canonicalizeLocation(transferTargetLoc.trim(), 'Main Store');
       const destIndex = groups.findIndex(g => isLocMatch(g.location, targetCanon));
       if (destIndex !== -1) {
         groups[destIndex].count += qtyToMove;
@@ -792,7 +1057,7 @@ export default function WarehouseLocationView({
         body: JSON.stringify({
           materialCode: matObj.id,
           materialName: matObj.name,
-          fromLocation: canonicalizeLocation(transferSourceLoc),
+          fromLocation: canonicalizeLocation(transferSourceLoc, 'Main Store'),
           toLocation: targetCanon,
           quantity: qtyToMove,
           transferType: 'packet',
@@ -809,7 +1074,6 @@ export default function WarehouseLocationView({
         return (prev || []).map(m => String(m.id) === String(matObj.id) ? updatedMaterial : m);
       });
 
-      // Update current drawer selectedLocation immediately so moved material disappears/decrements right away!
       setSelectedLocation(prev => {
         if (!prev) return null;
         const updatedList = (prev.materialDetailsList || [])
@@ -824,24 +1088,20 @@ export default function WarehouseLocationView({
         return {
           ...prev,
           materialDetailsList: updatedList,
-          packets: Math.max(0, (prev.packets || 0) - qtyToMove)
+          currentPackets: Math.max(0, prev.currentPackets - qtyToMove)
         };
       });
 
-      setTransferSuccess(`Successfully transferred ${qtyToMove} Pkt(s) of "${matObj.name}" to ${targetCanon}!`);
-
-      await fetchLiveLocations();
-
+      setTransferSuccess(`Successfully transferred ${qtyToMove} Pkts of ${matObj.name} to ${targetCanon}!`);
+      await fetchLiveLocations(false);
       setTimeout(() => {
         setIsTransferModalOpen(false);
         setIsDrawerOpen(false);
         setSelectedLocation(null);
         setTransferSuccess('');
-      }, 1000);
-
+      }, 1500);
     } catch (err) {
-      console.error('Transfer execution error:', err);
-      setTransferError(err.message || 'Transfer failed. Please check network connection.');
+      setTransferError(err.message || 'Transfer failed');
     } finally {
       setIsTransferSubmitting(false);
     }
@@ -1566,9 +1826,9 @@ export default function WarehouseLocationView({
                           </div>
 
                           <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span>Storage Load: <strong>{totalWhPackets} / {totalWhCapacity} Packets</strong> ({whUtilPct}%)</span>
+                            <span>Storage Load: <strong>{totalWhPackets} / {totalWhCapacity} {whNameKey === 'Yarn Store' ? 'Cones' : 'Packets'}</strong> ({whUtilPct}%)</span>
                             <span>•</span>
-                            <span><strong>{totalWhPieces.toLocaleString()}</strong> Total Pieces</span>
+                            <span><strong>{totalWhPieces.toLocaleString()}</strong> {whNameKey === 'Yarn Store' ? 'Total Cones' : 'Total Pieces'}</span>
                           </div>
                         </div>
                       </div>
@@ -1785,6 +2045,24 @@ export default function WarehouseLocationView({
                                   }}>
                                     {loc.materialName}
                                   </div>
+                                  {loc.hasPartialCones && (
+                                    <div style={{
+                                      marginTop: '6px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      padding: '3px 8px',
+                                      borderRadius: '6px',
+                                      backgroundColor: '#fffbeb',
+                                      border: '1px solid #fde68a',
+                                      color: '#b45309',
+                                      fontSize: '11px',
+                                      fontWeight: '800'
+                                    }}>
+                                      <span>🟡</span>
+                                      <span>Partial Cone: {loc.partialConesCount} Pcs (Ware In)</span>
+                                    </div>
+                                  )}
                                 </div>
                               ) : (
                                 <div style={{ fontSize: '12px', color: '#10b981', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1886,9 +2164,28 @@ export default function WarehouseLocationView({
 
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600', minHeight: '20px' }}>
                         {loc.status !== 'Empty' ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)', fontWeight: '700' }}>
-                            <Box size={14} color="#4f46e5" />
-                            <span>{loc.qty.toLocaleString()} {formatItemUnit(loc.unit, loc.qty)}</span>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-main)', fontWeight: '700' }}>
+                              <Box size={14} color="#4f46e5" />
+                              <span>{loc.qty.toLocaleString()} {formatItemUnit(loc.unit, loc.qty)}</span>
+                            </div>
+                            {loc.hasPartialCones && (
+                              <div style={{
+                                marginTop: '4px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                backgroundColor: '#fffbeb',
+                                border: '1px solid #fde68a',
+                                color: '#b45309',
+                                fontSize: '10.5px',
+                                fontWeight: '800'
+                              }}>
+                                <span>🟡 Partial: {loc.partialConesCount} Pcs</span>
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span style={{ color: '#10b981' }}>Free Slot</span>
@@ -1961,7 +2258,12 @@ export default function WarehouseLocationView({
                             </span>
                           </td>
                           <td style={{ padding: '15px 18px', color: 'var(--text-main)', fontWeight: '500', maxWidth: '260px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {loc.materialName}
+                            <div>{loc.materialName}</div>
+                            {loc.hasPartialCones && (
+                              <span style={{ display: 'inline-block', marginTop: '3px', fontSize: '10.5px', color: '#b45309', backgroundColor: '#fffbeb', border: '1px solid #fde68a', padding: '1px 6px', borderRadius: '4px', fontWeight: '800' }}>
+                                🟡 {loc.partialConesCount} Partial Cones (Ware In)
+                              </span>
+                            )}
                           </td>
                           <td style={{ padding: '15px 18px', fontWeight: '800', color: 'var(--text-main)' }}>
                             {loc.qty > 0 ? `${loc.qty.toLocaleString()} ${formatItemUnit(loc.unit, loc.qty)}` : '-'}
@@ -2109,9 +2411,11 @@ export default function WarehouseLocationView({
               left: 0,
               right: 0,
               bottom: 0,
+              overflowY: 'auto',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
+              alignItems: 'flex-start',
+              justifyContent: 'center',
+              padding: '24px 16px'
             }}
           >
             <motion.div
@@ -2121,6 +2425,8 @@ export default function WarehouseLocationView({
               className="modal-content"
               style={{
                 maxWidth: '540px',
+                width: '100%',
+                margin: 'auto',
                 borderRadius: '20px',
                 padding: '28px',
                 backgroundColor: '#ffffff',
@@ -2359,7 +2665,25 @@ export default function WarehouseLocationView({
           const activeMaterial = (transferMaterial && sourceMaterials.some(m => String(m.id) === String(transferMaterial.id)))
             ? transferMaterial
             : (sourceMaterials[0] || null);
-          const maxPkts = activeMaterial ? (activeMaterial.packets || 1) : 1;
+
+          const isYarn = Boolean(
+            activeMaterial?.isYarn ||
+            activeMaterial?.category === 'YARN' ||
+            (transferSourceLoc && transferSourceLoc.toLowerCase().includes('yarn'))
+          );
+
+          // Units & bounds
+          const maxQty = activeMaterial ? (Number(activeMaterial.packets || activeMaterial.stock) || 1) : 1;
+          const currentQty = Math.min(Math.max(1, Number(transferPkts) || 1), maxQty);
+          const remainingAfter = Math.max(0, maxQty - currentQty);
+
+          const unitSingular = isYarn ? 'Cone' : 'Packet';
+          const unitPlural = isYarn ? 'Cones' : 'Packets';
+          const unitShort = isYarn ? 'Cone' : 'Pkt';
+          const unitShortPlural = isYarn ? 'Cones' : 'Pkts';
+
+          // Strictly separate Yarn Store destinations from Main Store / Hall destinations
+          const destinationSlots = locations.filter(l => isYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
 
           return (
             <div
@@ -2374,10 +2698,11 @@ export default function WarehouseLocationView({
                 left: 0,
                 right: 0,
                 bottom: 0,
+                overflowY: 'auto',
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'flex-start',
                 justifyContent: 'center',
-                padding: '16px'
+                padding: '20px 14px'
               }}
             >
               <motion.div
@@ -2386,10 +2711,13 @@ export default function WarehouseLocationView({
                 exit={{ opacity: 0, scale: 0.95, y: 15 }}
                 className="modal-content"
                 style={{
-                  maxWidth: '540px',
+                  maxWidth: '560px',
                   width: '100%',
-                  borderRadius: '20px',
-                  padding: '26px 28px',
+                  margin: 'auto',
+                  marginTop: '10px',
+                  marginBottom: '30px',
+                  borderRadius: '18px',
+                  padding: '18px 22px',
                   backgroundColor: '#ffffff',
                   color: '#0f172a',
                   boxShadow: '0 25px 60px -10px rgba(0,0,0,0.5)',
@@ -2400,98 +2728,140 @@ export default function WarehouseLocationView({
                 }}
               >
                 {/* Modal Header */}
-                <div className="modal-header" style={{ paddingBottom: '16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <h3 className="modal-title" style={{ fontSize: '20px', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a', margin: 0 }}>
-                      <ArrowLeftRight size={22} color="#4f46e5" />
-                      Transfer Material Stock
-                    </h3>
-                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '3px' }}>
-                      Relocate stock packets across warehouse racks seamlessly.
+                <div className="modal-header" style={{ paddingBottom: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 4px 10px rgba(79, 70, 229, 0.25)',
+                      flexShrink: 0
+                    }}>
+                      <ArrowLeftRight size={18} color="#ffffff" />
+                    </div>
+                    <div>
+                      <h3 className="modal-title" style={{ fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+                        Transfer Material Stock
+                      </h3>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '1px' }}>
+                        Relocate inventory across warehouse racks seamlessly.
+                      </div>
                     </div>
                   </div>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setIsTransferModalOpen(false)}
-                    style={{ borderRadius: '50%', width: '32px', height: '32px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    style={{ borderRadius: '50%', width: '30px', height: '30px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   >
-                    <X size={16} />
+                    <X size={15} />
                   </button>
                 </div>
 
-                <form onSubmit={handleQuickTransferSubmit} style={{ marginTop: '18px' }}>
+                <form onSubmit={handleQuickTransferSubmit} style={{ marginTop: '10px' }}>
                   {transferError && (
                     <div style={{
-                      padding: '10px 14px',
+                      padding: '8px 12px',
                       backgroundColor: '#fee2e2',
                       color: '#b91c1c',
-                      borderRadius: '10px',
-                      fontSize: '13px',
-                      marginBottom: '16px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      marginBottom: '10px',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px'
                     }}>
-                      <AlertTriangle size={16} />
+                      <AlertTriangle size={15} />
                       <span>{transferError}</span>
                     </div>
                   )}
 
                   {transferSuccess && (
                     <div style={{
-                      padding: '10px 14px',
+                      padding: '8px 12px',
                       backgroundColor: '#ecfdf5',
                       color: '#059669',
-                      borderRadius: '10px',
-                      fontSize: '13px',
-                      marginBottom: '16px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      marginBottom: '10px',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px'
                     }}>
-                      <CheckCircle size={16} />
+                      <CheckCircle size={15} />
                       <span>{transferSuccess}</span>
                     </div>
                   )}
 
-                  {/* Visual Movement Route Indicator */}
+                  {/* Visual Movement Route Indicator Card */}
                   <div style={{
-                    padding: '12px 16px',
-                    backgroundColor: 'rgba(79, 70, 229, 0.05)',
-                    border: '1px solid rgba(79, 70, 229, 0.15)',
-                    borderRadius: '14px',
-                    marginBottom: '18px',
+                    padding: '8px 12px',
+                    background: 'linear-gradient(135deg, rgba(238, 242, 255, 0.9), rgba(243, 232, 255, 0.9))',
+                    border: '1.5px solid #c7d2fe',
+                    borderRadius: '12px',
+                    marginBottom: '10px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: '10px'
                   }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em' }}>SOURCE RACK</div>
-                      <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '9px', color: '#6366f1', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                          SOURCE RACK
+                        </span>
+                        {isYarn && (
+                          <span style={{ fontSize: '9px', fontWeight: '800', background: '#e0e7ff', color: '#4338ca', padding: '1px 5px', borderRadius: '4px' }}>
+                            YARN STORE
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: '800', color: '#1e1b4b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '1px' }}>
                         {transferSourceLoc || 'Select Source'}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0 6px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: '800', color: '#4f46e5', backgroundColor: '#ffffff', padding: '3px 10px', borderRadius: '20px', border: '1px solid rgba(79,70,229,0.2)', whiteSpace: 'nowrap' }}>
-                        {transferPkts} Pkt{transferPkts > 1 ? 's' : ''}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0 4px' }}>
+                      <div style={{
+                        fontSize: '10px',
+                        fontWeight: '800',
+                        color: '#4f46e5',
+                        backgroundColor: '#ffffff',
+                        padding: '2px 8px',
+                        borderRadius: '20px',
+                        boxShadow: '0 2px 4px rgba(79, 70, 229, 0.12)',
+                        border: '1px solid rgba(79, 70, 229, 0.25)',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {currentQty} {currentQty === 1 ? unitShort : unitShortPlural}
                       </div>
-                      <ArrowRight size={16} color="#4f46e5" style={{ marginTop: '2px' }} />
+                      <ArrowRight size={14} color="#4f46e5" style={{ marginTop: '1px' }} />
                     </div>
 
                     <div style={{ flex: 1, minWidth: 0, textAlign: 'right' }}>
-                      <div style={{ fontSize: '10px', color: '#64748b', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em' }}>DESTINATION</div>
-                      <div style={{ fontSize: '14px', fontWeight: '800', color: '#4f46e5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' }}>
-                        {transferTargetLoc || 'Select Dest'}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
+                        <span style={{ fontSize: '9px', color: '#6366f1', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                          DESTINATION
+                        </span>
+                        {isYarn && (
+                          <span style={{ fontSize: '9px', fontWeight: '800', background: '#dbeafe', color: '#1d4ed8', padding: '1px 5px', borderRadius: '4px' }}>
+                            YARN ONLY
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: '800', color: transferTargetLoc ? '#4338ca' : '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '1px' }}>
+                        {transferTargetLoc || 'Select Destination'}
                       </div>
                     </div>
                   </div>
 
                   {/* 1. Source Location Selector */}
-                  <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '6px', color: '#0f172a' }}>
+                  <div className="form-group" style={{ marginBottom: '10px' }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '11px', marginBottom: '4px', color: '#0f172a' }}>
                       Source Warehouse Rack *
                     </label>
                     <SearchableWarehouseSlotSelect
@@ -2505,19 +2875,26 @@ export default function WarehouseLocationView({
                   </div>
 
                   {/* 2. Material Selection at Source */}
-                  <div className="form-group" style={{ marginBottom: '14px' }}>
-                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '6px', color: '#0f172a' }}>
+                  <div className="form-group" style={{ marginBottom: '10px' }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '11px', marginBottom: '4px', color: '#0f172a' }}>
                       Select Material to Relocate *
                     </label>
                     <select
                       className="form-input"
-                      style={{ borderRadius: '10px', fontWeight: '600', backgroundColor: '#ffffff', color: '#0f172a', border: '1.5px solid #cbd5e1' }}
+                      style={{ borderRadius: '8px', fontWeight: '600', backgroundColor: '#ffffff', color: '#0f172a', border: '1.5px solid #cbd5e1', fontSize: '12px', padding: '7px 10px' }}
                       value={activeMaterial ? activeMaterial.id : ''}
                       onChange={(e) => {
                         const m = sourceMaterials.find(item => String(item.id) === String(e.target.value));
                         if (m) {
                           setTransferMaterial(m);
-                          setTransferPkts(Number(m.packets) || 1);
+                          setTransferPkts(Number(m.packets || m.stock) || 1);
+                          const isMatYarn = Boolean(m.isYarn || m.category === 'YARN' || (transferSourceLoc && transferSourceLoc.toLowerCase().includes('yarn')));
+                          const compLocs = locations.filter(l => isMatYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
+                          const isTargetValid = compLocs.some(l => l.code === transferTargetLoc && l.code !== transferSourceLoc);
+                          if (!isTargetValid) {
+                            const fallbackTarget = compLocs.find(l => l.code !== transferSourceLoc);
+                            setTransferTargetLoc(fallbackTarget ? fallbackTarget.code : '');
+                          }
                         }
                       }}
                       required
@@ -2526,10 +2903,15 @@ export default function WarehouseLocationView({
                         sourceMaterials.map((m) => {
                           const cat = m.category || m.fullMaterial?.category;
                           const mQty = Number(m.quantity !== undefined ? m.quantity : m.stock) || 0;
-                          const mUnit = formatItemUnit(m.unit || m.fullMaterial?.unit || 'Pcs', mQty);
+                          const isItemYarn = Boolean(m.isYarn || cat === 'YARN');
+                          const mUnit = isItemYarn ? 'Cones' : formatItemUnit(m.unit || m.fullMaterial?.unit || 'Pcs', mQty);
+                          const cleanedTitle = cleanMaterialTitle(m.name, m.color);
+                          const availLabel = isItemYarn
+                            ? `${m.packets || mQty} Cones Available`
+                            : (mQty > 0 ? `${mQty.toLocaleString()} ${mUnit} (${m.packets || 1} Pkts)` : `${m.packets} Pkts Available`);
                           return (
                             <option key={m.id} value={m.id}>
-                              {cat ? `[${cat.toUpperCase()}] ` : ''}{m.name} {m.color && m.color !== 'Default' ? `(${m.color})` : ''} — {m.itemCode || m.id} {m.poNumber && m.poNumber !== 'N/A' ? `• PO: ${m.poNumber} ` : ''}• ({mQty > 0 ? `${mQty.toLocaleString()} ${mUnit}` : `${m.packets} Pkts`} Available)
+                              {cat ? `[${cat.toUpperCase()}] ` : ''}{cleanedTitle} — {m.itemCode || m.id} {m.poNumber && m.poNumber !== 'N/A' ? `• PO: ${m.poNumber} ` : ''}• ({availLabel})
                             </option>
                           );
                         })
@@ -2541,25 +2923,25 @@ export default function WarehouseLocationView({
                     {/* Visual Material Identification Card with Photo */}
                     {activeMaterial && (
                       <div style={{
-                        marginTop: '10px',
-                        padding: '12px 14px',
-                        borderRadius: '12px',
+                        marginTop: '6px',
+                        padding: '8px 12px',
+                        borderRadius: '10px',
                         backgroundColor: '#f8fafc',
                         border: '1.5px solid #e2e8f0',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '14px'
+                        gap: '10px'
                       }}>
-                        {/* Material Photo Thumbnail with Zoom capability */}
-                        <div 
+                        {/* Material Photo Thumbnail or Category Icon */}
+                        <div
                           onClick={() => {
                             const img = activeMaterial.imageUrl || activeMaterial.fullMaterial?.imageUrl;
                             if (img) setPreviewImage({ url: img, title: activeMaterial.name });
                           }}
                           style={{
-                            width: '64px',
-                            height: '64px',
-                            borderRadius: '10px',
+                            width: '44px',
+                            height: '44px',
+                            borderRadius: '8px',
                             backgroundColor: '#ffffff',
                             border: '1.5px solid #cbd5e1',
                             overflow: 'hidden',
@@ -2569,7 +2951,7 @@ export default function WarehouseLocationView({
                             justifyContent: 'center',
                             cursor: (activeMaterial.imageUrl || activeMaterial.fullMaterial?.imageUrl) ? 'pointer' : 'default',
                             position: 'relative',
-                            boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.06)'
                           }}
                           title={(activeMaterial.imageUrl || activeMaterial.fullMaterial?.imageUrl) ? "Click to enlarge photo" : "No photo uploaded"}
                         >
@@ -2582,33 +2964,48 @@ export default function WarehouseLocationView({
                               />
                               <div style={{
                                 position: 'absolute',
-                                bottom: '2px',
-                                right: '2px',
-                                backgroundColor: 'rgba(0,0,0,0.6)',
+                                bottom: '1px',
+                                right: '1px',
+                                backgroundColor: 'rgba(0,0,0,0.65)',
                                 color: '#ffffff',
-                                borderRadius: '4px',
-                                padding: '1px 4px',
-                                fontSize: '8px',
+                                borderRadius: '3px',
+                                padding: '1px 3px',
+                                fontSize: '7px',
                                 fontWeight: '700'
                               }}>
                                 🔍
                               </div>
                             </>
                           ) : (
-                            <Package size={28} color="#94a3b8" />
+                            <div style={{
+                              width: '100%',
+                              height: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              background: isYarn ? '#eff6ff' : '#f1f5f9'
+                            }}>
+                              {isYarn ? (
+                                <span style={{ fontSize: '18px' }}>🧶</span>
+                              ) : (
+                                <Package size={20} color="#64748b" />
+                              )}
+                            </div>
                           )}
                         </div>
 
                         {/* Material Identity Details */}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>
-                              {activeMaterial.name}
+                            <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>
+                              {cleanMaterialTitle(activeMaterial.name, activeMaterial.color)}
                             </span>
                             {(activeMaterial.category || activeMaterial.fullMaterial?.category) && (
                               <span style={{
-                                fontSize: '10px', fontWeight: '800', padding: '2px 6px', borderRadius: '4px',
-                                backgroundColor: '#e0e7ff', color: '#4338ca', border: '1px solid #c7d2fe',
+                                fontSize: '9px', fontWeight: '800', padding: '1px 5px', borderRadius: '4px',
+                                backgroundColor: isYarn ? '#dbeafe' : '#e0e7ff',
+                                color: isYarn ? '#1e40af' : '#4338ca',
+                                border: `1px solid ${isYarn ? '#bfdbfe' : '#c7d2fe'}`,
                                 textTransform: 'uppercase'
                               }}>
                                 {activeMaterial.category || activeMaterial.fullMaterial?.category}
@@ -2616,138 +3013,210 @@ export default function WarehouseLocationView({
                             )}
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', flexWrap: 'wrap', fontSize: '11px', color: '#64748b' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', flexWrap: 'wrap', fontSize: '11px', color: '#64748b' }}>
                             <span>Item Code: <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>#{activeMaterial.itemCode || activeMaterial.id}</strong></span>
                             {activeMaterial.poNumber && activeMaterial.poNumber !== 'N/A' && (
                               <span>PO: <strong style={{ color: '#0f172a' }}>{activeMaterial.poNumber}</strong></span>
                             )}
-                            <span>Stock: <strong style={{ color: '#059669' }}>{Number(activeMaterial.stock || 0).toLocaleString()} {activeMaterial.unit || 'Pcs'}</strong></span>
+                            <span>Available: <strong style={{ color: '#059669', fontWeight: '800' }}>{Number(activeMaterial.stock || activeMaterial.packets || 0).toLocaleString()} {isYarn ? 'CONES' : (activeMaterial.unit || 'Pcs')}</strong></span>
                           </div>
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {/* 3. Quantity to Relocate Slider */}
-                  <div className="form-group" style={{ marginBottom: '16px' }}>
-                    {(() => {
-                      const approxPcsPerPkt = activeMaterial ? Math.round(Number(activeMaterial.stock || 0) / Math.max(1, Number(activeMaterial.packets || maxPkts || 1))) : 0;
-                      const currentPkts = Math.min(Number(transferPkts) || 1, maxPkts);
-                      const movingPcs = currentPkts * approxPcsPerPkt;
-                      const remainingAfter = Math.max(0, maxPkts - currentPkts);
+                  {/* 3. Quantity to Relocate Section */}
+                  <div className="form-group" style={{ marginBottom: '10px' }}>
+                    <div style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: '#f8fafc',
+                      border: '1.5px solid #e2e8f0',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="form-label" style={{ fontWeight: '800', fontSize: '11px', color: '#475569', margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Quantity to Relocate
+                        </label>
+                        <span style={{ color: '#64748b', fontWeight: '700', fontSize: '11px' }}>
+                          Available: <strong style={{ color: '#0f172a' }}>{maxQty} {maxQty === 1 ? unitShort : unitShortPlural}</strong>
+                        </span>
+                      </div>
 
-                      return (
-                        <div style={{
-                          padding: '14px 16px',
-                          borderRadius: '12px',
-                          backgroundColor: '#f8fafc',
-                          border: '1.5px solid #e2e8f0',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '10px'
-                        }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <label className="form-label" style={{ fontWeight: '800', fontSize: '12px', color: '#64748b', margin: 0, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                              Quantity to Relocate
-                            </label>
-                            <span style={{ color: '#64748b', fontWeight: '700', fontSize: '11px' }}>
-                              Available: <strong style={{ color: '#0f172a' }}>{maxPkts} Pkt{maxPkts > 1 ? 's' : ''}</strong>
-                            </span>
-                          </div>
-
-                          {/* Selected Quantity Readout */}
-                          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', padding: '4px 0' }}>
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                              <span style={{ fontSize: '1.4rem', fontWeight: '800', color: '#4f46e5' }}>
-                                {currentPkts}
-                              </span>
-                              <span style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
-                                {currentPkts === 1 ? 'Packet' : 'Packets'}
-                              </span>
-                              {approxPcsPerPkt > 0 && (
-                                <span style={{ fontSize: '0.85rem', fontWeight: '600', color: '#6366f1' }}>
-                                  • ~{movingPcs.toLocaleString()} {activeMaterial?.unit || 'Pcs'}
-                                </span>
-                              )}
-                            </div>
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: '700',
-                              padding: '3px 8px',
+                      {/* Number Input & Dynamic Readout */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="number"
+                            min="1"
+                            max={maxQty}
+                            value={transferPkts}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              if (isNaN(val)) {
+                                setTransferPkts('');
+                              } else {
+                                setTransferPkts(Math.min(Math.max(1, val), maxQty));
+                              }
+                            }}
+                            onBlur={() => {
+                              if (!transferPkts || transferPkts < 1) setTransferPkts(1);
+                              else if (transferPkts > maxQty) setTransferPkts(maxQty);
+                            }}
+                            style={{
+                              width: '72px',
+                              padding: '4px 8px',
+                              fontSize: '15px',
+                              fontWeight: '800',
+                              color: '#4f46e5',
                               borderRadius: '6px',
-                              backgroundColor: remainingAfter > 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)',
-                              color: remainingAfter > 0 ? '#059669' : '#d97706'
-                            }}>
-                              Remaining: {remainingAfter} pkt{remainingAfter !== 1 ? 's' : ''}
-                            </span>
-                          </div>
+                              border: '1.5px solid #c7d2fe',
+                              backgroundColor: '#ffffff',
+                              textAlign: 'center',
+                              outline: 'none'
+                            }}
+                          />
+                          <span style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
+                            {currentQty === 1 ? unitSingular : unitPlural}
+                          </span>
+                        </div>
 
-                          {/* Smooth Clean Scroll Slider */}
-                          <div style={{ position: 'relative', width: '100%' }}>
-                            <input
-                              type="range"
-                              min="1"
-                              max={Math.max(1, maxPkts)}
-                              value={currentPkts}
-                              disabled={!activeMaterial || maxPkts <= 1}
-                              onChange={(e) => setTransferPkts(Number(e.target.value) || 1)}
+                        <span style={{
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          backgroundColor: remainingAfter > 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)',
+                          color: remainingAfter > 0 ? '#059669' : '#d97706',
+                          border: `1px solid ${remainingAfter > 0 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)'}`
+                        }}>
+                          Remaining: {remainingAfter} {remainingAfter === 1 ? unitShort : unitShortPlural}
+                        </span>
+                      </div>
+
+                      {/* Range Slider */}
+                      <div style={{ position: 'relative', width: '100%' }}>
+                        <input
+                          type="range"
+                          min="1"
+                          max={Math.max(1, maxQty)}
+                          value={currentQty}
+                          disabled={!activeMaterial || maxQty <= 1}
+                          onChange={(e) => setTransferPkts(Number(e.target.value) || 1)}
+                          style={{
+                            width: '100%',
+                            height: '6px',
+                            accentColor: '#4f46e5',
+                            cursor: maxQty > 1 ? 'pointer' : 'default',
+                            display: 'block'
+                          }}
+                        />
+
+                        {/* Presets & Move All */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', gap: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setTransferPkts(1)}
                               style={{
-                                width: '100%',
-                                height: '8px',
-                                accentColor: '#4f46e5',
-                                cursor: maxPkts > 1 ? 'pointer' : 'default',
-                                display: 'block'
+                                padding: '2px 7px',
+                                borderRadius: '4px',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: currentQty === 1 ? '#4f46e5' : '#ffffff',
+                                color: currentQty === 1 ? '#ffffff' : '#64748b',
+                                fontSize: '10px',
+                                fontWeight: '700',
+                                cursor: 'pointer'
                               }}
-                            />
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#94a3b8', marginTop: '8px', fontWeight: '600' }}>
+                            >
+                              1 {unitShort}
+                            </button>
+                            {maxQty >= 5 && (
                               <button
                                 type="button"
-                                onClick={() => setTransferPkts(1)}
+                                onClick={() => setTransferPkts(5)}
                                 style={{
-                                  padding: '2px 8px', borderRadius: '4px', border: '1px solid #cbd5e1',
-                                  backgroundColor: currentPkts === 1 ? '#4f46e5' : '#ffffff',
-                                  color: currentPkts === 1 ? '#ffffff' : '#64748b',
-                                  fontSize: '11px', fontWeight: '700', cursor: 'pointer'
+                                  padding: '2px 7px',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: currentQty === 5 ? '#4f46e5' : '#ffffff',
+                                  color: currentQty === 5 ? '#ffffff' : '#64748b',
+                                  fontSize: '10px',
+                                  fontWeight: '700',
+                                  cursor: 'pointer'
                                 }}
                               >
-                                1 Pkt
+                                5 {unitShortPlural}
                               </button>
-                              {maxPkts > 1 && (
-                                <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                  Adjust slider or click below
-                                </span>
-                              )}
-                              {maxPkts > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setTransferPkts(maxPkts)}
-                                  style={{
-                                    padding: '2px 8px', borderRadius: '4px', border: '1px solid #4f46e5',
-                                    backgroundColor: currentPkts === maxPkts ? '#4f46e5' : 'rgba(79, 70, 229, 0.08)',
-                                    color: currentPkts === maxPkts ? '#ffffff' : '#4f46e5',
-                                    fontSize: '11px', fontWeight: '700', cursor: 'pointer'
-                                  }}
-                                >
-                                  Move All ({maxPkts} Pkts)
-                                </button>
-                              )}
-                            </div>
+                            )}
+                            {maxQty >= 10 && (
+                              <button
+                                type="button"
+                                onClick={() => setTransferPkts(10)}
+                                style={{
+                                  padding: '2px 7px',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: currentQty === 10 ? '#4f46e5' : '#ffffff',
+                                  color: currentQty === 10 ? '#ffffff' : '#64748b',
+                                  fontSize: '10px',
+                                  fontWeight: '700',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                10 {unitShortPlural}
+                              </button>
+                            )}
                           </div>
+
+                          {maxQty > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setTransferPkts(maxQty)}
+                              style={{
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                border: '1px solid #4f46e5',
+                                backgroundColor: currentQty === maxQty ? '#4f46e5' : 'rgba(79, 70, 229, 0.08)',
+                                color: currentQty === maxQty ? '#ffffff' : '#4f46e5',
+                                fontSize: '10px',
+                                fontWeight: '700',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              Move All ({maxQty} {unitShortPlural})
+                            </button>
+                          )}
                         </div>
-                      );
-                    })()}
+                      </div>
+                    </div>
                   </div>
 
                   {/* 4. Target Destination Location */}
-                  <div className="form-group" style={{ marginBottom: '22px' }}>
-                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '6px', color: '#0f172a' }}>
-                      Destination Warehouse Rack / Bay *
-                    </label>
+                  <div className="form-group" style={{ marginBottom: '14px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label className="form-label" style={{ fontWeight: '700', fontSize: '11px', margin: 0, color: '#0f172a' }}>
+                        Destination Warehouse Rack / Bay *
+                      </label>
+                      <span style={{
+                        fontSize: '10px',
+                        fontWeight: '700',
+                        color: isYarn ? '#1d4ed8' : '#059669',
+                        backgroundColor: isYarn ? '#eff6ff' : '#ecfdf5',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        border: `1px solid ${isYarn ? '#bfdbfe' : '#a7f3d0'}`
+                      }}>
+                        {isYarn ? '🧶 Filtered: Yarn Store racks only' : '📦 Filtered: Main Store & Halls'}
+                      </span>
+                    </div>
                     <SearchableWarehouseSlotSelect
-                      slots={locations}
+                      slots={destinationSlots}
                       value={transferTargetLoc}
                       onChange={setTransferTargetLoc}
-                      placeholder="— Select Target Destination Slot —"
+                      placeholder={isYarn ? "— Select Yarn Store Rack (e.g. Yarn Store - RACK 1) —" : "— Select Target Destination Rack —"}
                       excludeSlotCode={transferSourceLoc}
                       isSource={false}
                       required
@@ -2755,7 +3224,7 @@ export default function WarehouseLocationView({
                   </div>
 
                   {/* Action Buttons */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #e2e8f0', paddingTop: '18px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -2766,23 +3235,23 @@ export default function WarehouseLocationView({
                         background: 'transparent',
                         border: 'none',
                         color: '#4f46e5',
-                        fontSize: '12px',
+                        fontSize: '11px',
                         fontWeight: '700',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '4px'
+                        gap: '3px'
                       }}
                     >
-                      Open Full Transfer Module <ArrowRight size={13} />
+                      Open Full Transfer Module <ArrowRight size={12} />
                     </button>
 
-                    <div style={{ display: 'flex', gap: '10px' }}>
+                    <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
                         className="btn btn-secondary"
                         onClick={() => setIsTransferModalOpen(false)}
-                        style={{ padding: '9px 18px', borderRadius: '10px', fontWeight: '600' }}
+                        style={{ padding: '7px 16px', borderRadius: '8px', fontWeight: '600', fontSize: '12px' }}
                       >
                         Cancel
                       </button>
@@ -2792,19 +3261,20 @@ export default function WarehouseLocationView({
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '8px',
-                          padding: '9px 22px',
-                          borderRadius: '10px',
+                          gap: '6px',
+                          padding: '7px 18px',
+                          borderRadius: '8px',
                           fontWeight: '700',
+                          fontSize: '12px',
                           backgroundColor: '#4f46e5',
                           color: '#ffffff',
                           border: 'none',
                           cursor: (isTransferSubmitting || sourceMaterials.length === 0) ? 'not-allowed' : 'pointer',
-                          boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)',
+                          boxShadow: '0 4px 10px rgba(79, 70, 229, 0.3)',
                           opacity: sourceMaterials.length === 0 ? 0.6 : 1
                         }}
                       >
-                        <ArrowLeftRight size={16} />
+                        <ArrowLeftRight size={14} />
                         {isTransferSubmitting ? 'Transferring...' : 'Confirm Transfer'}
                       </button>
                     </div>
@@ -3135,6 +3605,94 @@ export default function WarehouseLocationView({
                       <Clock size={13} />
                       <span>Status: {selectedLocation.lastUpdated}</span>
                     </div>
+
+                    {/* Dedicated Partial Cone Returns (Ware In) Section */}
+                    {selectedLocation.partialConesList && selectedLocation.partialConesList.length > 0 && (
+                      <div style={{
+                        marginTop: '18px',
+                        padding: '16px',
+                        backgroundColor: '#fffbeb',
+                        borderRadius: '14px',
+                        border: '1.5px solid #fde68a'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '18px' }}>🟡</span>
+                            <div>
+                              <h4 style={{ fontSize: '12px', fontWeight: '800', color: '#92400e', margin: 0, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                PARTIAL CONE RETURNS (WARE IN)
+                              </h4>
+                              <span style={{ fontSize: '11px', color: '#b45309' }}>
+                                Returned partial cones warehoused inward in this rack
+                              </span>
+                            </div>
+                          </div>
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            padding: '3px 10px',
+                            borderRadius: '9999px',
+                            backgroundColor: '#fef3c7',
+                            color: '#92400e',
+                            border: '1px solid #fcd34d'
+                          }}>
+                            {selectedLocation.partialConesCount} Partial Cones
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+                          {selectedLocation.partialConesList.map((ret, rIdx) => (
+                            <div key={rIdx} style={{
+                              backgroundColor: '#ffffff',
+                              padding: '12px 14px',
+                              borderRadius: '10px',
+                              border: '1px solid #fde68a',
+                              boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+                            }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '12.5px', color: '#b45309' }}>
+                                      {ret.return_no}
+                                    </span>
+                                    {ret.issue_no && (
+                                      <span style={{ fontSize: '11px', color: '#64748b', fontFamily: 'monospace' }}>
+                                        (Ref: {ret.issue_no})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a', marginTop: '3px' }}>
+                                    {ret.cone_item_code} — {ret.cone_material_name || 'Yarn Cone Material'}
+                                  </div>
+                                </div>
+                                <span style={{
+                                  fontSize: '13px',
+                                  fontWeight: '800',
+                                  color: '#d97706',
+                                  backgroundColor: '#fef3c7',
+                                  padding: '3px 8px',
+                                  borderRadius: '6px'
+                                }}>
+                                  {ret.partial_cone_pcs} CONE
+                                </span>
+                              </div>
+
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '6px', fontSize: '11px', color: '#64748b', marginTop: '6px', borderTop: '1px solid #fef3c7', paddingTop: '6px' }}>
+                                <div>Returned By: <b style={{ color: '#334155' }}>{ret.returned_by || ret.receiver_name || 'Floor'}</b></div>
+                                <div>Received By: <b style={{ color: '#334155' }}>{ret.received_by || 'Store'}</b></div>
+                                <div>Date: <b style={{ color: '#334155' }}>{ret.return_date ? new Date(ret.return_date).toLocaleDateString('en-GB') : '-'}</b></div>
+                                {ret.material_condition && <div>Condition: <b style={{ color: '#334155' }}>{ret.material_condition}</b></div>}
+                              </div>
+                              {ret.remarks && (
+                                <div style={{ fontSize: '11px', color: '#78350f', marginTop: '4px', fontStyle: 'italic' }}>
+                                  Note: {ret.remarks}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: '36px 16px', border: '1.5px dashed var(--border-color)', borderRadius: '14px', color: '#64748b' }}>
@@ -3224,7 +3782,7 @@ export default function WarehouseLocationView({
 
       {/* Photo Preview Lightbox Modal */}
       {previewImage && (
-        <div 
+        <div
           onClick={() => setPreviewImage(null)}
           style={{
             position: 'fixed',
@@ -3238,7 +3796,7 @@ export default function WarehouseLocationView({
             padding: '20px'
           }}
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: '#ffffff',

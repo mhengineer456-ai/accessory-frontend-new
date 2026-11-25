@@ -512,6 +512,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         };
       }
 
+      options.supplier = options.supplier || po.Supplier_Name || po.supplier || '';
       await generateZipIssuePdf(matrix, options);
     } catch (err) {
       console.error("Zip PO PDF compile error:", err);
@@ -574,6 +575,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         };
       }
 
+      options.supplier = options.supplier || po.Supplier_Name || po.supplier || '';
       await generateDoriIssuePdf(matrix, options);
     } catch (err) {
       console.error("Dori PO PDF compile error:", err);

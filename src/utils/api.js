@@ -7,13 +7,20 @@ export const SESSION_EXPIRED_MSG_KEY = 'gpdms_session_expired_msg';
 export const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
 
 export const getBackendUrl = () => {
-  // 1. If running locally in browser (localhost / 127.0.0.1), use local backend port 5000
+  // 1. If running locally or on local LAN (localhost, 127.0.0.1, 192.168.x.x, 10.x.x.x, etc.)
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
     const port = window.location.port;
-    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    const isLocalOrLan =
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
+      hostname.endsWith('.local');
+
+    if (isLocalOrLan) {
       if (port && port !== '5000') {
-        return `http://${hostname}:5000`;
+        const protocol = window.location.protocol || 'http:';
+        return `${protocol}//${hostname}:5000`;
       }
       return window.location.origin;
     }

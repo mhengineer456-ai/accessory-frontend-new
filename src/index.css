@@ -719,13 +719,20 @@ body {
 
 /* ── 3. TABLET 768px–1024px & Touchscreens ───────────────────────────────────── */
 @media screen and (min-width: 768px) and (max-width: 1024px), screen and (pointer: coarse) and (max-width: 1280px) {
-  html, body {
-    height: 100% !important;
+  html {
+    height: auto !important;
     min-height: 100% !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-y pinch-zoom !important;
+  }
+
+  body {
+    height: auto !important;
+    min-height: 100% !important;
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+    touch-action: auto !important;
   }
 
   .app-container {
@@ -738,10 +745,9 @@ body {
     min-height: 100vh !important;
     min-height: 100dvh !important;
     max-height: none !important;
-    overflow-x: hidden !important;
-    overflow-y: visible !important;
+    overflow: visible !important;
     position: relative !important;
-    touch-action: pan-y !important;
+    touch-action: auto !important;
   }
 
   .main-content {
@@ -752,10 +758,9 @@ body {
     min-height: 100vh !important;
     min-height: 100dvh !important;
     max-height: none !important;
-    overflow-x: hidden !important;
-    overflow-y: visible !important;
-    -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-y !important;
+    overflow: visible !important;
+    overscroll-behavior-y: auto !important;
+    touch-action: auto !important;
     flex: 1 1 auto !important;
   }
 
@@ -763,9 +768,8 @@ body {
     padding: 14px 16px 100px !important;
     min-height: calc(100vh - 65px) !important;
     min-height: calc(100dvh - 65px) !important;
-    overflow-y: visible !important;
-    touch-action: pan-y !important;
-    -webkit-overflow-scrolling: touch !important;
+    overflow: visible !important;
+    touch-action: auto !important;
   }
 
   /* Full sidebar collapsed into slide-over drawer */
@@ -929,13 +933,20 @@ body {
 
 /* ── 4. MOBILE <= 767px ─────────────────────────────────────────────────────── */
 @media screen and (max-width: 767.98px) {
-  html, body {
-    height: 100% !important;
+  html {
+    height: auto !important;
     min-height: 100% !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-y pinch-zoom !important;
+  }
+
+  body {
+    height: auto !important;
+    min-height: 100% !important;
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+    touch-action: auto !important;
   }
 
   .app-container {
@@ -948,10 +959,9 @@ body {
     min-height: 100vh !important;
     min-height: 100dvh !important;
     max-height: none !important;
-    overflow-x: hidden !important;
-    overflow-y: visible !important;
+    overflow: visible !important;
     position: relative !important;
-    touch-action: pan-y !important;
+    touch-action: auto !important;
   }
 
   .main-content {
@@ -962,10 +972,9 @@ body {
     min-height: 100vh !important;
     min-height: 100dvh !important;
     max-height: none !important;
-    overflow-x: hidden !important;
-    overflow-y: visible !important;
-    -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-y !important;
+    overflow: visible !important;
+    overscroll-behavior-y: auto !important;
+    touch-action: auto !important;
     flex: 1 1 auto !important;
   }
 
@@ -973,9 +982,8 @@ body {
     padding: 10px 10px 90px !important;
     min-height: calc(100vh - 56px) !important;
     min-height: calc(100dvh - 56px) !important;
-    overflow-y: visible !important;
-    touch-action: pan-y !important;
-    -webkit-overflow-scrolling: touch !important;
+    overflow: visible !important;
+    touch-action: auto !important;
   }
 
   /* Single-column Layout */
@@ -3511,14 +3519,13 @@ html, body, .main-content, .yarn-tablet-container {
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  touch-action: pan-y !important;
-  -webkit-overflow-scrolling: touch !important;
+  touch-action: auto;
 }
 
 @media (max-width: 1024px) {
   .yarn-tablet-container {
     padding: 12px 14px 100px !important;
-    touch-action: pan-y !important;
+    touch-action: auto !important;
   }
 }
 
@@ -3531,7 +3538,7 @@ html, body, .main-content, .yarn-tablet-container {
   gap: 14px;
   margin-bottom: 20px;
   box-sizing: border-box;
-  touch-action: pan-y !important;
+  touch-action: auto;
 }
 
 @media (max-width: 768px) {
@@ -3551,7 +3558,7 @@ html, body, .main-content, .yarn-tablet-container {
   padding: 24px;
   margin-bottom: 24px;
   box-sizing: border-box;
-  touch-action: pan-y !important;
+  touch-action: auto;
 }
 
 @media (max-width: 1024px) {
@@ -3559,7 +3566,7 @@ html, body, .main-content, .yarn-tablet-container {
     padding: 16px 14px !important;
     border-radius: 12px !important;
     margin-bottom: 16px !important;
-    touch-action: pan-y !important;
+    touch-action: auto !important;
   }
 }
 
@@ -3570,7 +3577,7 @@ html, body, .main-content, .yarn-tablet-container {
   gap: 16px;
   align-items: flex-start;
   box-sizing: border-box;
-  touch-action: pan-y !important;
+  touch-action: auto;
 }
 
 @media (min-width: 641px) and (max-width: 1024px) {
@@ -3593,29 +3600,84 @@ html, body, .main-content, .yarn-tablet-container {
   }
 }
 
+:root {
+  --yarn-control-height: 38px;
+  --yarn-control-font-size: 13px;
+}
+@media (max-width: 1024px) {
+  :root {
+    --yarn-control-height: 36px;
+    --yarn-control-font-size: 12.5px;
+  }
+}
+@media (max-width: 768px) {
+  :root {
+    --yarn-control-height: 34px;
+    --yarn-control-font-size: 12px;
+  }
+}
+
 /* Tablet Touch Targets for Inputs and Custom Dropdowns */
 .yarn-touch-input {
-  min-height: 44px !important;
-  font-size: 15px !important;
-  box-sizing: border-box !important;
+  min-height: var(--yarn-control-height, 38px);
+  height: var(--yarn-control-height, 38px);
+  font-size: var(--yarn-control-font-size, 13px);
+  box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 
 @media (max-width: 1024px) {
   .yarn-touch-input {
-    min-height: 46px !important;
-    font-size: 15.5px !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    font-size: 12.5px !important;
   }
+}
+
+@media (max-width: 640px) {
+  .yarn-touch-input {
+    min-height: 34px !important;
+    height: 34px !important;
+    font-size: 12px !important;
+  }
+}
+
+/* Tablet & Compact Table Action Buttons */
+.yarn-table-btn {
+  min-height: 26px !important;
+  height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0284c7;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.yarn-table-btn:hover {
+  background: #e0f2fe;
+  border-color: #bae6fd;
 }
 
 /* Tablet Touch Friendly Buttons */
 .yarn-touch-btn {
-  min-height: 44px;
+  min-height: 38px;
+  height: 38px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 0 14px;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -3629,39 +3691,229 @@ html, body, .main-content, .yarn-tablet-container {
 
 @media (max-width: 1024px) {
   .yarn-touch-btn {
-    min-height: 46px !important;
-    padding-left: 18px !important;
-    padding-right: 18px !important;
-    font-size: 14px !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+    font-size: 11.5px !important;
+    gap: 5px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .yarn-touch-btn {
+    min-height: 32px !important;
+    height: 32px !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+/* Responsive Header Icon & Title */
+.yarn-header-icon-box {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.yarn-header-title {
+  font-size: 1.35rem;
+  font-weight: 800;
+  margin: 0;
+  line-height: 1.25;
+}
+.yarn-tablet-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 1024px) {
+  .yarn-header-icon-box {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+  .yarn-header-icon-box svg {
+    width: 20px;
+    height: 20px;
+  }
+  .yarn-header-title {
+    font-size: 1.15rem;
+  }
+  .yarn-tablet-header-actions {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 768px) {
+  .yarn-header-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .yarn-header-icon-box svg {
+    width: 17px;
+    height: 17px;
+  }
+  .yarn-header-title {
+    font-size: 1.05rem;
   }
 }
 
 /* Tablet KPI & Summary Card Grids */
 .yarn-tablet-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
   touch-action: pan-y !important;
 }
 
-@media (min-width: 641px) and (max-width: 1024px) {
+.yarn-tablet-kpis-5cards {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 1200px) {
+  .yarn-tablet-kpis-5cards {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+}
+
+@media (max-width: 960px) {
   .yarn-tablet-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 12px !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px !important;
   }
   .yarn-tablet-kpis-5cards {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px !important;
   }
 }
 
 @media (max-width: 640px) {
-  .yarn-tablet-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px !important;
-  }
+  .yarn-tablet-kpis,
   .yarn-tablet-kpis-5cards {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+}
+
+/* KPI Card Individual Styles */
+.yarn-kpi-card {
+  background: var(--card-bg, #fff);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+  transition: all 0.15s ease;
+}
+
+.yarn-kpi-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.yarn-kpi-content {
+  min-width: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.yarn-kpi-label {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yarn-kpi-value {
+  font-size: 18px;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+@media (max-width: 1200px) {
+  .yarn-kpi-card {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .yarn-kpi-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .yarn-kpi-label {
+    font-size: 9.5px;
+  }
+  .yarn-kpi-value {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 768px) {
+  .yarn-kpi-card {
+    padding: 8px 10px;
+    gap: 7px;
+  }
+  .yarn-kpi-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+  .yarn-kpi-label {
+    font-size: 9px;
+  }
+  .yarn-kpi-value {
+    font-size: 14px;
+  }
+}
+
+/* Responsive Filter Bar for Yarn Material Views */
+.yarn-tablet-filters-bar {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 10px;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .yarn-tablet-filters-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .yarn-tablet-filters-search {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 540px) {
+  .yarn-tablet-filters-bar {
+    grid-template-columns: 1fr;
+  }
+  .yarn-tablet-filters-search {
+    grid-column: span 1;
   }
 }
 
@@ -3680,20 +3932,52 @@ html, body, .main-content, .yarn-tablet-container {
   box-sizing: border-box;
 }
 
-.yarn-tablet-table-wrapper table,
-.yarn-tablet-table-wrapper th,
-.yarn-tablet-table-wrapper td {
-  touch-action: pan-x pan-y !important;
+.yarn-tablet-table-wrapper::-webkit-scrollbar {
+  height: 6px;
+}
+.yarn-tablet-table-wrapper::-webkit-scrollbar-track {
+  background: #f8fafc;
+  border-radius: 4px;
+}
+.yarn-tablet-table-wrapper::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+.yarn-tablet-table-wrapper::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.yarn-tablet-table-wrapper table th {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.yarn-tablet-table-wrapper table td {
+  padding: 8px 10px;
+  font-size: 12px;
 }
 
 @media (max-width: 1024px) {
-  .yarn-tablet-table-wrapper table th,
-  .yarn-tablet-table-wrapper table td {
-    padding: 10px 12px !important;
-    font-size: 13px !important;
-  }
   .yarn-tablet-table-wrapper table th {
-    font-size: 11.5px !important;
+    padding: 6px 7px !important;
+    font-size: 10px !important;
+  }
+  .yarn-tablet-table-wrapper table td {
+    padding: 6px 7px !important;
+    font-size: 11px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .yarn-tablet-table-wrapper table th {
+    padding: 5px 6px !important;
+    font-size: 9.5px !important;
+  }
+  .yarn-tablet-table-wrapper table td {
+    padding: 5px 6px !important;
+    font-size: 10.5px !important;
   }
 }
 

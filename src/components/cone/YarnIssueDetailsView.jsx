@@ -1,15 +1,371 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   RotateCcw, Search, RefreshCw, CheckCircle2, AlertCircle, ChevronDown,
   Clock, User, Building, FileText, Printer, X, Disc, ArrowDownLeft,
   ArrowUpRight, Download, Filter, Check, TrendingUp, Layers, AlertTriangle,
-  Send, ShieldCheck, Sparkles, Scale, Info, MapPin
+  Send, ShieldCheck, Sparkles, Scale, Info, MapPin, Tag
 } from 'lucide-react';
 import SearchableLocationSelect from '../SearchableLocationSelect';
 import * as XLSX from 'xlsx';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { getBackendUrl } from '../../utils/api';
 
-export default function YarnIssueDetailsView({ currentUser }) {
+/**
+ * Reusable Multi-Select Checkbox Dropdown with Search, Select All & Counts
+ */
+function FilterMultiSelectDropdown({
+  title,
+  icon: Icon,
+  options = [],
+  selectedValues = [],
+  onChange,
+  placeholder = 'Search...',
+  totalRecordCount = 0
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen]);
+
+  const filteredOptions = useMemo(() => {
+    if (!searchTerm.trim()) return options;
+    const q = searchTerm.toLowerCase().trim();
+    return options.filter(o =>
+      (o.name || '').toLowerCase().includes(q) ||
+      (o.subtext || '').toLowerCase().includes(q)
+    );
+  }, [options, searchTerm]);
+
+  const handleToggle = (id) => {
+    const isSelected = selectedValues.includes(id);
+    const next = isSelected
+      ? selectedValues.filter(v => v !== id)
+      : [...selectedValues, id];
+    onChange(next);
+  };
+
+  const getButtonLabel = () => {
+    if (selectedValues.length === 0) return `All ${title} (${options.length})`;
+    if (selectedValues.length === 1) {
+      const match = options.find(o => o.id === selectedValues[0]);
+      return match ? match.name : selectedValues[0];
+    }
+    if (selectedValues.length === 2) {
+      const m1 = options.find(o => o.id === selectedValues[0])?.name || selectedValues[0];
+      const m2 = options.find(o => o.id === selectedValues[1])?.name || selectedValues[1];
+      return `${m1}, ${m2}`;
+    }
+    const m1 = options.find(o => o.id === selectedValues[0])?.name || selectedValues[0];
+    const m2 = options.find(o => o.id === selectedValues[1])?.name || selectedValues[1];
+    return `${m1}, ${m2} +${selectedValues.length - 2}`;
+  };
+
+  const isSelectedActive = selectedValues.length > 0;
+
+  return (
+    <div ref={dropdownRef} style={{ position: 'relative', width: '100%' }}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(prev => !prev)}
+        className="yarn-touch-input"
+        style={{
+          width: '100%',
+          height: '40px',
+          padding: '0 12px',
+          borderRadius: '8px',
+          border: isSelectedActive ? '1.5px solid #0284c7' : '1px solid var(--border-color, #cbd5e1)',
+          background: isSelectedActive ? '#f0f9ff' : 'var(--card-bg, #fff)',
+          color: isSelectedActive ? '#0369a1' : 'var(--text-main, #0f172a)',
+          fontSize: '13px',
+          fontWeight: isSelectedActive ? '700' : '500',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          cursor: 'pointer',
+          boxSizing: 'border-box',
+          boxShadow: isSelectedActive ? '0 1px 3px rgba(2, 132, 199, 0.15)' : 'none',
+          transition: 'all 0.15s ease'
+        }}
+        title={`Filter by ${title}`}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', minWidth: 0 }}>
+          {Icon && <Icon size={14} style={{ color: isSelectedActive ? '#0284c7' : '#64748b', flexShrink: 0 }} />}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {getButtonLabel()}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {isSelectedActive && (
+            <span style={{
+              background: '#0284c7',
+              color: '#ffffff',
+              fontSize: '10px',
+              fontWeight: '800',
+              padding: '1px 7px',
+              borderRadius: '10px'
+            }}>
+              {selectedValues.length}
+            </span>
+          )}
+          <ChevronDown
+            size={14}
+            style={{
+              transform: isOpen ? 'rotate(180deg)' : 'none',
+              transition: 'transform 0.15s ease',
+              color: isSelectedActive ? '#0284c7' : '#64748b'
+            }}
+          />
+        </div>
+      </button>
+
+      {isOpen && (
+        <div style={{
+          position: 'absolute',
+          top: 'calc(100% + 5px)',
+          left: 0,
+          zIndex: 1000,
+          minWidth: '290px',
+          maxWidth: '380px',
+          width: '100%',
+          background: '#ffffff',
+          borderRadius: '10px',
+          border: '1.5px solid #cbd5e1',
+          boxShadow: '0 12px 28px -4px rgba(15, 23, 42, 0.2), 0 8px 12px -6px rgba(15, 23, 42, 0.12)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column'
+        }}>
+          {/* Header: Search and Action Buttons */}
+          <div style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
+            <div style={{ position: 'relative', marginBottom: '8px' }}>
+              <input
+                type="text"
+                placeholder={placeholder}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                autoFocus
+                style={{
+                  width: '100%',
+                  padding: '6px 26px 6px 28px',
+                  fontSize: '12px',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  boxSizing: 'border-box',
+                  outline: 'none'
+                }}
+              />
+              <Search size={13} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+              {searchTerm && (
+                <X
+                  size={13}
+                  style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', cursor: 'pointer' }}
+                  onClick={() => setSearchTerm('')}
+                />
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px' }}>
+              <button
+                type="button"
+                onClick={() => onChange(options.map(o => o.id))}
+                style={{ border: 'none', background: 'transparent', color: '#0284c7', fontWeight: '800', cursor: 'pointer', padding: '2px 4px' }}
+              >
+                Select All ({options.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                style={{ border: 'none', background: 'transparent', color: '#64748b', fontWeight: '700', cursor: 'pointer', padding: '2px 4px' }}
+              >
+                Clear Selection
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable Items List */}
+          <div style={{ maxHeight: '230px', overflowY: 'auto', padding: '4px 6px' }}>
+            {/* "All (No Filter)" row */}
+            <div
+              onClick={() => onChange([])}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '7px 10px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                background: selectedValues.length === 0 ? '#f1f5f9' : 'transparent',
+                transition: 'background 0.1s ease',
+                fontSize: '12px'
+              }}
+              onMouseEnter={(e) => { if (selectedValues.length !== 0) e.currentTarget.style.background = '#f8fafc'; }}
+              onMouseLeave={(e) => { if (selectedValues.length !== 0) e.currentTarget.style.background = 'transparent'; }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  checked={selectedValues.length === 0}
+                  onChange={() => onChange([])}
+                  style={{ cursor: 'pointer', accentColor: '#0284c7' }}
+                />
+                <span style={{ fontWeight: selectedValues.length === 0 ? '800' : '600', color: selectedValues.length === 0 ? '#0f172a' : '#334155' }}>
+                  All {title} (No Filter)
+                </span>
+              </div>
+              <span style={{ fontSize: '10.5px', color: '#64748b', background: '#e2e8f0', padding: '1px 6px', borderRadius: '8px', fontWeight: '700' }}>
+                {totalRecordCount}
+              </span>
+            </div>
+
+            {filteredOptions.length === 0 ? (
+              <div style={{ padding: '16px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>
+                No {title.toLowerCase()} found matching "{searchTerm}"
+              </div>
+            ) : (
+              filteredOptions.map(item => {
+                const isChecked = selectedValues.includes(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => handleToggle(item.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      background: isChecked ? '#eff6ff' : 'transparent',
+                      transition: 'background 0.1s ease',
+                      fontSize: '12px'
+                    }}
+                    onMouseEnter={(e) => { if (!isChecked) e.currentTarget.style.background = '#f8fafc'; }}
+                    onMouseLeave={(e) => { if (!isChecked) e.currentTarget.style.background = 'transparent'; }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => { }}
+                        style={{ cursor: 'pointer', accentColor: '#0284c7' }}
+                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
+                        <span style={{
+                          fontWeight: isChecked ? '800' : '600',
+                          color: isChecked ? '#0284c7' : '#0f172a',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {item.name}
+                        </span>
+                        {item.subtext && (
+                          <span style={{ fontSize: '11px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            ({item.subtext})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <span style={{
+                      fontSize: '10px',
+                      color: isChecked ? '#0284c7' : '#64748b',
+                      background: isChecked ? '#dbeafe' : '#f1f5f9',
+                      padding: '1px 6px',
+                      borderRadius: '8px',
+                      fontWeight: '700',
+                      marginLeft: '8px',
+                      flexShrink: 0
+                    }}>
+                      {item.count ?? 0}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }) {
+  // Clean Yarn title helper
+  const cleanYarnTitle = (rawName) => {
+    if (!rawName) return '—';
+    let str = String(rawName).trim();
+    str = str.replace(/\s*\((?:Shade:\s*)?[^)]+\)/gi, '');
+    const dashParts = str.split(/\s*[-—–]\s*/);
+    if (dashParts.length === 2) {
+      const [p1, p2] = dashParts.map(p => p.trim());
+      if (p1.toLowerCase() === p2.toLowerCase()) {
+        str = p1;
+      } else if (p1.toLowerCase().includes(p2.toLowerCase())) {
+        str = p1;
+      } else if (p2.toLowerCase().includes(p1.toLowerCase())) {
+        str = p2;
+      } else if (/^\d+$/.test(p2) && p1.includes(p2)) {
+        str = p1;
+      }
+    }
+    str = str.replace(/\b(\w+)\s+\1\b/gi, '$1');
+    return str.replace(/\s+/g, ' ').trim() || '—';
+  };
+
+  const extractShade = (i) => {
+    if (!i) return '';
+    if (i.shade && String(i.shade).trim()) return String(i.shade).trim();
+    const raw = i.cone_material_name || i.material_name || '';
+    const m = raw.match(/\(Shade:\s*([^)]+)\)/i);
+    if (m && m[1]) return m[1].trim();
+    return '';
+  };
+
+  const getShadeBadgeStyle = (shadeName) => {
+    const s = String(shadeName || '').toLowerCase().trim();
+    if (!s) return { background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' };
+    if (s === 'white' || s === 'rfd' || s === 'off white') {
+      return { background: '#ffffff', color: '#1e293b', border: '1.5px solid #cbd5e1', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' };
+    }
+    if (s === 'black') {
+      return { background: '#0f172a', color: '#ffffff', border: '1px solid #000000' };
+    }
+    if (s.includes('grey') || s.includes('gray')) {
+      return { background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' };
+    }
+    if (s.includes('navy') || s.includes('blue')) {
+      return { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' };
+    }
+    if (s.includes('red') || s.includes('maroon')) {
+      return { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' };
+    }
+    if (s.includes('green') || s.includes('olive')) {
+      return { background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' };
+    }
+    if (s.includes('yellow') || s.includes('amber') || s.includes('gold')) {
+      return { background: '#fefce8', color: '#854d0e', border: '1px solid #fef08a' };
+    }
+    if (s.includes('begie') || s.includes('beige') || s.includes('cream')) {
+      return { background: '#fdf8ee', color: '#78350f', border: '1px solid #fde68a' };
+    }
+    return { background: '#f5f3ff', color: '#6d28d9', border: '1px solid #ddd6fe' };
+  };
+
   // Data States
   const [issues, setIssues] = useState([]);
   const [returns, setReturns] = useState([]);
@@ -18,10 +374,11 @@ export default function YarnIssueDetailsView({ currentUser }) {
   // View Mode: 'ledger' | 'supervisors' | 'departments'
   const [activeView, setActiveView] = useState('ledger');
 
-  // Filters & Search
+  // Filters & Search (Multi-Select Arrays: empty means ALL / no filter)
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedSupervisor, setSelectedSupervisor] = useState('ALL');
-  const [selectedDepartment, setSelectedDepartment] = useState('ALL');
+  const [selectedSupervisors, setSelectedSupervisors] = useState([]);
+  const [selectedDepartments, setSelectedDepartments] = useState([]);
+  const [selectedYarnCodes, setSelectedYarnCodes] = useState([]);
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'PARTIAL' | 'RECONCILED'
 
   // Quick Return Modal State
@@ -87,21 +444,44 @@ export default function YarnIssueDetailsView({ currentUser }) {
     fetchData();
   }, [fetchData]);
 
-  // Combined Location Options for SearchableLocationSelect
+  // Combined Location Options for SearchableLocationSelect (Yarn Store ONLY)
   const locationOptions = useMemo(() => {
-    const list = [...warehouseLocations];
-    const seen = new Set(
-      list.map(l => (typeof l === 'string' ? l : (l.code || l.label || '')).trim().toLowerCase())
-    );
+    const yarnLocsFromDb = (warehouseLocations || [])
+      .filter(l => {
+        const wh = typeof l === 'string' ? '' : (l.warehouse || '');
+        const code = typeof l === 'string' ? l : (l.code || l.label || '');
+        return /^yarn(\s*store)?$/i.test(wh) || /^yarn(\s*store)?\s*[-–]/i.test(code);
+      })
+      .map(l => {
+        const code = typeof l === 'string' ? l : (l.code || l.label || '');
+        const cleanCode = code.replace(/^yarn\s*-\s*/i, 'Yarn Store - ');
+        return { code: cleanCode, label: cleanCode, warehouse: 'Yarn Store' };
+      });
+
+    const seen = new Set(yarnLocsFromDb.map(l => l.code.toLowerCase()));
+    const list = [...yarnLocsFromDb];
+
+    if (list.length === 0) {
+      for (let i = 1; i <= 10; i++) {
+        const defCode = `Yarn Store - RACK ${i}`;
+        list.push({ code: defCode, label: defCode, warehouse: 'Yarn Store' });
+        seen.add(defCode.toLowerCase());
+      }
+      list.push({ code: 'Yarn Store - RACK FLOOR', label: 'Yarn Store - RACK FLOOR', warehouse: 'Yarn Store' });
+      seen.add('yarn store - rack floor');
+    }
 
     (returns || []).forEach(r => {
-      const locStr = (r.return_location || '').trim();
-      if (locStr && !seen.has(locStr.toLowerCase())) {
-        seen.add(locStr.toLowerCase());
+      let locStr = (r.return_location || '').trim();
+      if (!locStr) return;
+      let cleanLoc = locStr.replace(/^(?:main\s*store|yarn)\s*[-–]\s*/i, 'Yarn Store - ');
+      if (!cleanLoc.toLowerCase().startsWith('yarn store - ')) cleanLoc = `Yarn Store - ${cleanLoc}`;
+      if (!seen.has(cleanLoc.toLowerCase())) {
+        seen.add(cleanLoc.toLowerCase());
         list.push({
-          code: locStr,
-          label: locStr,
-          warehouse: locStr.includes(' - ') ? locStr.split(' - ')[0].trim() : 'Yarn Store'
+          code: cleanLoc,
+          label: cleanLoc,
+          warehouse: 'Yarn Store'
         });
       }
     });
@@ -111,36 +491,80 @@ export default function YarnIssueDetailsView({ currentUser }) {
 
   // ── FILTERING & COMPUTATIONS (DYNAMIC TO FILTERS) ──────────────────────
 
-  // Distinct Lists for Dropdowns (always from complete dataset)
-  const distinctSupervisors = useMemo(() => {
-    const s = new Set();
+  // 1. Supervisors with issue counts
+  const supervisorOptions = useMemo(() => {
+    const counts = {};
     issues.forEach(i => {
-      const name = (i.supervisor_name || i.material_cone_detail || '').trim();
-      if (name) s.add(name);
+      const sup = (i.supervisor_name || i.material_cone_detail || '').trim();
+      if (!sup) return;
+      counts[sup] = (counts[sup] || 0) + 1;
     });
-    return Array.from(s).sort();
+    return Object.keys(counts).sort().map(name => ({
+      id: name,
+      name,
+      count: counts[name]
+    }));
   }, [issues]);
 
-  const distinctDepartments = useMemo(() => {
-    const s = new Set();
+  // 2. Departments with issue counts
+  const departmentOptions = useMemo(() => {
+    const counts = {};
     issues.forEach(i => {
-      const d = (i.department_location || '').trim();
-      if (d) s.add(d);
+      const dept = (i.department_location || '').trim();
+      if (!dept) return;
+      counts[dept] = (counts[dept] || 0) + 1;
     });
-    return Array.from(s).sort();
+    return Object.keys(counts).sort().map(name => ({
+      id: name,
+      name,
+      count: counts[name]
+    }));
   }, [issues]);
 
-  // 1. Base Filtered Issues: Filtered by Search, Supervisor, Department
+  // 3. Yarn Item Codes / Materials with issue counts
+  const yarnCodeOptions = useMemo(() => {
+    const map = {};
+    issues.forEach(i => {
+      const code = (i.cone_item_code || '').trim().toUpperCase();
+      if (!code) return;
+      if (!map[code]) {
+        map[code] = {
+          id: code,
+          name: code,
+          subtext: (i.cone_material_name || '').trim(),
+          count: 0
+        };
+      }
+      map[code].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [issues]);
+
+  // Distinct Lists for backwards compatibility
+  const distinctSupervisors = useMemo(() => supervisorOptions.map(s => s.name), [supervisorOptions]);
+  const distinctDepartments = useMemo(() => departmentOptions.map(d => d.name), [departmentOptions]);
+
+  // 1. Base Filtered Issues: Filtered by Search, Multi-Supervisor, Multi-Department, Multi-Yarn
   const baseFilteredIssues = useMemo(() => {
     return issues.filter(i => {
       const sup = (i.supervisor_name || i.material_cone_detail || '').trim();
       const dept = (i.department_location || '').trim();
+      const code = (i.cone_item_code || '').trim().toUpperCase();
 
-      // Supervisor filter
-      if (selectedSupervisor !== 'ALL' && sup !== selectedSupervisor) return false;
+      // Multi-select Supervisor filter
+      if (selectedSupervisors.length > 0 && !selectedSupervisors.includes(sup)) {
+        return false;
+      }
 
-      // Department filter
-      if (selectedDepartment !== 'ALL' && dept !== selectedDepartment) return false;
+      // Multi-select Department filter
+      if (selectedDepartments.length > 0 && !selectedDepartments.includes(dept)) {
+        return false;
+      }
+
+      // Multi-select Yarn Material filter
+      if (selectedYarnCodes.length > 0 && !selectedYarnCodes.includes(code)) {
+        return false;
+      }
 
       // Search query
       if (searchTerm.trim()) {
@@ -158,7 +582,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
 
       return true;
     });
-  }, [issues, selectedSupervisor, selectedDepartment, searchTerm]);
+  }, [issues, selectedSupervisors, selectedDepartments, selectedYarnCodes, searchTerm]);
 
   // 2. Status Counts computed on baseFilteredIssues (dynamically reflecting selected supervisor/dept/search)
   const statusCounts = useMemo(() => {
@@ -282,15 +706,20 @@ export default function YarnIssueDetailsView({ currentUser }) {
     })).sort((a, b) => b.totalPending - a.totalPending);
   }, [filteredIssues]);
 
-  // 6. Supervisor Snapshot Cards: Show all supervisors within current search & department scope
+  // 6. Supervisor Snapshot Cards: Show all supervisors within current search, supervisor, department & yarn scope
   const supervisorSnapshotList = useMemo(() => {
     const map = {};
     issues.forEach(i => {
+      const sup = (i.supervisor_name || i.material_cone_detail || 'Unassigned Supervisor').trim();
+      if (selectedSupervisors.length > 0 && !selectedSupervisors.includes(sup)) return;
+
       const dept = (i.department_location || '').trim();
-      if (selectedDepartment !== 'ALL' && dept !== selectedDepartment) return;
+      if (selectedDepartments.length > 0 && !selectedDepartments.includes(dept)) return;
+
+      const code = (i.cone_item_code || '').trim().toUpperCase();
+      if (selectedYarnCodes.length > 0 && !selectedYarnCodes.includes(code)) return;
 
       if (searchTerm.trim()) {
-        const sup = (i.supervisor_name || i.material_cone_detail || '').trim();
         const q = searchTerm.toLowerCase().trim();
         const match =
           (i.issue_no || '').toLowerCase().includes(q) ||
@@ -303,7 +732,6 @@ export default function YarnIssueDetailsView({ currentUser }) {
         if (!match) return;
       }
 
-      const sup = (i.supervisor_name || i.material_cone_detail || 'Unassigned Supervisor').trim();
       if (!map[sup]) {
         map[sup] = {
           supervisor: sup,
@@ -336,7 +764,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
       receiverList: Array.from(item.receivers),
       departmentList: Array.from(item.departments)
     })).sort((a, b) => b.totalPending - a.totalPending);
-  }, [issues, selectedDepartment, searchTerm]);
+  }, [issues, selectedSupervisors, selectedDepartments, selectedYarnCodes, searchTerm]);
 
   // 7. Grouped by Department (from filteredIssues for summaries)
   const departmentGroups = useMemo(() => {
@@ -377,7 +805,12 @@ export default function YarnIssueDetailsView({ currentUser }) {
   }, [filteredIssues]);
 
   // Active filter flag
-  const isFilterActive = searchTerm.trim() !== '' || selectedSupervisor !== 'ALL' || selectedDepartment !== 'ALL' || statusFilter !== 'ALL';
+  const isFilterActive =
+    searchTerm.trim() !== '' ||
+    selectedSupervisors.length > 0 ||
+    selectedDepartments.length > 0 ||
+    selectedYarnCodes.length > 0 ||
+    statusFilter !== 'ALL';
 
   // Live Calculated Quick Return Modal Quantity based on Empty + Partial breakdown
   const totalModalReturnQty = useMemo(() => {
@@ -459,7 +892,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
       setReturnSuccess(
         `Successfully returned ${qty} CONE (${empQty} Empty + ${partQty} Partial)! Return Slip No: ${data.returnEntry?.return_no || 'Recorded'}. Live stock updated.`
       );
-      
+
       // Refresh live records
       await fetchData();
 
@@ -518,6 +951,213 @@ export default function YarnIssueDetailsView({ currentUser }) {
     }
   };
 
+  // Download PDF Audit Report
+  const handleDownloadPDFAudit = () => {
+    try {
+      if (!filteredIssues || filteredIssues.length === 0) {
+        alert('No yarn issue records available to download.');
+        return;
+      }
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+
+      // Title & Header Information
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(180, 83, 9); // Amber-700
+      doc.text('YARN ISSUE & CONE RECONCILIATION AUDIT REPORT', 40, 36);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139); // Slate-500
+      const generatedAt = new Date().toLocaleString('en-IN');
+      doc.text(`Generated: ${generatedAt}  |  Total Records: ${filteredIssues.length}  |  Unit: CONE`, 40, 52);
+
+      // KPI Totals across filtered set
+      const totalIssued = filteredIssues.reduce((sum, it) => sum + (parseFloat(it.issue_cone_pcs) || 0), 0);
+      const totalReturned = filteredIssues.reduce((sum, it) => sum + (parseFloat(it.already_returned_pcs) || 0), 0);
+      const totalPending = filteredIssues.reduce((sum, it) => sum + Math.max(0, parseFloat(it.remaining_returnable_pcs) || 0), 0);
+      const recoveryRate = totalIssued > 0 ? ((totalReturned / totalIssued) * 100).toFixed(1) + '%' : '0%';
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Total Issued: ${totalIssued} CONE   |   Returned: ${totalReturned} CONE   |   Pending on Floor: ${totalPending} CONE   |   Recovery Rate: ${recoveryRate}`, 40, 68);
+
+      // Prepare Table Data
+      const headers = [
+        ['#', 'Issue Voucher', 'Date', 'Supervisor', 'Receiver', 'Dept', 'Item Code', 'Material Name', 'Colour / Shade', 'Issued', 'Meter', 'Returned', 'Pending', 'Status']
+      ];
+
+      const bodyData = filteredIssues.map((i, idx) => {
+        const issued = parseFloat(i.issue_cone_pcs || 0);
+        const returned = parseFloat(i.already_returned_pcs || 0);
+        const pending = Math.max(0, parseFloat(i.remaining_returnable_pcs || 0));
+        let status = 'Pending Return';
+        if (pending === 0 && returned > 0) status = '100% Reconciled';
+        else if (returned > 0 && pending > 0) status = 'Partially Returned';
+
+        const shade = extractShade(i) || '—';
+
+        return [
+          idx + 1,
+          i.issue_no || '—',
+          i.issue_date ? new Date(i.issue_date).toLocaleDateString('en-IN') : '—',
+          i.supervisor_name || i.material_cone_detail || '—',
+          i.receiver_name || '—',
+          i.department_location || '—',
+          i.cone_item_code || '—',
+          cleanYarnTitle(i.cone_material_name || i.material_name),
+          shade,
+          `${issued}`,
+          i.meter || '—',
+          `${returned}`,
+          `${pending}`,
+          status
+        ];
+      });
+
+      // Generate AutoTable with #FFEEB3 alternate rows
+      autoTable(doc, {
+        head: headers,
+        body: bodyData,
+        startY: 80,
+        margin: { left: 35, right: 35, bottom: 35 },
+        theme: 'plain',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 4.5,
+          textColor: [30, 41, 59],
+          font: 'helvetica',
+          lineWidth: 0.5,
+          lineColor: [254, 215, 170]
+        },
+        headStyles: {
+          fillColor: [245, 158, 11], // Amber-500
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          halign: 'left',
+          lineWidth: 0.5,
+          lineColor: [217, 119, 6]
+        },
+        alternateRowStyles: {
+          fillColor: [255, 238, 179] // #FFEEB3
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 24 },
+          1: { fontStyle: 'bold', cellWidth: 65 },
+          2: { halign: 'center', cellWidth: 55 },
+          3: { fontStyle: 'bold', cellWidth: 65 },
+          4: { cellWidth: 60 },
+          5: { cellWidth: 55 },
+          6: { halign: 'center', cellWidth: 55 },
+          7: { cellWidth: 85 },
+          8: { halign: 'center', cellWidth: 60 },
+          9: { halign: 'right', fontStyle: 'bold', cellWidth: 42 },
+          10: { halign: 'center', cellWidth: 50 },
+          11: { halign: 'right', textColor: [22, 163, 74], cellWidth: 46 },
+          12: { halign: 'right', textColor: [180, 83, 9], fontStyle: 'bold', cellWidth: 44 },
+          13: { halign: 'center', cellWidth: 62 }
+        },
+        didDrawPage: (data) => {
+          const pageStr = `Page ${doc.internal.getNumberOfPages()}`;
+          doc.setFontSize(8);
+          doc.setTextColor(148, 163, 184);
+          doc.text(pageStr, doc.internal.pageSize.width - 65, doc.internal.pageSize.height - 18);
+          doc.text('Confidential - Internal Yarn Production & Floor Stock Audit', 40, doc.internal.pageSize.height - 18);
+        }
+      });
+
+      doc.save(`Yarn_Issue_Reconciliation_Audit_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      alert('Failed to generate PDF: ' + err.message);
+    }
+  };
+
+  // Export to Styled Excel with #FFEEB3 & White Alternate Row Color Scheme
+  const handleExportStyledAuditExcel = () => {
+    try {
+      const rowsHtml = filteredIssues.map((i, index) => {
+        const issued = parseFloat(i.issue_cone_pcs || 0);
+        const returned = parseFloat(i.already_returned_pcs || 0);
+        const pending = Math.max(0, parseFloat(i.remaining_returnable_pcs || 0));
+        let status = 'Pending Return';
+        if (pending === 0 && returned > 0) status = '100% Reconciled';
+        else if (returned > 0 && pending > 0) status = 'Partially Returned';
+
+        return `
+          <tr style="background-color: ${index % 2 === 0 ? '#ffffff' : '#FFEEB3'};">
+            <td style="text-align: center; border: 1px solid #d1d5db; padding: 6px;">${index + 1}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold; color: #0284c7;">${i.issue_no || ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center;">${i.issue_date ? new Date(i.issue_date).toLocaleDateString('en-IN') : ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold;">${i.supervisor_name || i.material_cone_detail || '—'}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px;">${i.receiver_name || ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px;">${i.department_location || '—'}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; font-family: monospace;">${i.cone_item_code || ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold;">${i.cone_material_name || ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold;">${issued}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: #16a34a;">${returned}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: ${pending > 0 ? '#dc2626' : '#16a34a'};">${pending}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center; font-weight: bold;">${issued > 0 ? ((returned / issued) * 100).toFixed(1) + '%' : '0%'}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center; font-weight: bold;">${status}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px;">${i.issue_name || ''}</td>
+            <td style="border: 1px solid #d1d5db; padding: 6px;">${i.remarks || ''}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const excelHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Cone Audit</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+        </head>
+        <body style="font-family: Arial, sans-serif;">
+          <table style="border-collapse: collapse; width: 100%;">
+            <tr>
+              <th colspan="15" style="background-color: #ea580c; color: #ffffff; font-size: 16px; font-weight: bold; text-align: center; padding: 14px; border: 1px solid #c2410c;">
+                YARN ISSUE & CONE RECONCILIATION AUDIT REPORT
+              </th>
+            </tr>
+            <tr style="background-color: #f59e0b; color: #ffffff; font-size: 11px; font-weight: bold; text-align: left;">
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">#</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">ISSUE VOUCHER</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">ISSUE DATE</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">SUPERVISOR NAME</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">RECEIVER (STAFF)</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">DEPARTMENT</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">YARN ITEM CODE</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">YARN MATERIAL NAME</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">ISSUED (PCS)</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">RETURNED (PCS)</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">PENDING (PCS)</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">RECOVERY %</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">RECONCILIATION</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">ISSUED BY</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">REMARKS</th>
+            </tr>
+            ${rowsHtml}
+          </table>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Yarn_Cone_Audit_Report_${new Date().toISOString().slice(0, 10)}.xls`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Error exporting audit report: ' + err.message);
+    }
+  };
+
   // Returns for the History Modal
   const issueReturnsHistory = useMemo(() => {
     if (!historyModalIssue) return [];
@@ -529,70 +1169,52 @@ export default function YarnIssueDetailsView({ currentUser }) {
       {/* ── HEADER ──────────────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
         background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.07) 100%)',
-        padding: '22px 28px',
+        padding: '16px 20px',
         borderRadius: '16px',
         border: '1px solid rgba(14, 165, 233, 0.25)',
         boxShadow: '0 4px 14px rgba(14, 165, 233, 0.06)'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '14px',
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="yarn-header-icon-box" style={{
             background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             color: '#fff',
-            boxShadow: '0 8px 18px rgba(2, 132, 199, 0.28)',
-            flexShrink: 0
+            boxShadow: '0 6px 14px rgba(2, 132, 199, 0.28)'
           }}>
-            <Scale size={28} />
+            <Scale size={24} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>
-                Yarn Issue Details & Cone Reconciliation
-              </h1>
-              <span style={{
-                fontSize: '11px',
-                fontWeight: '800',
-                padding: '4px 10px',
-                borderRadius: '9999px',
-                backgroundColor: '#dcfce7',
-                color: '#15803d',
-                border: '1px solid #bbf7d0',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
-                <Sparkles size={13} />
-                Issued Yarn = Return Yarn (100% Reuse Target)
-              </span>
-            </div>
-            <p style={{ margin: '4px 0 0', fontSize: '0.86rem', color: 'var(--text-muted, #64748b)' }}>
-              Supervisor-wise floor tracking & cone return balance. Cones hold yarn for stitching/packing; empty spools must return to store for reuse.
-            </p>
+            <h1 className="yarn-header-title">
+              Yarn Issue Details & Cone Reconciliation
+            </h1>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="yarn-tablet-header-actions">
+          <button
+            onClick={handleDownloadPDFAudit}
+            className="yarn-touch-btn"
+            style={{
+              border: '1.5px solid #dc2626',
+              background: '#fef2f2',
+              color: '#b91c1c',
+              boxShadow: '0 1px 3px rgba(220, 38, 38, 0.1)'
+            }}
+            title="Download PDF Audit Report"
+          >
+            <FileText size={14} />
+            <span>PDF Download</span>
+          </button>
+
           <button
             onClick={handleExportExcel}
             className="yarn-touch-btn"
             style={{
-              padding: '9px 16px',
-              borderRadius: '10px',
               border: '1px solid #059669',
               background: '#ecfdf5',
-              color: '#047857',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
+              color: '#047857'
             }}
           >
-            <Download size={15} />
+            <Download size={14} />
             <span>Export Excel</span>
           </button>
 
@@ -601,17 +1223,11 @@ export default function YarnIssueDetailsView({ currentUser }) {
             disabled={loading}
             className="yarn-touch-btn"
             style={{
-              padding: '9px 16px',
-              borderRadius: '10px',
               border: '1px solid var(--border-color, #cbd5e1)',
-              background: 'var(--card-bg, #fff)',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+              background: 'var(--card-bg, #fff)'
             }}
           >
-            <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
+            <RefreshCw size={14} className={loading ? 'spin-animation' : ''} />
             <span>Refresh</span>
           </button>
         </div>
@@ -626,10 +1242,10 @@ export default function YarnIssueDetailsView({ currentUser }) {
         marginBottom: '16px',
         boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
       }}>
-        {/* Top bar: View Modes + Quick Status Filter Tabs */}
+        {/* Top bar: Quick Status Filter Tabs */}
         <div style={{
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '12px',
@@ -637,72 +1253,6 @@ export default function YarnIssueDetailsView({ currentUser }) {
           paddingBottom: '14px',
           marginBottom: '14px'
         }}>
-          {/* Main View Mode Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => setActiveView('ledger')}
-              className="yarn-touch-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                background: activeView === 'ledger' ? '#0284c7' : '#f1f5f9',
-                color: activeView === 'ledger' ? '#fff' : '#475569',
-                fontSize: '12.5px',
-                fontWeight: '700',
-                cursor: 'pointer'
-              }}
-            >
-              <FileText size={15} />
-              <span>Issue Voucher Ledger ({filteredIssues.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveView('supervisors')}
-              className="yarn-touch-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                background: activeView === 'supervisors' ? '#0284c7' : '#f1f5f9',
-                color: activeView === 'supervisors' ? '#fff' : '#475569',
-                fontSize: '12.5px',
-                fontWeight: '700',
-                cursor: 'pointer'
-              }}
-            >
-              <User size={15} />
-              <span>Supervisor Summary ({supervisorGroups.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveView('departments')}
-              className="yarn-touch-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                background: activeView === 'departments' ? '#0284c7' : '#f1f5f9',
-                color: activeView === 'departments' ? '#fff' : '#475569',
-                fontSize: '12.5px',
-                fontWeight: '700',
-                cursor: 'pointer'
-              }}
-            >
-              <Building size={15} />
-              <span>Department Summary ({departmentGroups.length})</span>
-            </button>
-          </div>
-
           {/* Quick Status Filter Pill Buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <button
@@ -775,10 +1325,10 @@ export default function YarnIssueDetailsView({ currentUser }) {
           </div>
         </div>
 
-        {/* Search & Dropdown Filters Row */}
+        {/* Search & Multi-Select Dropdown Filters Row */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
           gap: '12px',
           alignItems: 'center'
         }}>
@@ -787,7 +1337,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
             <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input
               type="text"
-              placeholder="Search voucher, supervisor, receiver, code..."
+              placeholder="Search voucher, receiver, remarks..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="yarn-touch-input"
@@ -806,57 +1356,38 @@ export default function YarnIssueDetailsView({ currentUser }) {
             />
           </div>
 
-          {/* Supervisor Filter */}
-          <div>
-            <select
-              value={selectedSupervisor}
-              onChange={(e) => setSelectedSupervisor(e.target.value)}
-              className="yarn-touch-input"
-              style={{
-                width: '100%',
-                height: '40px',
-                padding: '0 12px',
-                borderRadius: '8px',
-                border: selectedSupervisor !== 'ALL' ? '1.5px solid #0284c7' : '1px solid var(--border-color, #cbd5e1)',
-                background: selectedSupervisor !== 'ALL' ? '#f0f9ff' : 'var(--card-bg, #fff)',
-                color: selectedSupervisor !== 'ALL' ? '#0369a1' : 'var(--text-main, #0f172a)',
-                fontSize: '13px',
-                fontWeight: selectedSupervisor !== 'ALL' ? '700' : 'normal',
-                boxSizing: 'border-box'
-              }}
-            >
-              <option value="ALL">All Supervisors ({distinctSupervisors.length})</option>
-              {distinctSupervisors.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
+          {/* Supervisor Multi-Select Filter */}
+          <FilterMultiSelectDropdown
+            title="Supervisors"
+            icon={User}
+            options={supervisorOptions}
+            selectedValues={selectedSupervisors}
+            onChange={setSelectedSupervisors}
+            placeholder="Search supervisors..."
+            totalRecordCount={issues.length}
+          />
 
-          {/* Department Filter */}
-          <div>
-            <select
-              value={selectedDepartment}
-              onChange={(e) => setSelectedDepartment(e.target.value)}
-              className="yarn-touch-input"
-              style={{
-                width: '100%',
-                height: '40px',
-                padding: '0 12px',
-                borderRadius: '8px',
-                border: selectedDepartment !== 'ALL' ? '1.5px solid #0284c7' : '1px solid var(--border-color, #cbd5e1)',
-                background: selectedDepartment !== 'ALL' ? '#f0f9ff' : 'var(--card-bg, #fff)',
-                color: selectedDepartment !== 'ALL' ? '#0369a1' : 'var(--text-main, #0f172a)',
-                fontSize: '13px',
-                fontWeight: selectedDepartment !== 'ALL' ? '700' : 'normal',
-                boxSizing: 'border-box'
-              }}
-            >
-              <option value="ALL">All Departments ({distinctDepartments.length})</option>
-              {distinctDepartments.map(d => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
+          {/* Department Multi-Select Filter */}
+          <FilterMultiSelectDropdown
+            title="Departments"
+            icon={Building}
+            options={departmentOptions}
+            selectedValues={selectedDepartments}
+            onChange={setSelectedDepartments}
+            placeholder="Search departments..."
+            totalRecordCount={issues.length}
+          />
+
+          {/* Yarn Material Multi-Select Filter */}
+          <FilterMultiSelectDropdown
+            title="Yarn Materials"
+            icon={Disc}
+            options={yarnCodeOptions}
+            selectedValues={selectedYarnCodes}
+            onChange={setSelectedYarnCodes}
+            placeholder="Search code or yarn..."
+            totalRecordCount={issues.length}
+          />
 
           {/* Reset Filters Button */}
           {isFilterActive && (
@@ -864,8 +1395,9 @@ export default function YarnIssueDetailsView({ currentUser }) {
               <button
                 onClick={() => {
                   setSearchTerm('');
-                  setSelectedSupervisor('ALL');
-                  setSelectedDepartment('ALL');
+                  setSelectedSupervisors([]);
+                  setSelectedDepartments([]);
+                  setSelectedYarnCodes([]);
                   setStatusFilter('ALL');
                 }}
                 className="yarn-touch-btn"
@@ -910,8 +1442,8 @@ export default function YarnIssueDetailsView({ currentUser }) {
             <Filter size={14} /> Filtered View: Showing {filteredIssues.length} of {issues.length} records
           </span>
 
-          {selectedSupervisor !== 'ALL' && (
-            <span style={{
+          {selectedSupervisors.map(sup => (
+            <span key={sup} style={{
               background: '#fff',
               border: '1px solid #93c5fd',
               borderRadius: '6px',
@@ -922,13 +1454,13 @@ export default function YarnIssueDetailsView({ currentUser }) {
               alignItems: 'center',
               gap: '5px'
             }}>
-              Supervisor: {selectedSupervisor}
-              <X size={12} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => setSelectedSupervisor('ALL')} />
+              Supervisor: {sup}
+              <X size={12} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => setSelectedSupervisors(prev => prev.filter(x => x !== sup))} />
             </span>
-          )}
+          ))}
 
-          {selectedDepartment !== 'ALL' && (
-            <span style={{
+          {selectedDepartments.map(dept => (
+            <span key={dept} style={{
               background: '#fff',
               border: '1px solid #93c5fd',
               borderRadius: '6px',
@@ -939,10 +1471,27 @@ export default function YarnIssueDetailsView({ currentUser }) {
               alignItems: 'center',
               gap: '5px'
             }}>
-              Dept: {selectedDepartment}
-              <X size={12} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => setSelectedDepartment('ALL')} />
+              Dept: {dept}
+              <X size={12} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => setSelectedDepartments(prev => prev.filter(x => x !== dept))} />
             </span>
-          )}
+          ))}
+
+          {selectedYarnCodes.map(code => (
+            <span key={code} style={{
+              background: '#fff',
+              border: '1px solid #93c5fd',
+              borderRadius: '6px',
+              padding: '3px 8px',
+              fontWeight: '700',
+              color: '#1d4ed8',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px'
+            }}>
+              Yarn: {code}
+              <X size={12} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => setSelectedYarnCodes(prev => prev.filter(x => x !== code))} />
+            </span>
+          ))}
 
           {statusFilter !== 'ALL' && (
             <span style={{
@@ -981,8 +1530,9 @@ export default function YarnIssueDetailsView({ currentUser }) {
           <button
             onClick={() => {
               setSearchTerm('');
-              setSelectedSupervisor('ALL');
-              setSelectedDepartment('ALL');
+              setSelectedSupervisors([]);
+              setSelectedDepartments([]);
+              setSelectedYarnCodes([]);
               setStatusFilter('ALL');
             }}
             style={{
@@ -1001,209 +1551,138 @@ export default function YarnIssueDetailsView({ currentUser }) {
         </div>
       )}
 
-      {/* ── MOTIVE & FORMULA BANNER ───────────────────────────────────────── */}
-      <div style={{
-        marginBottom: '20px',
-        padding: '14px 20px',
-        borderRadius: '12px',
-        background: 'linear-gradient(90deg, #f0fdf4 0%, #eff6ff 100%)',
-        border: '1px solid #bbf7d0',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '50%',
-            background: '#16a34a',
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0
-          }}>
-            <RotateCcw size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: '800', color: '#166534' }}>
-              CONE RECYCLING & REUSE MOTIVE:
-            </div>
-            <div style={{ fontSize: '12px', color: '#334155', marginTop: '2px' }}>
-              Thread is consumed on sewing & packing lines. The plastic/paper <strong>Cones are strictly reusable</strong> and must be returned to the store: 
-              <span style={{ fontWeight: '700', color: '#0369a1', marginLeft: '6px' }}>
-                Issued Cones ({metrics.totalIssued}) = Returned Cones ({metrics.totalReturned}) + Outstanding on Floor ({metrics.totalPending})
-              </span>
-            </div>
-          </div>
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{
-            fontSize: '11px',
-            fontWeight: '700',
-            padding: '4px 10px',
-            borderRadius: '6px',
-            background: '#dbeafe',
-            color: '#1d4ed8'
-          }}>
-            Unit: CONE (Fixed)
-          </span>
-          <span style={{
-            fontSize: '11px',
-            fontWeight: '700',
-            padding: '4px 10px',
-            borderRadius: '6px',
-            background: metrics.totalPending === 0 ? '#dcfce7' : '#fee2e2',
-            color: metrics.totalPending === 0 ? '#15803d' : '#b91c1c'
-          }}>
-            {metrics.totalPending === 0 ? '✓ 100% Floor Recovered' : `⚠ ${metrics.totalPending} Cones On Floor`}
-          </span>
-        </div>
-      </div>
 
       {/* ── KPI METRICS CARDS ───────────────────────────────────────────── */}
-      <div className="yarn-tablet-kpis" style={{ marginBottom: '24px' }}>
+      <div className="yarn-tablet-kpis" style={{ marginBottom: '20px' }}>
         {/* Total Issued */}
         <div style={{
           background: 'var(--card-bg, #fff)',
-          padding: '18px 20px',
-          borderRadius: '14px',
+          padding: '14px 18px',
+          borderRadius: '12px',
           border: '1px solid var(--border-color, #e2e8f0)',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
           position: 'relative',
           overflow: 'hidden'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Total Cones Issued
               </div>
-              <div style={{ fontSize: '26px', fontWeight: '900', color: '#0284c7', marginTop: '6px' }}>
-                {metrics.totalIssued} <span style={{ fontSize: '13px', fontWeight: '700', color: '#64748b' }}>CONE</span>
-              </div>
-              <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '4px' }}>
-                Across {metrics.totalVouchers} issue vouchers
+              <div style={{ fontSize: '22px', fontWeight: '700', color: '#0284c7', marginTop: '4px', lineHeight: '1.2' }}>
+                {metrics.totalIssued} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>CONE</span>
               </div>
             </div>
             <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: '#e0f2fe',
+              width: '38px',
+              height: '38px',
+              borderRadius: '9px',
+              background: '#eff6ff',
               color: '#0284c7',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-              <Send size={20} />
+              <Send size={18} />
             </div>
           </div>
-          <div style={{ height: '3px', background: '#0284c7', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
+          <div style={{ height: '2.5px', background: '#0284c7', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
         </div>
 
         {/* Total Returned */}
         <div style={{
           background: 'var(--card-bg, #fff)',
-          padding: '18px 20px',
-          borderRadius: '14px',
+          padding: '14px 18px',
+          borderRadius: '12px',
           border: '1px solid var(--border-color, #e2e8f0)',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
           position: 'relative',
           overflow: 'hidden'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Cones Returned (Store)
               </div>
-              <div style={{ fontSize: '26px', fontWeight: '900', color: '#16a34a', marginTop: '6px' }}>
-                {metrics.totalReturned} <span style={{ fontSize: '13px', fontWeight: '700', color: '#64748b' }}>CONE</span>
-              </div>
-              <div style={{ fontSize: '11.5px', color: '#16a34a', fontWeight: '700', marginTop: '4px' }}>
-                ✓ Recovered & Ready for Reuse
+              <div style={{ fontSize: '22px', fontWeight: '700', color: '#16a34a', marginTop: '4px', lineHeight: '1.2' }}>
+                {metrics.totalReturned} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>CONE</span>
               </div>
             </div>
             <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: '#dcfce7',
+              width: '38px',
+              height: '38px',
+              borderRadius: '9px',
+              background: '#f0fdf4',
               color: '#16a34a',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-              <RotateCcw size={20} />
+              <RotateCcw size={18} />
             </div>
           </div>
-          <div style={{ height: '3px', background: '#16a34a', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
+          <div style={{ height: '2.5px', background: '#16a34a', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
         </div>
 
         {/* Outstanding Pending on Floor */}
         <div style={{
           background: 'var(--card-bg, #fff)',
-          padding: '18px 20px',
-          borderRadius: '14px',
+          padding: '14px 18px',
+          borderRadius: '12px',
           border: '1px solid var(--border-color, #e2e8f0)',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
           position: 'relative',
           overflow: 'hidden'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Cones Pending on Floor
               </div>
-              <div style={{ fontSize: '26px', fontWeight: '900', color: metrics.totalPending > 0 ? '#ea580c' : '#16a34a', marginTop: '6px' }}>
-                {metrics.totalPending} <span style={{ fontSize: '13px', fontWeight: '700', color: '#64748b' }}>CONE</span>
-              </div>
-              <div style={{ fontSize: '11.5px', color: metrics.totalPending > 0 ? '#c2410c' : '#16a34a', fontWeight: '700', marginTop: '4px' }}>
-                {metrics.totalPending > 0 ? `⚠ Due from supervisors & lines` : `All issued cones returned!`}
+              <div style={{ fontSize: '22px', fontWeight: '700', color: metrics.totalPending > 0 ? '#ea580c' : '#16a34a', marginTop: '4px', lineHeight: '1.2' }}>
+                {metrics.totalPending} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>CONE</span>
               </div>
             </div>
             <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: metrics.totalPending > 0 ? '#ffedd5' : '#dcfce7',
+              width: '38px',
+              height: '38px',
+              borderRadius: '9px',
+              background: metrics.totalPending > 0 ? '#fff7ed' : '#f0fdf4',
               color: metrics.totalPending > 0 ? '#ea580c' : '#16a34a',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-              <AlertTriangle size={20} />
+              <AlertTriangle size={18} />
             </div>
           </div>
-          <div style={{ height: '3px', background: metrics.totalPending > 0 ? '#ea580c' : '#16a34a', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
+          <div style={{ height: '2.5px', background: metrics.totalPending > 0 ? '#ea580c' : '#16a34a', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
         </div>
 
         {/* Recovery Rate */}
         <div style={{
           background: 'var(--card-bg, #fff)',
-          padding: '18px 20px',
-          borderRadius: '14px',
+          padding: '14px 18px',
+          borderRadius: '12px',
           border: '1px solid var(--border-color, #e2e8f0)',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
           position: 'relative',
           overflow: 'hidden'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Cone Recovery Rate
               </div>
-              <div style={{ fontSize: '26px', fontWeight: '900', color: '#4f46e5', marginTop: '6px' }}>
+              <div style={{ fontSize: '22px', fontWeight: '700', color: '#4f46e5', marginTop: '4px', lineHeight: '1.2' }}>
                 {metrics.recoveryRate}%
               </div>
               <div style={{
                 marginTop: '6px',
-                height: '6px',
-                width: '120px',
-                borderRadius: '3px',
+                height: '4px',
+                width: '100px',
+                borderRadius: '2px',
                 backgroundColor: '#e2e8f0',
                 overflow: 'hidden'
               }}>
@@ -1216,19 +1695,19 @@ export default function YarnIssueDetailsView({ currentUser }) {
               </div>
             </div>
             <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: '#e0e7ff',
+              width: '38px',
+              height: '38px',
+              borderRadius: '9px',
+              background: '#f5f3ff',
               color: '#4f46e5',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}>
-              <TrendingUp size={20} />
+              <TrendingUp size={18} />
             </div>
           </div>
-          <div style={{ height: '3px', background: '#4f46e5', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
+          <div style={{ height: '2.5px', background: '#4f46e5', position: 'absolute', bottom: 0, left: 0, right: 0 }} />
         </div>
       </div>
 
@@ -1242,14 +1721,27 @@ export default function YarnIssueDetailsView({ currentUser }) {
         boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <User size={18} color="#0284c7" />
             <h2 style={{ fontSize: '15px', fontWeight: '800', margin: 0 }}>
               Supervisor Floor Accountability (Floor Cones Holding)
             </h2>
+            {selectedSupervisors.length > 0 && (
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                padding: '2px 8px',
+                borderRadius: '9999px',
+                background: '#e0f2fe',
+                color: '#0369a1',
+                border: '1px solid #bae6fd'
+              }}>
+                Filtered: {supervisorSnapshotList.length} Selected
+              </span>
+            )}
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)' }}>
-            Click any supervisor to filter the ledger below
+            {selectedSupervisors.length > 0 ? 'Showing cards for selected supervisors' : 'Click any supervisor to filter the ledger below'}
           </div>
         </div>
 
@@ -1264,14 +1756,18 @@ export default function YarnIssueDetailsView({ currentUser }) {
             </div>
           ) : (
             supervisorSnapshotList.map(sg => {
-              const isSelected = selectedSupervisor === sg.supervisor;
+              const isSelected = selectedSupervisors.includes(sg.supervisor);
               const isFullyReconciled = sg.totalPending === 0;
 
               return (
                 <div
                   key={sg.supervisor}
                   onClick={() => {
-                    setSelectedSupervisor(isSelected ? 'ALL' : sg.supervisor);
+                    setSelectedSupervisors(prev =>
+                      prev.includes(sg.supervisor)
+                        ? prev.filter(x => x !== sg.supervisor)
+                        : [...prev, sg.supervisor]
+                    );
                     setActiveView('ledger');
                   }}
                   style={{
@@ -1406,25 +1902,26 @@ export default function YarnIssueDetailsView({ currentUser }) {
             </div>
           </div>
 
-          <div className="yarn-tablet-table-wrapper">
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+          <div className="yarn-tablet-table-wrapper" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%', border: '1.5px solid #f59e0b', borderRadius: '10px' }}>
+            <table style={{ width: '100%', minWidth: '1320px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Issue Voucher</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Supervisor Name</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Receiver & Dept</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Yarn Material</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Issued (PCS)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Returned (PCS)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Pending (PCS)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Reconciliation</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Actions</th>
+                <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Issue Voucher</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Supervisor Name</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Receiver & Dept</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Yarn Material</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', width: '120px', whiteSpace: 'nowrap', fontSize: '11px' }}>Colour / Shade</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Issued (PCS)</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Returned (PCS)</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Pending (PCS)</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', textAlign: 'center', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Reconciliation</th>
+                  <th style={{ padding: '8px 10px', fontWeight: '800', textAlign: 'center', whiteSpace: 'nowrap', fontSize: '11px' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredIssues.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '40px 16px', color: '#94a3b8' }}>
+                    <td colSpan={10} style={{ textAlign: 'center', padding: '40px 16px', color: '#94a3b8' }}>
                       <AlertCircle size={32} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
                       <div>No yarn issue records found matching your filters.</div>
                     </td>
@@ -1443,111 +1940,147 @@ export default function YarnIssueDetailsView({ currentUser }) {
                       <tr
                         key={i.id || i.issue_no || idx}
                         style={{
-                          borderBottom: '1px solid #f1f5f9',
-                          background: idx % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.6)',
-                          transition: 'background 0.15s ease'
+                          borderBottom: '1px solid #fed7aa',
+                          background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
+                          transition: 'background-color 0.15s ease'
                         }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
                       >
                         {/* Issue Voucher & Date */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: '800', color: '#0284c7', fontFamily: 'monospace', fontSize: '13.5px' }}>
+                        <td style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>
                             {i.issue_no}
                           </div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                          <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '1px' }}>
                             <Clock size={11} />
                             {i.issue_date ? new Date(i.issue_date).toLocaleDateString('en-IN') : '—'}
                           </div>
                         </td>
 
                         {/* Supervisor Name */}
-                        <td style={{ padding: '14px 16px' }}>
+                        <td style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <div style={{
-                              width: '28px',
-                              height: '28px',
+                              width: '24px',
+                              height: '24px',
                               borderRadius: '50%',
-                              background: '#e0f2fe',
-                              color: '#0369a1',
+                              background: '#f1f5f9',
+                              color: '#475569',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               fontSize: '11px',
-                              fontWeight: '800',
+                              fontWeight: '600',
                               flexShrink: 0
                             }}>
                               {supName.charAt(0).toUpperCase()}
                             </div>
                             <div>
-                              <div style={{ fontWeight: '800', color: '#0f172a' }}>{supName}</div>
-                              <div style={{ fontSize: '11px', color: '#64748b' }}>Floor Incharge</div>
+                              <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>{supName}</div>
+                              <div style={{ fontSize: '10.5px', color: '#64748b' }}>Floor Incharge</div>
                             </div>
                           </div>
                         </td>
 
                         {/* Receiver & Dept */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: '700', color: '#334155' }}>
+                        <td style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>
                             {i.receiver_name}
                           </div>
-                          <div style={{ fontSize: '11px', color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '1px' }}>
                             <Building size={11} />
                             {i.department_location || 'Production'}
                           </div>
                         </td>
 
                         {/* Yarn Material */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: '700', color: '#0f172a' }}>
-                            {i.cone_material_name || 'Yarn Material'}
+                        <td style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>
+                            {cleanYarnTitle(i.cone_material_name || i.material_name)}
                           </div>
-                          <div style={{ fontSize: '11px', fontFamily: 'monospace', color: '#0369a1', marginTop: '2px' }}>
+                          <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '500', marginTop: '1px' }}>
                             {i.cone_item_code}
                           </div>
                         </td>
 
+                        {/* Colour / Shade */}
+                        <td style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          {(() => {
+                            const sh = extractShade(i);
+                            if (!sh) return <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>—</span>;
+                            const s = sh.toLowerCase();
+                            const dotColor = (s === 'white' || s === 'rfd' || s === 'off white')
+                              ? '#94a3b8'
+                              : (s === 'black' ? '#0f172a' : (s.includes('blue') ? '#2563eb' : (s.includes('grey') || s.includes('gray') ? '#64748b' : (s.includes('red') ? '#dc2626' : (s.includes('green') ? '#16a34a' : '#475569')))));
+                            return (
+                              <div style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                fontSize: '12px',
+                                fontWeight: '600',
+                                color: '#1e293b'
+                              }}>
+                                <span style={{
+                                  width: '8px',
+                                  height: '8px',
+                                  borderRadius: '50%',
+                                  backgroundColor: dotColor,
+                                  border: (s === 'white' || s === 'rfd' || s === 'off white') ? '1px solid #cbd5e1' : '1px solid rgba(0,0,0,0.15)',
+                                  flexShrink: 0
+                                }} />
+                                <span>{sh}</span>
+                              </div>
+                            );
+                          })()}
+                        </td>
+
                         {/* Issued PCS */}
-                        <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                          <div style={{ fontWeight: '800', color: '#0284c7', fontSize: '14px' }}>
+                        <td style={{ padding: '8px 12px', textAlign: 'right', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>
                             {issued}
                           </div>
-                          <div style={{ fontSize: '10.5px', color: '#64748b' }}>CONE</div>
+                          <div style={{ fontSize: '10.5px', color: '#64748b' }}>
+                            CONE {i.meter ? `• ${i.meter}` : ''}
+                          </div>
                         </td>
 
                         {/* Returned PCS */}
-                        <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                          <div style={{ fontWeight: '800', color: '#16a34a', fontSize: '14px' }}>
+                        <td style={{ padding: '8px 12px', textAlign: 'right', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '600', color: '#1e293b', fontSize: '12px' }}>
                             {returned}
                           </div>
                           <div style={{ fontSize: '10.5px', color: '#64748b' }}>CONE</div>
                         </td>
 
                         {/* Pending PCS */}
-                        <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                        <td style={{ padding: '8px 12px', textAlign: 'right', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
                           <div style={{
-                            fontWeight: '900',
-                            color: pending > 0 ? '#ea580c' : '#16a34a',
-                            fontSize: '14.5px'
+                            fontWeight: '600',
+                            color: pending > 0 ? '#b45309' : '#15803d',
+                            fontSize: '12px'
                           }}>
                             {pending}
                           </div>
-                          <div style={{ fontSize: '10.5px', color: pending > 0 ? '#c2410c' : '#16a34a', fontWeight: '700' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '500' }}>
                             {pending > 0 ? 'ON FLOOR' : 'RECOVERED'}
                           </div>
                         </td>
 
                         {/* Reconciliation Status Badge & Progress */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                        <td style={{ padding: '8px 12px', textAlign: 'center', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>
                           {isFullyReconciled ? (
                             <span style={{
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px',
-                              padding: '3px 10px',
-                              borderRadius: '9999px',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
                               background: '#dcfce7',
                               color: '#15803d',
                               fontSize: '11px',
-                              fontWeight: '800'
+                              fontWeight: '600'
                             }}>
                               <CheckCircle2 size={12} />
                               100% Reconciled
@@ -1558,17 +2091,17 @@ export default function YarnIssueDetailsView({ currentUser }) {
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '4px',
-                                padding: '3px 10px',
-                                borderRadius: '9999px',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
                                 background: '#fef3c7',
                                 color: '#b45309',
                                 fontSize: '11px',
-                                fontWeight: '800'
+                                fontWeight: '600'
                               }}>
                                 <Clock size={12} />
                                 {recoveryPct}% Returned
                               </span>
-                              <div style={{ width: '80px', height: '4px', backgroundColor: '#e2e8f0', borderRadius: '2px', margin: '4px auto 0', overflow: 'hidden' }}>
+                              <div style={{ width: '70px', height: '3px', backgroundColor: '#e2e8f0', borderRadius: '2px', margin: '3px auto 0', overflow: 'hidden' }}>
                                 <div style={{ width: `${recoveryPct}%`, height: '100%', backgroundColor: '#f59e0b' }} />
                               </div>
                             </div>
@@ -1577,12 +2110,12 @@ export default function YarnIssueDetailsView({ currentUser }) {
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px',
-                              padding: '3px 10px',
-                              borderRadius: '9999px',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
                               background: '#fee2e2',
                               color: '#b91c1c',
                               fontSize: '11px',
-                              fontWeight: '800'
+                              fontWeight: '600'
                             }}>
                               <AlertTriangle size={12} />
                               Pending Return
@@ -1591,48 +2124,51 @@ export default function YarnIssueDetailsView({ currentUser }) {
                         </td>
 
                         {/* Actions */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                        <td style={{ padding: '8px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                             {pending > 0 ? (
                               <button
                                 onClick={() => {
-                                  setReturnModalIssue(i);
-                                  setReturnedByName(i.receiver_name || '');
-                                  setReturnQty(String(pending));
-                                  setEmptyReturnQty('');
-                                  setPartialReturnQty('');
-                                  setReturnError('');
-                                  setReturnSuccess('');
+                                  if (onNavigateToReturn) {
+                                    onNavigateToReturn(i);
+                                  } else {
+                                    setReturnModalIssue(i);
+                                    setReturnedByName(i.receiver_name || '');
+                                    setReturnQty(String(pending));
+                                    setEmptyReturnQty('');
+                                    setPartialReturnQty('');
+                                    setReturnError('');
+                                    setReturnSuccess('');
+                                  }
                                 }}
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px',
-                                  padding: '6px 12px',
-                                  borderRadius: '8px',
+                                  padding: '4px 9px',
+                                  borderRadius: '6px',
                                   border: '1px solid #16a34a',
                                   background: '#16a34a',
                                   color: '#fff',
-                                  fontSize: '11.5px',
-                                  fontWeight: '800',
-                                  cursor: 'pointer',
-                                  boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)'
+                                  fontSize: '11px',
+                                  fontWeight: '600',
+                                  cursor: 'pointer'
                                 }}
                                 title="Record empty cone return from floor"
                               >
-                                <RotateCcw size={12} />
+                                <RotateCcw size={11} />
                                 <span>Return Cones</span>
                               </button>
                             ) : (
                               <span style={{
                                 fontSize: '11px',
                                 color: '#16a34a',
-                                fontWeight: '700',
+                                fontWeight: '600',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px'
                               }}>
-                                <Check size={13} /> Complete
+                                <Check size={12} /> Complete
                               </span>
                             )}
 
@@ -1640,13 +2176,13 @@ export default function YarnIssueDetailsView({ currentUser }) {
                               <button
                                 onClick={() => setHistoryModalIssue(i)}
                                 style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--border-color, #cbd5e1)',
-                                  background: 'var(--card-bg, #fff)',
+                                  padding: '4px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #cbd5e1',
+                                  background: '#fff',
                                   color: '#475569',
-                                  fontSize: '11.5px',
-                                  fontWeight: '700',
+                                  fontSize: '11px',
+                                  fontWeight: '600',
                                   cursor: 'pointer'
                                 }}
                                 title="View return receipts for this issue"
@@ -1697,22 +2233,22 @@ export default function YarnIssueDetailsView({ currentUser }) {
           <div className="yarn-tablet-table-wrapper">
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Supervisor</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Vouchers</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Departments Served</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Total Issued</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Total Returned</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Outstanding Pending</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Recovery %</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Floor Status</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Filter</th>
+                <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Supervisor</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Vouchers</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Departments Served</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Total Issued</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Total Returned</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Outstanding Pending</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'center', borderRight: '1px solid #fde68a' }}>Recovery %</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'center', borderRight: '1px solid #fde68a' }}>Floor Status</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'center' }}>Filter</th>
                 </tr>
               </thead>
               <tbody>
                 {supervisorGroups.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '40px 16px', color: '#94a3b8' }}>
+                    <td colSpan={10} style={{ textAlign: 'center', padding: '40px 16px', color: '#94a3b8' }}>
                       No supervisors found.
                     </td>
                   </tr>
@@ -1724,9 +2260,12 @@ export default function YarnIssueDetailsView({ currentUser }) {
                       <tr
                         key={sg.supervisor}
                         style={{
-                          borderBottom: '1px solid #f1f5f9',
-                          background: idx % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.6)'
+                          borderBottom: '1px solid #fed7aa',
+                          background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
+                          transition: 'background-color 0.15s ease'
                         }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
                       >
                         <td style={{ padding: '14px 16px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1814,7 +2353,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
                         <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                           <button
                             onClick={() => {
-                              setSelectedSupervisor(sg.supervisor);
+                              setSelectedSupervisors([sg.supervisor]);
                               setActiveView('ledger');
                             }}
                             style={{
@@ -1871,15 +2410,15 @@ export default function YarnIssueDetailsView({ currentUser }) {
           <div className="yarn-tablet-table-wrapper">
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
               <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Department</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Vouchers</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800' }}>Supervisors Operating</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Total Issued</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Total Returned</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'right' }}>Outstanding Pending</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Recovery %</th>
-                  <th style={{ padding: '12px 16px', fontWeight: '800', textAlign: 'center' }}>Filter</th>
+                <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Department</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Vouchers</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', borderRight: '1px solid #fde68a' }}>Supervisors Operating</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Total Issued</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Total Returned</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'right', borderRight: '1px solid #fde68a' }}>Outstanding Pending</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'center', borderRight: '1px solid #fde68a' }}>Recovery %</th>
+                  <th style={{ padding: '12px 14px', fontWeight: '800', textAlign: 'center' }}>Filter</th>
                 </tr>
               </thead>
               <tbody>
@@ -1897,9 +2436,12 @@ export default function YarnIssueDetailsView({ currentUser }) {
                       <tr
                         key={dg.department}
                         style={{
-                          borderBottom: '1px solid #f1f5f9',
-                          background: idx % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.6)'
+                          borderBottom: '1px solid #fed7aa',
+                          background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
+                          transition: 'background-color 0.15s ease'
                         }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
                       >
                         <td style={{ padding: '14px 16px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1958,7 +2500,7 @@ export default function YarnIssueDetailsView({ currentUser }) {
                         <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                           <button
                             onClick={() => {
-                              setSelectedDepartment(dg.department);
+                              setSelectedDepartments([dg.department]);
                               setActiveView('ledger');
                             }}
                             style={{

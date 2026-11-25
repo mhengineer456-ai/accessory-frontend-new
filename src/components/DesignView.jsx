@@ -1,10 +1,31 @@
 import { getBackendUrl } from '../utils/api';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers3, PlusCircle, Trash2, Tag, Search, Database, Printer, Scissors, Image as ImageIcon, ImageOff, ExternalLink, X, Edit3, Zap, CheckCircle, AlertTriangle, ChevronDown, Maximize2 } from 'lucide-react';
+import { Layers3, PlusCircle, Trash2, Tag, Search, Database, Printer, Scissors, Image as ImageIcon, ImageOff, ExternalLink, X, Edit3, Zap, CheckCircle, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Clock, Maximize2, Link2, Check, ArrowRight, ArrowLeft } from 'lucide-react';
 
 import { getCleanImageUrl, getGoogleDrivePreviewUrl, formatDesignTime, GARMENT_CATEGORIES } from '../utils/designHelpers';
 export { getCleanImageUrl, getGoogleDrivePreviewUrl, formatDesignTime, GARMENT_CATEGORIES };
+
+export const formatCuttingDate = (dateVal) => {
+  if (!dateVal) return 'Recently verified';
+  if (typeof dateVal === 'string' && /^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}/.test(dateVal.trim())) {
+    return dateVal.trim();
+  }
+  try {
+    const d = new Date(dateVal);
+    if (!isNaN(d.getTime())) {
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12 || 12;
+      return `${day}/${month}/${year}, ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+    }
+  } catch (_) { }
+  return String(dateVal);
+};
 
 export const getSortedMaterialsForBom = (bomItem, materials = []) => {
   if (!materials || materials.length === 0) return [];
@@ -115,12 +136,12 @@ function SearchableBomMaterialSelect({
   const q = searchQuery.toLowerCase().trim();
   const filtered = q
     ? baseList.filter(m => {
-        const name = (m.name || '').toLowerCase();
-        const cat = (m.category || '').toLowerCase();
-        const code = (m.itemCode || m.stCode || '').toLowerCase();
-        const color = (m.color || '').toLowerCase();
-        return name.includes(q) || cat.includes(q) || code.includes(q) || color.includes(q);
-      })
+      const name = (m.name || '').toLowerCase();
+      const cat = (m.category || '').toLowerCase();
+      const code = (m.itemCode || m.stCode || '').toLowerCase();
+      const color = (m.color || '').toLowerCase();
+      return name.includes(q) || cat.includes(q) || code.includes(q) || color.includes(q);
+    })
     : baseList;
 
   return (
@@ -163,13 +184,18 @@ function SearchableBomMaterialSelect({
           textAlign: 'left'
         }}>
           {matchedMat ? (
-            <span>
-              {matchedMat.name} {matchedMat.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''} • [Cat: {matchedMat.category || 'General'}] • Code: {matchedMat.itemCode || matchedMat.stCode || '—'} • Stock: {matchedMat.stock} {matchedMat.unit || 'pcs'}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <strong style={{ color: '#0f172a' }}>
+                {matchedMat.name} {matchedMat.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''}
+              </strong>
+              <span style={{ color: '#64748b', fontSize: '11px', fontWeight: 'normal' }}>
+                [{matchedMat.itemCode || matchedMat.stCode || '—'} • {matchedMat.category || 'Item'}]
+              </span>
             </span>
           ) : (
             <span style={{ color: '#b45309', display: 'flex', alignItems: 'center', gap: '5px' }}>
               <Search size={13} style={{ color: '#d97706' }} />
-              {placeholder}
+              <span>{placeholder}</span>
             </span>
           )}
         </span>
@@ -748,6 +774,7 @@ export default function DesignView({
   designs = [],
   materials = [],
   onAddDesign,
+  onUpdateDesignMapping,
   currencySymbol = 'R',
   accessoriesList = [],
   designersList = [],
@@ -767,6 +794,15 @@ export default function DesignView({
   const [isImageLoading, setIsImageLoading] = useState(true);
   const [formImageError, setFormImageError] = useState(false);
 
+  // BOM Steps & Tabs: Part 1 (Component Selection) vs Part 2 (Material Mapping)
+  const [formBomStep, setFormBomStep] = useState(1); // 1 = Component Decision, 2 = Material Mapping
+  const [panelBomTab, setPanelBomTab] = useState('components'); // 'components' | 'mapping'
+  const [panelMappingBom, setPanelMappingBom] = useState([]);
+  const [isSavingMapping, setIsSavingMapping] = useState(false);
+  const [mappingSaveMessage, setMappingSaveMessage] = useState(null);
+  const [editingMappingItem, setEditingMappingItem] = useState(null);
+  const [editingFormMappingItem, setEditingFormMappingItem] = useState(null);
+
   // Auto-handle prefilled lot number (from Undesigned Lots / OnlyCutting)
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -784,8 +820,8 @@ export default function DesignView({
         setSelectedDesignId(existing.id);
         setIsCreating(false);
         setFetchMessage({
-          type: 'error',
-          text: `Already Created: BOM for Lot #${existing.id} is already Approved! It cannot be created again.`
+          type: 'info',
+          text: `BOM for Lot #${existing.id} is Approved. You can view components or edit material mapping.`
         });
         if (setPrefilledLotNo) setPrefilledLotNo('');
         return;
@@ -867,6 +903,9 @@ export default function DesignView({
     return 0;
   });
 
+  const selectedDesign = designs.find(d => d.id === selectedDesignId) || sortedDesigns[0];
+  const printableDesign = printingDesign || selectedDesign || sortedDesigns[0];
+
   const cleanSearchQuery = searchQuery.toLowerCase().trim();
   const statusFiltered = filterStatus === 'all'
     ? sortedDesigns
@@ -921,6 +960,49 @@ export default function DesignView({
   const [season, setSeason] = useState('Summer');
   const [imageUrl, setImageUrl] = useState('');
 
+  // Latest Cutting Details & Updated At State
+  const [latestCuttingData, setLatestCuttingData] = useState(null);
+  const [isCheckingCutting, setIsCheckingCutting] = useState(false);
+  const [cuttingChecked, setCuttingChecked] = useState(false);
+  const [showCuttingBreakdown, setShowCuttingBreakdown] = useState(false);
+
+  const checkLatestCutting = async (targetLot, forceFresh = false) => {
+    const lot = (targetLot || lotNo || editingDesignId || '').trim();
+    if (!lot) return;
+
+    setIsCheckingCutting(true);
+    try {
+      const url = `${getBackendUrl()}/api/cutting/${encodeURIComponent(lot)}${forceFresh ? '?refresh=true' : ''}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const cutQty = Number(data.cuttingQty || data.header?.Cutting_Qty || 0);
+        const updAt = data.updatedAt || data.header?.updated_at || data.header?.Saved_At || null;
+
+        setLatestCuttingData({
+          lotNumber: data.lotNumber || lot,
+          cuttingQty: cutQty,
+          updatedAt: updAt,
+          rows: data.rows || [],
+          source: data.source || (data.rows && data.rows.length > 0 ? 'Cutting Matrix' : 'Cutting DB'),
+          style: data.style || data.header?.Style || '',
+          fabric: data.fabric || data.header?.Fabric || '',
+          garmentType: data.garmentType || data.header?.Garment_Type || ''
+        });
+        setCuttingChecked(true);
+
+        // If forceFresh or creating with empty/default quantity, auto-sync
+        if (cutQty > 0 && (!quantity || quantity === 100)) {
+          setQuantity(cutQty);
+        }
+      }
+    } catch (err) {
+      console.warn('Error checking latest cutting:', err);
+    } finally {
+      setIsCheckingCutting(false);
+    }
+  };
+
   // Check if current entered lot already has a BOM created & its approval status
   const existingDesignForLot = useMemo(() => {
     const rawLot = (lotNo || editingDesignId || '').trim().toLowerCase();
@@ -933,11 +1015,57 @@ export default function DesignView({
   }, [lotNo, editingDesignId, designs]);
 
   const isBomAlreadyApproved = Boolean(
-    existingDesignForLot && String(existingDesignForLot.status).trim().toLowerCase() === 'approved'
+    !editingDesignId && existingDesignForLot && String(existingDesignForLot.status).trim().toLowerCase() === 'approved'
   );
   const isBomExistingNotApproved = Boolean(
     existingDesignForLot && String(existingDesignForLot.status).trim().toLowerCase() !== 'approved'
   );
+
+  // Sync selected design BOM to panelMappingBom for Part 2 Material Mapping tab
+  useEffect(() => {
+    if (selectedDesign?.bom) {
+      setPanelMappingBom(JSON.parse(JSON.stringify(selectedDesign.bom)));
+    } else {
+      setPanelMappingBom([]);
+    }
+    setMappingSaveMessage(null);
+  }, [selectedDesign?.id, selectedDesign?.bom]);
+
+  const handlePanelMaterialChange = (itemName, materialId) => {
+    setPanelMappingBom(prev => prev.map(item => item.name === itemName ? { ...item, materialId } : item));
+  };
+
+  const handlePanelAutoMapAll = () => {
+    setPanelMappingBom(prev => {
+      return prev.map(item => {
+        if (item.status === 'Yes' && !item.materialId) {
+          const autoId = findMatchingMaterialId(item, materials);
+          return autoId ? { ...item, materialId: autoId } : item;
+        }
+        return item;
+      });
+    });
+  };
+
+  const handleSavePanelMapping = async () => {
+    if (!selectedDesign?.id) return;
+    setIsSavingMapping(true);
+    setMappingSaveMessage(null);
+    try {
+      if (onUpdateDesignMapping) {
+        await onUpdateDesignMapping(selectedDesign.id, panelMappingBom);
+      } else if (onAddDesign) {
+        await onAddDesign({ ...selectedDesign, bom: panelMappingBom, isEdit: true });
+      }
+      setMappingSaveMessage({ type: 'success', text: `Material mapping for Lot #${selectedDesign.id} saved successfully!` });
+      setTimeout(() => setMappingSaveMessage(null), 4000);
+    } catch (err) {
+      console.error('Failed to save mapping:', err);
+      setMappingSaveMessage({ type: 'error', text: 'Failed to save mapping. Please try again.' });
+    } finally {
+      setIsSavingMapping(false);
+    }
+  };
 
   // Accessories states
   const [tapeLace, setTapeLace] = useState('No');
@@ -983,6 +1111,11 @@ export default function DesignView({
     setImageUrl('');
     setFormImageError(false);
     setLastFetchedLotNo('');
+    setFormBomStep(1);
+    // Reset cutting status
+    setLatestCuttingData(null);
+    setCuttingChecked(false);
+    setShowCuttingBreakdown(false);
     // Reset values to defaults
     setCategory('T-SHIRT R/N');
     setDesigner(designersList[0] || 'Admin');
@@ -1006,6 +1139,11 @@ export default function DesignView({
     setImageUrl('');
     setFormImageError(false);
     setLastFetchedLotNo('');
+    setFormBomStep(1);
+    // Reset cutting status
+    setLatestCuttingData(null);
+    setCuttingChecked(false);
+    setShowCuttingBreakdown(false);
     // Reset values to defaults
     setCategory('T-SHIRT R/N');
     setDesigner(designersList[0] || 'Admin');
@@ -1022,12 +1160,8 @@ export default function DesignView({
     setBomItems(createDefaultBomItems(accessoriesList, materials));
   };
 
-  const handleEditDraft = (design) => {
+  const handleEditDraft = (design, initialStep = 1) => {
     if (!design) return;
-    if (String(design.status).trim().toLowerCase() === 'approved') {
-      alert(`Already Created: BOM is already Approved for Lot #${design.id}. It cannot be modified.`);
-      return;
-    }
     setEditingDesignId(design.id);
     setCategory(design.category);
     setDesigner(design.designer || 'Admin');
@@ -1044,7 +1178,12 @@ export default function DesignView({
     setBomItems(design.bom || []);
     setImageUrl(design.imageUrl || '');
     setFormImageError(false);
+    setSubmitStatus(design.status || 'In Verification');
+    setFormBomStep(initialStep);
     setIsCreating(true);
+
+    // Automatically check latest cutting status for this lot so user sees latest cutting & updated_at
+    checkLatestCutting(design.id, false);
   };
 
   const handleAddInlineAccessory = (e) => {
@@ -1113,10 +1252,6 @@ export default function DesignView({
     setBomItems(updated);
   };
 
-  const selectedDesign = designs.find(d => d.id === selectedDesignId) || sortedDesigns[0];
-  const printableDesign = printingDesign || selectedDesign || sortedDesigns[0];
-
-
   // Debounced auto-fetch for Lot No
   useEffect(() => {
     if (!isCreating || editingDesignId) return;
@@ -1156,19 +1291,37 @@ export default function DesignView({
 
       // Prioritize actual cutting quantity from cutting sheet
       let cuttingSheetQty = data.cuttingQuantity || null;
-      if (!cuttingSheetQty) {
-        try {
-          const cutRes = await fetch(`${getBackendUrl()}/api/cutting/${targetLot}`);
-          if (cutRes.ok) {
-            const cutData = await cutRes.json();
-            if (cutData && Number(cutData.cuttingQty) > 0) {
-              cuttingSheetQty = Number(cutData.cuttingQty);
-            }
+      let cuttingUpdated = data.cuttingUpdatedAt || null;
+      let cutDataObj = null;
+
+      try {
+        const cutRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(targetLot)}`);
+        if (cutRes.ok) {
+          const cutData = await cutRes.json();
+          cutDataObj = cutData;
+          if (cutData && Number(cutData.cuttingQty) > 0) {
+            cuttingSheetQty = Number(cutData.cuttingQty);
           }
-        } catch (_) {}
-      }
+          if (cutData && (cutData.updatedAt || cutData.header?.updated_at || cutData.header?.Saved_At)) {
+            cuttingUpdated = cutData.updatedAt || cutData.header?.updated_at || cutData.header?.Saved_At;
+          }
+        }
+      } catch (_) { }
+
       const finalQuantityToSet = cuttingSheetQty || data.quantity || 100;
       setQuantity(Number(finalQuantityToSet));
+
+      setLatestCuttingData({
+        lotNumber: targetLot,
+        cuttingQty: cuttingSheetQty || Number(finalQuantityToSet),
+        updatedAt: cuttingUpdated || new Date().toISOString(),
+        rows: cutDataObj?.rows || [],
+        source: cutDataObj?.source || 'Cutting Sheet',
+        style: cutDataObj?.style || data.style || '',
+        fabric: cutDataObj?.fabric || data.fabric || '',
+        garmentType: cutDataObj?.garmentType || data.garmentType || ''
+      });
+      setCuttingChecked(true);
 
       setImageUrl(data.imageUrl || '');
       setFormImageError(false);
@@ -1329,15 +1482,15 @@ export default function DesignView({
     const nextId = getNextLotNo();
     const finalId = (lotNo.trim() || editingDesignId || String(nextId)).trim();
 
-    // STRICT VALIDATION: If BOM is already created and approved, block submission
+    // STRICT VALIDATION: If BOM is already created and approved and user is trying to CREATE (not edit), block duplicate creation
     const cleanFinalId = finalId.toLowerCase();
     const existing = (designs || []).find(d =>
       String(d.id || '').trim().toLowerCase() === cleanFinalId ||
       (d.lotNo2 && d.lotNo2 !== 'N/A' && String(d.lotNo2).trim().toLowerCase() === cleanFinalId)
     );
 
-    if (existing && String(existing.status).trim().toLowerCase() === 'approved') {
-      alert(`Already Created: BOM is already Approved for Lot #${finalId}. It cannot be created or modified again.`);
+    if (!editingDesignId && existing && String(existing.status).trim().toLowerCase() === 'approved') {
+      alert(`Already Created: BOM is already Approved for Lot #${finalId}. Please use "Edit Design & Mapping" instead of creating a duplicate.`);
       return;
     }
 
@@ -1361,7 +1514,7 @@ export default function DesignView({
       fabricType,
       targetSizes: targetSizes.join(', '),
       colorCode,
-      status: submitStatus,
+      status: (editingDesignId && existing && String(existing.status).toLowerCase() === 'approved') ? 'Approved' : submitStatus,
       date: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
       section,
       season,
@@ -1406,6 +1559,9 @@ export default function DesignView({
     setBomItems(createDefaultBomItems(accessoriesList, materials));
     setImageUrl('');
     setLastFetchedLotNo('');
+    setLatestCuttingData(null);
+    setCuttingChecked(false);
+    setShowCuttingBreakdown(false);
     setIsCreating(false);
 
     // Automatically trigger printing of the new Tech Pack if NOT a draft
@@ -1499,7 +1655,7 @@ export default function DesignView({
             </div>
           </div>
 
-          {/* Already Approved Alert Banner: Shows "Already Created" and blocks recreation */}
+          {/* Already Approved Alert Banner: Shows "Already Created" and options to edit or view */}
           {isBomAlreadyApproved && (
             <div style={{
               display: 'flex',
@@ -1511,7 +1667,8 @@ export default function DesignView({
               borderRadius: 'var(--border-radius-md)',
               padding: '14px 18px',
               marginBottom: '20px',
-              boxShadow: '0 2px 8px rgba(239, 68, 68, 0.12)'
+              boxShadow: '0 2px 8px rgba(239, 68, 68, 0.12)',
+              flexWrap: 'wrap'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <AlertTriangle size={24} color="#dc2626" style={{ flexShrink: 0 }} />
@@ -1521,21 +1678,39 @@ export default function DesignView({
                     <span className="status-badge approved" style={{ fontSize: '11px', padding: '1px 8px' }}>Approved</span>
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#7f1d1d', marginTop: '2px' }}>
-                    Bill of Materials (BOM) has already been created and Approved for Lot #{existingDesignForLot?.id}. It cannot be created again.
+                    Bill of Materials (BOM) has already been created and Approved for Lot #{existingDesignForLot?.id}. You can edit components or change inventory mapping below.
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  handleCancelCreating();
-                  if (existingDesignForLot?.id) setSelectedDesignId(existingDesignForLot.id);
-                }}
-                style={{ whiteSpace: 'nowrap', borderColor: '#dc2626', color: '#dc2626', backgroundColor: '#fff', fontWeight: '700' }}
-              >
-                View Approved BOM
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => handleEditDraft(existingDesignForLot, 1)}
+                  style={{ whiteSpace: 'nowrap', borderColor: '#2563eb', color: '#2563eb', backgroundColor: '#fff', fontWeight: '700' }}
+                >
+                  Edit Components
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => handleEditDraft(existingDesignForLot, 2)}
+                  style={{ whiteSpace: 'nowrap', borderColor: '#059669', color: '#059669', backgroundColor: '#fff', fontWeight: '700' }}
+                >
+                  Map Materials
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    handleCancelCreating();
+                    if (existingDesignForLot?.id) setSelectedDesignId(existingDesignForLot.id);
+                  }}
+                  style={{ whiteSpace: 'nowrap', borderColor: '#dc2626', color: '#dc2626', backgroundColor: '#fff', fontWeight: '700' }}
+                >
+                  View Approved BOM
+                </button>
+              </div>
             </div>
           )}
 
@@ -1825,16 +2000,209 @@ export default function DesignView({
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Order Quantity (Pieces)</label>
-                <input
-                  type="number"
-                  min="1"
-                  className="form-input"
-                  placeholder="e.g. 500"
-                  value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value) || 100)}
-                />
+              <div className="form-group" style={{ position: 'relative' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="form-label" style={{ margin: 0, fontWeight: '600' }}>Order Quantity (Pieces)</label>
+                  {(lotNo || editingDesignId) && (
+                    <button
+                      type="button"
+                      onClick={() => checkLatestCutting(lotNo || editingDesignId, true)}
+                      disabled={isCheckingCutting}
+                      title="Fetch live cutting sheet to check if new pieces were cut"
+                      style={{
+                        background: '#f1f5f9',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '6px',
+                        padding: '3px 9px',
+                        fontSize: '11px',
+                        fontWeight: '600',
+                        color: '#334155',
+                        cursor: isCheckingCutting ? 'not-allowed' : 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <RefreshCw size={12} style={isCheckingCutting ? { animation: 'spin 1s linear infinite' } : {}} />
+                      {isCheckingCutting ? 'Checking...' : 'Check Latest Cutting'}
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type="number"
+                    min="1"
+                    className="form-input"
+                    placeholder="e.g. 500"
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value) || 100)}
+                    style={{
+                      borderColor: (latestCuttingData && latestCuttingData.cuttingQty > 0 && latestCuttingData.cuttingQty !== quantity)
+                        ? '#f59e0b'
+                        : undefined
+                    }}
+                  />
+                  {latestCuttingData && latestCuttingData.cuttingQty > 0 && latestCuttingData.cuttingQty === quantity && (
+                    <span
+                      title="Quantity matches latest cutting details"
+                      style={{
+                        position: 'absolute',
+                        right: '12px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: '#16a34a',
+                        fontWeight: 'bold',
+                        fontSize: '14px'
+                      }}
+                    >
+                      ✓
+                    </span>
+                  )}
+                </div>
+
+                {/* Latest Cutting Status & Updated At Info Card */}
+                {latestCuttingData && latestCuttingData.cuttingQty > 0 && (
+                  <div style={{
+                    marginTop: '8px',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    background: (latestCuttingData.cuttingQty !== quantity) ? '#fffbeb' : '#f0fdf4',
+                    border: (latestCuttingData.cuttingQty !== quantity) ? '1px solid #fde68a' : '1px solid #bbf7d0',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px'
+                  }}>
+                    {/* Header Row */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {latestCuttingData.cuttingQty !== quantity ? (
+                          <>
+                            <AlertTriangle size={15} color="#d97706" />
+                            <span style={{ fontSize: '12px', fontWeight: '700', color: '#b45309' }}>
+                              New Cutting: {latestCuttingData.cuttingQty.toLocaleString()} Pcs
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle size={15} color="#16a34a" />
+                            <span style={{ fontSize: '12px', fontWeight: '600', color: '#15803d' }}>
+                              Cutting Verified: {latestCuttingData.cuttingQty.toLocaleString()} Pcs
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {latestCuttingData.cuttingQty !== quantity && (
+                        <button
+                          type="button"
+                          onClick={() => setQuantity(latestCuttingData.cuttingQty)}
+                          style={{
+                            background: '#d97706',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '5px',
+                            padding: '3px 10px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            boxShadow: '0 1px 2px rgba(0,0,0,0.1)'
+                          }}
+                        >
+                          <Zap size={11} />
+                          Sync ({latestCuttingData.cuttingQty.toLocaleString()} Pcs)
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Updated At Timestamp & Details Toggle */}
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '11px',
+                      color: (latestCuttingData.cuttingQty !== quantity) ? '#92400e' : '#166534',
+                      paddingTop: '3px',
+                      borderTop: (latestCuttingData.cuttingQty !== quantity) ? '1px dashed #fde68a' : '1px dashed #bbf7d0'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <Clock size={12} />
+                        <span>Updated at: <strong>{formatCuttingDate(latestCuttingData.updatedAt)}</strong></span>
+                      </div>
+
+                      {latestCuttingData.rows && latestCuttingData.rows.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCuttingBreakdown(!showCuttingBreakdown)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: (latestCuttingData.cuttingQty !== quantity) ? '#b45309' : '#15803d',
+                            fontWeight: '600',
+                            cursor: 'pointer',
+                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            padding: 0
+                          }}
+                        >
+                          <Scissors size={11} />
+                          {showCuttingBreakdown ? 'Hide Details' : `Breakdown (${latestCuttingData.rows.length})`}
+                          {showCuttingBreakdown ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Expandable Cutting Matrix Breakdown Table */}
+                    {showCuttingBreakdown && latestCuttingData.rows && latestCuttingData.rows.length > 0 && (
+                      <div style={{
+                        marginTop: '4px',
+                        background: '#ffffff',
+                        borderRadius: '6px',
+                        border: '1px solid #e2e8f0',
+                        overflowX: 'auto',
+                        maxHeight: '180px',
+                        fontSize: '11px'
+                      }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <thead>
+                            <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                              <th style={{ padding: '4px 8px' }}>Shade/Color</th>
+                              <th style={{ padding: '4px 8px', textAlign: 'center' }}>Table</th>
+                              <th style={{ padding: '4px 8px', textAlign: 'right' }}>Cut Pcs</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {latestCuttingData.rows.map((r, rIdx) => (
+                              <tr key={rIdx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '4px 8px', fontWeight: '600', color: '#1e293b' }}>
+                                  {r.color}
+                                </td>
+                                <td style={{ padding: '4px 8px', textAlign: 'center', color: '#64748b' }}>
+                                  {r.cuttingTable || '—'}
+                                </td>
+                                <td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 'bold', color: '#0f172a' }}>
+                                  {Number(r.totalPcs || 0).toLocaleString()}
+                                </td>
+                              </tr>
+                            ))}
+                            <tr style={{ background: '#f8fafc', fontWeight: 'bold', borderTop: '2px solid #e2e8f0' }}>
+                              <td style={{ padding: '4px 8px' }}>Total Cut Pieces</td>
+                              <td style={{ padding: '4px 8px', textAlign: 'center' }}>—</td>
+                              <td style={{ padding: '4px 8px', textAlign: 'right', color: '#1e40af' }}>
+                                {latestCuttingData.cuttingQty.toLocaleString()} Pcs
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="form-group">
@@ -1849,75 +2217,129 @@ export default function DesignView({
               </div>
             </div>
 
-            {/* Bill of Materials (BOM) Section */}
-            <div style={{ marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <h4 style={{ fontFamily: 'var(--font-family-title)', fontSize: '16px', fontWeight: '700', margin: 0 }}>
-                      Garment Accessories (BOM) Specifications & Mapping
-                    </h4>
-                    <span style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '3px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      backgroundColor: bomItems.filter(b => b.status === 'Yes' && b.materialId).length === bomItems.filter(b => b.status === 'Yes').length && bomItems.filter(b => b.status === 'Yes').length > 0
-                        ? 'rgba(16, 185, 129, 0.15)'
-                        : 'rgba(245, 158, 11, 0.15)',
-                      color: bomItems.filter(b => b.status === 'Yes' && b.materialId).length === bomItems.filter(b => b.status === 'Yes').length && bomItems.filter(b => b.status === 'Yes').length > 0
-                        ? '#059669'
-                        : '#d97706',
-                      border: '1px solid currentColor'
-                    }}>
-                      ✓ {bomItems.filter(b => b.status === 'Yes' && b.materialId).length} / {bomItems.filter(b => b.status === 'Yes').length} Required Items Mapped
-                    </span>
-                  </div>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', marginTop: '4px', marginBottom: 0 }}>
-                    Map all required accessories to inventory materials. At scanning/issue time, <strong>only mapped components</strong> will be permitted for issue.
-                  </p>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* Bill of Materials (BOM) Section - Divided into 2 Parts */}
+            <div style={{ marginTop: '24px', borderTop: '2px solid var(--border-color)', paddingTop: '20px' }}>
+              {/* Step Navigation Tabs */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '18px',
+                flexWrap: 'wrap',
+                gap: '12px',
+                backgroundColor: '#f8fafc',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                border: '1px solid #e2e8f0'
+              }}>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handleAutoMapAll}
+                    onClick={() => setFormBomStep(1)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '6px',
-                      borderColor: 'var(--accent-color, #0284c7)',
-                      color: 'var(--accent-color, #0284c7)',
-                      fontWeight: '600'
+                      gap: '8px',
+                      padding: '8px 18px',
+                      borderRadius: '8px',
+                      fontSize: '13.5px',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      border: formBomStep === 1 ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                      backgroundColor: formBomStep === 1 ? '#eff6ff' : '#ffffff',
+                      color: formBomStep === 1 ? '#1d4ed8' : '#64748b',
+                      boxShadow: formBomStep === 1 ? '0 2px 4px rgba(37,99,235,0.15)' : 'none',
+                      transition: 'all 0.15s ease'
                     }}
-                    title="Auto-map all required components to best matching materials from inventory"
                   >
-                    <Zap size={14} />
-                    <span>Auto-Map All</span>
+                    <span>📋 Step 1: Select Needed Components</span>
+                    <span style={{
+                      backgroundColor: formBomStep === 1 ? '#1d4ed8' : '#e2e8f0',
+                      color: formBomStep === 1 ? '#ffffff' : '#475569',
+                      padding: '2px 8px',
+                      borderRadius: '12px',
+                      fontSize: '11px',
+                      fontWeight: '800'
+                    }}>
+                      {bomItems.filter(b => b.status === 'Yes').length} Required
+                    </span>
                   </button>
+
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAddInline(!showAddInline)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    onClick={() => setFormBomStep(2)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 18px',
+                      borderRadius: '8px',
+                      fontSize: '13.5px',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      border: formBomStep === 2 ? '2px solid #059669' : '1px solid #cbd5e1',
+                      backgroundColor: formBomStep === 2 ? '#ecfdf5' : '#ffffff',
+                      color: formBomStep === 2 ? '#047857' : '#64748b',
+                      boxShadow: formBomStep === 2 ? '0 2px 4px rgba(5,150,105,0.15)' : 'none',
+                      transition: 'all 0.15s ease'
+                    }}
                   >
-                    <PlusCircle size={14} />
-                    <span>{showAddInline ? 'Close Form' : 'Add Custom Accessory'}</span>
+                    <span>🔗 Step 2: Inventory Material Mapping</span>
+                    <span style={{
+                      backgroundColor: formBomStep === 2 ? '#047857' : '#e2e8f0',
+                      color: formBomStep === 2 ? '#ffffff' : '#475569',
+                      padding: '2px 8px',
+                      borderRadius: '12px',
+                      fontSize: '11px',
+                      fontWeight: '800'
+                    }}>
+                      {bomItems.filter(b => b.status === 'Yes' && b.materialId).length} / {bomItems.filter(b => b.status === 'Yes').length} Mapped
+                    </span>
                   </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  {formBomStep === 1 ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setShowAddInline(!showAddInline)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <PlusCircle size={15} />
+                      <span>{showAddInline ? 'Close Form' : 'Add Custom Accessory'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAutoMapAll}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        borderColor: '#0284c7',
+                        color: '#0284c7',
+                        fontWeight: '700'
+                      }}
+                      title="Auto-map all required components to matching materials from inventory"
+                    >
+                      <Zap size={14} />
+                      <span>Auto-Map All</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {showAddInline && (
+              {/* Inline Add Custom Accessory Input (Step 1) */}
+              {showAddInline && formBomStep === 1 && (
                 <div
                   className="animate-scale"
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '8px',
-                    padding: '12px',
+                    padding: '14px',
                     backgroundColor: 'var(--accent-light, #e0f2fe)',
                     border: '1.5px solid var(--accent-color, #0284c7)',
                     borderRadius: 'var(--border-radius-md)',
@@ -1961,314 +2383,605 @@ export default function DesignView({
                 </div>
               )}
 
-              {/* Headers for Accessories builder */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1.2fr 0.8fr 0.75fr 1.6fr 3.6fr 0.4fr',
-                gap: '12px',
-                marginBottom: '10px',
-                padding: '0 8px',
-                fontSize: '11px',
-                fontWeight: 'bold',
-                color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em'
-              }}>
-                <span>Accessory Name</span>
-                <span style={{ textAlign: 'center' }}>Required / Status</span>
-                <span>Qty/Piece</span>
-                <span>Description</span>
-                <span>Mapped Inventory Material (Photo • Code • Cat)</span>
-                <span style={{ textAlign: 'right' }}>Remove</span>
-              </div>
-
-              {bomItems.map((bomRow, index) => {
-                const isYes = bomRow.status === 'Yes';
-                const matchedMat = materials.find(m => String(m.id) === String(bomRow.materialId));
-                const sortedMats = isYes ? getSortedMaterialsForBom(bomRow, materials) : [];
-
-                return (
-                  <div
-                    key={index}
-                    className="bom-builder-row animate-fade"
-                    style={{
-                      gridTemplateColumns: '1.2fr 0.8fr 0.75fr 1.6fr 3.6fr 0.4fr',
-                      gap: '12px',
-                      alignItems: 'center',
-                      marginBottom: '10px',
-                      padding: '8px',
-                      borderRadius: '8px',
-                      backgroundColor: isYes
-                        ? (bomRow.materialId ? 'rgba(59, 130, 246, 0.02)' : 'rgba(245, 158, 11, 0.03)')
-                        : 'transparent',
-                      border: isYes
-                        ? (bomRow.materialId ? '1px solid rgba(59, 130, 246, 0.15)' : '1px dashed rgba(245, 158, 11, 0.35)')
-                        : '1px solid transparent'
-                    }}
-                  >
-                    <div style={{ fontWeight: '600', fontSize: '13.5px', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {bomRow.name}
-                    </div>
-
+              {/* STEP 1: COMPONENT SELECTION & DECISION */}
+              {formBomStep === 1 && (
+                <div>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: '12px',
+                    padding: '10px 14px',
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '8px',
+                    fontSize: '12.5px',
+                    color: '#1e40af'
+                  }}>
                     <div>
-                      <select
-                        className="form-input"
-                        value={bomRow.status || 'No'}
-                        onChange={(e) => handleBomChange(index, 'status', e.target.value)}
+                      <strong>Part 1: Component Decisions</strong> — Select which accessories/components are required for this garment, enter the quantity per piece and specifications. Once decided, you can send directly for approval or proceed to Step 2 to map warehouse materials.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFormBomStep(2)}
+                      style={{
+                        padding: '5px 12px',
+                        backgroundColor: '#2563eb',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        marginLeft: '12px'
+                      }}
+                    >
+                      Step 2: Map Materials ➔
+                    </button>
+                  </div>
+
+                  {/* Headers for Component Decisions */}
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: '2fr 1fr 1fr 3fr 0.4fr',
+                    gap: '12px',
+                    marginBottom: '10px',
+                    padding: '0 8px',
+                    fontSize: '11px',
+                    fontWeight: 'bold',
+                    color: 'var(--text-muted)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em'
+                  }}>
+                    <span>Accessory Name</span>
+                    <span style={{ textAlign: 'center' }}>Required Status</span>
+                    <span>Qty/Piece</span>
+                    <span>Description / Specification</span>
+                    <span style={{ textAlign: 'right' }}>Remove</span>
+                  </div>
+
+                  {bomItems.map((bomRow, index) => {
+                    const isYes = bomRow.status === 'Yes';
+                    return (
+                      <div
+                        key={index}
+                        className="bom-builder-row animate-fade"
                         style={{
-                          textAlign: 'center',
-                          height: '36px',
-                          fontSize: '13px',
-                          fontWeight: '600',
-                          backgroundColor: isYes ? 'rgba(16, 185, 129, 0.08)' : 'var(--bg-secondary)',
-                          color: isYes ? 'var(--success, #10b981)' : 'var(--text-muted)'
+                          gridTemplateColumns: '2fr 1fr 1fr 3fr 0.4fr',
+                          gap: '12px',
+                          alignItems: 'center',
+                          marginBottom: '8px',
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          backgroundColor: isYes ? 'rgba(37, 99, 235, 0.04)' : 'transparent',
+                          border: isYes ? '1px solid rgba(37, 99, 235, 0.2)' : '1px solid #f1f5f9'
                         }}
                       >
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        disabled={!isYes}
-                        className="form-input"
-                        placeholder={`Qty...`}
-                        value={bomRow.detail || ''}
-                        onChange={(e) => handleBomChange(index, 'detail', e.target.value)}
-                        style={{ height: '36px', fontSize: '13px' }}
-                      />
-                    </div>
-
-                    <div>
-                      <input
-                        type="text"
-                        disabled={!isYes}
-                        className="form-input"
-                        placeholder={`Enter description for ${bomRow.name.toLowerCase()}...`}
-                        value={bomRow.description || ''}
-                        onChange={(e) => handleBomChange(index, 'description', e.target.value)}
-                        style={{ height: '36px', fontSize: '13px' }}
-                      />
-                    </div>
-
-                    {/* Mapped Material (Inventory) Column */}
-                    <div>
-                      {!isYes ? (
-                        <div style={{
-                          color: 'var(--text-muted)',
-                          fontSize: '12px',
-                          fontStyle: 'italic',
-                          padding: '6px 10px',
-                          background: 'var(--bg-secondary, #f8fafc)',
-                          borderRadius: '6px',
-                          border: '1px dashed var(--border-color)',
-                          textAlign: 'center'
-                        }}>
-                          — Not Required —
+                        <div style={{ fontWeight: '600', fontSize: '13.5px', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {bomRow.name}
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                          <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                            {/* Photo Thumbnail if mapped */}
-                            {matchedMat && (
-                              <div
-                                onClick={() => setPreviewModalData({
-                                  imageUrl: matchedMat.imageUrl,
-                                  name: matchedMat.name,
-                                  itemCode: matchedMat.itemCode || matchedMat.stCode,
-                                  category: matchedMat.category,
-                                  stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
-                                })}
-                                title="Click to view full photo"
-                                style={{
-                                  width: '36px',
-                                  height: '36px',
-                                  borderRadius: '6px',
-                                  overflow: 'hidden',
-                                  flexShrink: 0,
-                                  cursor: 'pointer',
-                                  border: '1.5px solid #cbd5e1',
-                                  backgroundColor: '#f1f5f9',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
-                                  transition: 'transform 0.15s ease'
-                                }}
-                              >
-                                {matchedMat.imageUrl ? (
-                                  <img
-                                    src={getCleanImageUrl(matchedMat.imageUrl)}
-                                    alt={matchedMat.name}
-                                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                    onError={(e) => {
-                                      e.target.style.display = 'none';
-                                      if (e.target.parentElement) {
-                                        e.target.parentElement.innerHTML = '<span style="font-size:15px;">🧵</span>';
-                                      }
-                                    }}
-                                  />
-                                ) : (
-                                  <span style={{ fontSize: '15px' }}>🧵</span>
-                                )}
-                              </div>
-                            )}
 
-                            <SearchableBomMaterialSelect
-                              materials={materials}
-                              value={bomRow.materialId || ''}
-                              onChange={(val) => handleBomChange(index, 'materialId', val)}
-                              bomRow={bomRow}
-                            />
-
-                            {bomRow.materialId ? (
-                              <button
-                                type="button"
-                                onClick={() => handleBomChange(index, 'materialId', '')}
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 8px', height: '36px', color: 'var(--text-muted)' }}
-                                title="Clear mapping"
-                              >
-                                <X size={13} />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const autoId = findMatchingMaterialId(bomRow, materials);
-                                  if (autoId) handleBomChange(index, 'materialId', autoId);
-                                }}
-                                className="btn btn-secondary btn-sm"
-                                style={{
-                                  padding: '4px 8px',
-                                  height: '36px',
-                                  fontSize: '11px',
-                                  whiteSpace: 'nowrap',
-                                  color: '#059669',
-                                  borderColor: 'rgba(16, 185, 129, 0.3)',
-                                  backgroundColor: 'rgba(16, 185, 129, 0.06)'
-                                }}
-                                title="Auto-match best material"
-                              >
-                                Auto
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Quick details pill with Photo, Item Code & Category */}
-                          {matchedMat ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px', fontSize: '11px' }}>
-                              {/* Item Code badge (NO MT CODE) */}
-                              <span style={{
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: '#eef2ff',
-                                color: '#4338ca',
-                                fontWeight: '700',
-                                fontFamily: 'monospace',
-                                border: '1px solid #c7d2fe',
-                                fontSize: '11px'
-                              }}>
-                                🏷️ Code: {matchedMat.itemCode || matchedMat.stCode || '—'}
-                              </span>
-
-                              {/* Category badge */}
-                              <span style={{
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: '#f1f5f9',
-                                color: '#475569',
-                                fontWeight: '600',
-                                border: '1px solid #e2e8f0',
-                                fontSize: '11px'
-                              }}>
-                                📁 {matchedMat.category || 'Accessory'}
-                              </span>
-
-                              {/* Stock badge */}
-                              <span style={{
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: matchedMat.stock > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                                color: matchedMat.stock > 0 ? '#059669' : '#dc2626',
-                                fontWeight: '700',
-                                fontSize: '11px'
-                              }}>
-                                Stock: {matchedMat.stock} {matchedMat.unit || 'pcs'}
-                              </span>
-
-                              <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-                                📍 {matchedMat.location || 'Main Store'}
-                              </span>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '11px', color: '#d97706', fontStyle: 'italic', fontWeight: '500' }}>
-                              ⚠️ Unmapped: will not be issued at store
-                            </span>
-                          )}
+                        <div>
+                          <select
+                            className="form-input"
+                            value={bomRow.status || 'No'}
+                            onChange={(e) => handleBomChange(index, 'status', e.target.value)}
+                            style={{
+                              textAlign: 'center',
+                              height: '36px',
+                              fontSize: '13px',
+                              fontWeight: '700',
+                              backgroundColor: isYes ? 'rgba(16, 185, 129, 0.1)' : 'var(--bg-secondary)',
+                              color: isYes ? 'var(--success, #10b981)' : 'var(--text-muted)',
+                              border: isYes ? '1.5px solid #10b981' : '1px solid #cbd5e1'
+                            }}
+                          >
+                            <option value="No">No</option>
+                            <option value="Yes">Yes</option>
+                          </select>
                         </div>
-                      )}
-                    </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={!isYes}
+                            className="form-input"
+                            placeholder="Qty..."
+                            value={bomRow.detail || ''}
+                            onChange={(e) => handleBomChange(index, 'detail', e.target.value)}
+                            style={{ height: '36px', fontSize: '13px' }}
+                          />
+                        </div>
+
+                        <div>
+                          <input
+                            type="text"
+                            disabled={!isYes}
+                            className="form-input"
+                            placeholder={`Description / specs for ${bomRow.name.toLowerCase()}...`}
+                            value={bomRow.description || ''}
+                            onChange={(e) => handleBomChange(index, 'description', e.target.value)}
+                            style={{ height: '36px', fontSize: '13px' }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBOMItem(index)}
+                            className="btn btn-danger btn-sm"
+                            style={{
+                              padding: '6px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                              border: '1px solid rgba(239, 68, 68, 0.2)',
+                              color: 'var(--danger)'
+                            }}
+                            title={`Remove ${bomRow.name}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* STEP 2: INVENTORY MATERIAL MAPPING */}
+              {formBomStep === 2 && (
+                <div>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: '12px',
+                    padding: '10px 14px',
+                    backgroundColor: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    fontSize: '12.5px',
+                    color: '#065f46'
+                  }}>
+                    <div>
+                      <strong>Part 2: Material Mapping</strong> — Map required components to physical warehouse inventory items. You can edit or change mapped materials at any time.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFormBomStep(1)}
+                      style={{
+                        padding: '5px 12px',
+                        backgroundColor: '#fff',
+                        color: '#047857',
+                        border: '1px solid #10b981',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        marginLeft: '12px'
+                      }}
+                    >
+                      ⬅ Back to Step 1
+                    </button>
+                  </div>
+
+                  {bomItems.filter(b => b.status === 'Yes').length === 0 ? (
+                    <div style={{
+                      padding: '24px',
+                      textAlign: 'center',
+                      backgroundColor: '#f8fafc',
+                      borderRadius: '8px',
+                      border: '1px dashed #cbd5e1',
+                      color: '#64748b'
+                    }}>
+                      <div style={{ fontSize: '15px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>
+                        No Required Components Selected
+                      </div>
+                      <div style={{ fontSize: '13px', marginBottom: '14px' }}>
+                        Please go to Step 1 and mark the components needed for this design as <strong>Yes</strong>.
+                      </div>
                       <button
                         type="button"
-                        onClick={() => handleDeleteBOMItem(index)}
-                        className="btn btn-danger btn-sm"
-                        style={{
-                          padding: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                          border: '1px solid rgba(239, 68, 68, 0.2)',
-                          color: 'var(--danger)'
-                        }}
-                        title={`Remove ${bomRow.name} from checklist`}
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setFormBomStep(1)}
                       >
-                        <Trash2 size={14} />
+                        ⬅ Go to Step 1: Component Decisions
                       </button>
                     </div>
-                  </div>
-                );
-              })}
+                  ) : (
+                    <div>
+                      {/* Subtitle / summary bar */}
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: '12px',
+                        padding: '0 4px',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em'
+                      }}>
+                        <span>Required Components &amp; Inventory Material Map</span>
+                        <span>{bomItems.filter(b => b.status === 'Yes' && b.materialId).length} / {bomItems.filter(b => b.status === 'Yes').length} Mapped</span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {bomItems.map((bomRow, index) => {
+                          if (bomRow.status !== 'Yes') return null;
+                          const matchedMat = materials.find(m => String(m.id) === String(bomRow.materialId));
+                          const isMapped = !!bomRow.materialId;
+                          const isEditing = editingFormMappingItem === index;
+
+                          return (
+                            <div
+                              key={index}
+                              className="animate-fade"
+                              style={{
+                                backgroundColor: '#ffffff',
+                                borderRadius: '10px',
+                                border: isMapped ? '1.5px solid #bbf7d0' : '1.5px dashed #fcd34d',
+                                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                                overflow: 'hidden',
+                                display: 'flex',
+                                flexDirection: 'column'
+                              }}
+                            >
+                              {/* Card Header: Component Name + Qty + Description + Status */}
+                              <div style={{
+                                padding: '8px 12px',
+                                backgroundColor: isMapped ? '#f0fdf4' : '#fffbeb',
+                                borderBottom: isMapped ? '1px solid #dcfce7' : '1px dashed #fef3c7',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '6px'
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+                                  <span style={{ fontWeight: '700', fontSize: '13.5px', color: '#0f172a' }}>
+                                    {bomRow.name}
+                                  </span>
+                                  <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    backgroundColor: '#e2e8f0',
+                                    color: '#334155',
+                                    padding: '1px 7px',
+                                    borderRadius: '12px'
+                                  }}>
+                                    {bomRow.detail || '1'} Pc
+                                  </span>
+                                  {bomRow.description && (
+                                    <span style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic' }}>
+                                      • {bomRow.description}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div>
+                                  {isMapped ? (
+                                    <span style={{
+                                      fontSize: '11px',
+                                      fontWeight: '700',
+                                      backgroundColor: '#dcfce7',
+                                      color: '#15803d',
+                                      border: '1px solid #86efac',
+                                      padding: '2px 8px',
+                                      borderRadius: '6px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px'
+                                    }}>
+                                      🔒 BOM Mapped
+                                    </span>
+                                  ) : (
+                                    <span style={{
+                                      fontSize: '11px',
+                                      fontWeight: '700',
+                                      backgroundColor: '#fef3c7',
+                                      color: '#b45309',
+                                      border: '1px solid #fcd34d',
+                                      padding: '2px 8px',
+                                      borderRadius: '6px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px'
+                                    }}>
+                                      ⚠️ Unmapped
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Card Body: Material Details or Selector */}
+                              <div style={{ padding: '10px 12px' }}>
+                                {isMapped && !isEditing ? (
+                                  <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '10px',
+                                    flexWrap: 'wrap'
+                                  }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                                      {/* Photo Thumbnail */}
+                                      <div
+                                        onClick={() => matchedMat && setPreviewModalData({
+                                          imageUrl: matchedMat.imageUrl,
+                                          name: matchedMat.name,
+                                          itemCode: matchedMat.itemCode || matchedMat.stCode,
+                                          category: matchedMat.category,
+                                          stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
+                                        })}
+                                        title="Click to preview image"
+                                        style={{
+                                          width: '38px',
+                                          height: '38px',
+                                          borderRadius: '6px',
+                                          overflow: 'hidden',
+                                          flexShrink: 0,
+                                          cursor: 'pointer',
+                                          border: '1.5px solid #cbd5e1',
+                                          backgroundColor: '#f8fafc',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          boxShadow: '0 1px 2px rgba(0,0,0,0.06)'
+                                        }}
+                                      >
+                                        {matchedMat?.imageUrl ? (
+                                          <img
+                                            src={getCleanImageUrl(matchedMat.imageUrl)}
+                                            alt={matchedMat.name}
+                                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                            onError={(e) => {
+                                              e.target.style.display = 'none';
+                                              if (e.target.parentElement) {
+                                                e.target.parentElement.innerHTML = '<span style="font-size:16px;">🧵</span>';
+                                              }
+                                            }}
+                                          />
+                                        ) : (
+                                          <span style={{ fontSize: '16px' }}>🧵</span>
+                                        )}
+                                      </div>
+
+                                      {/* Material Info & Badges */}
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{
+                                          fontWeight: '700',
+                                          fontSize: '13px',
+                                          color: '#0f172a',
+                                          whiteSpace: 'nowrap',
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis'
+                                        }}>
+                                          {matchedMat?.name || 'Selected Material'} {matchedMat?.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''}
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '3px' }}>
+                                          <span style={{
+                                            padding: '1px 6px',
+                                            borderRadius: '4px',
+                                            backgroundColor: '#eef2ff',
+                                            color: '#4338ca',
+                                            fontWeight: '700',
+                                            fontFamily: 'monospace',
+                                            border: '1px solid #c7d2fe',
+                                            fontSize: '10.5px'
+                                          }}>
+                                            🏷️ {matchedMat?.itemCode || matchedMat?.stCode || '—'}
+                                          </span>
+                                          <span style={{
+                                            padding: '1px 6px',
+                                            borderRadius: '4px',
+                                            backgroundColor: '#f1f5f9',
+                                            color: '#475569',
+                                            fontWeight: '600',
+                                            border: '1px solid #e2e8f0',
+                                            fontSize: '10.5px'
+                                          }}>
+                                            📁 {matchedMat?.category || 'Accessory'}
+                                          </span>
+                                          <span style={{
+                                            padding: '1px 6px',
+                                            borderRadius: '4px',
+                                            backgroundColor: (matchedMat?.stock || 0) > 0 ? '#dcfce7' : '#fee2e2',
+                                            color: (matchedMat?.stock || 0) > 0 ? '#15803d' : '#b91c1c',
+                                            fontWeight: '700',
+                                            fontSize: '10.5px'
+                                          }}>
+                                            📦 Stock: {matchedMat?.stock ?? 0} {matchedMat?.unit || 'pcs'}
+                                          </span>
+                                          <span style={{ fontSize: '10.5px', color: '#64748b' }}>
+                                            📍 {matchedMat?.location || 'Main Store'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Action Buttons: Change & Unmap */}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingFormMappingItem(index)}
+                                        className="btn btn-secondary btn-sm"
+                                        style={{
+                                          padding: '4px 10px',
+                                          fontSize: '11.5px',
+                                          fontWeight: '600',
+                                          color: '#0284c7',
+                                          borderColor: '#bae6fd',
+                                          backgroundColor: '#f0f9ff',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}
+                                        title="Change mapped material"
+                                      >
+                                        <Edit3 size={12} />
+                                        <span>Change</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleBomChange(index, 'materialId', '')}
+                                        className="btn btn-secondary btn-sm"
+                                        style={{
+                                          padding: '4px 8px',
+                                          fontSize: '11.5px',
+                                          fontWeight: '600',
+                                          color: '#dc2626',
+                                          borderColor: '#fecaca',
+                                          backgroundColor: '#fef2f2'
+                                        }}
+                                        title="Clear mapping"
+                                      >
+                                        ✕ Unmap
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
+                                      <SearchableBomMaterialSelect
+                                        materials={materials}
+                                        value={bomRow.materialId || ''}
+                                        onChange={(val) => {
+                                          handleBomChange(index, 'materialId', val);
+                                          setEditingFormMappingItem(null);
+                                        }}
+                                        bomRow={bomRow}
+                                        placeholder={`Search or select material for ${bomRow.name}...`}
+                                      />
+
+                                      {!isMapped && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const autoId = findMatchingMaterialId(bomRow, materials);
+                                            if (autoId) handleBomChange(index, 'materialId', autoId);
+                                          }}
+                                          className="btn btn-secondary btn-sm"
+                                          style={{
+                                            padding: '4px 10px',
+                                            height: '36px',
+                                            fontSize: '11.5px',
+                                            fontWeight: '700',
+                                            whiteSpace: 'nowrap',
+                                            color: '#059669',
+                                            borderColor: 'rgba(16, 185, 129, 0.4)',
+                                            backgroundColor: 'rgba(16, 185, 129, 0.08)'
+                                          }}
+                                          title="Auto-match best material from inventory"
+                                        >
+                                          ⚡ Auto
+                                        </button>
+                                      )}
+
+                                      {isEditing && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingFormMappingItem(null)}
+                                          className="btn btn-secondary btn-sm"
+                                          style={{
+                                            padding: '4px 10px',
+                                            height: '36px',
+                                            fontSize: '11.5px',
+                                            whiteSpace: 'nowrap'
+                                          }}
+                                        >
+                                          Cancel
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {!isMapped && (
+                                      <div style={{
+                                        fontSize: '11px',
+                                        color: '#d97706',
+                                        marginTop: '5px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '4px'
+                                      }}>
+                                        ⚠️ Unmapped component: will not be permitted for store issue until mapped.
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-between', alignItems: 'center', marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <button type="button" className="btn btn-secondary" onClick={handleCancelCreating}>Cancel</button>
-              <button
-                type="submit"
-                className="btn btn-secondary"
-                style={{
-                  borderColor: 'var(--accent-color)',
-                  color: 'var(--accent-color)',
-                  opacity: isBomAlreadyApproved ? 0.45 : 1,
-                  cursor: isBomAlreadyApproved ? 'not-allowed' : 'pointer'
-                }}
-                onClick={() => setSubmitStatus('Draft')}
-                disabled={isBomAlreadyApproved}
-                title={isBomAlreadyApproved ? "BOM is already approved. Modifications blocked." : "Save as Draft"}
-              >
-                Draft Design
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                onClick={() => setSubmitStatus('In Verification')}
-                disabled={isBomAlreadyApproved}
-                style={{
-                  opacity: isBomAlreadyApproved ? 0.45 : 1,
-                  backgroundColor: isBomAlreadyApproved ? '#6b7280' : undefined,
-                  cursor: isBomAlreadyApproved ? 'not-allowed' : 'pointer'
-                }}
-                title={isBomAlreadyApproved ? "BOM has already been approved for this Lot. Cannot create again." : (editingDesignId ? "Update Design BOM" : "Confirm Design")}
-              >
-                {isBomAlreadyApproved ? 'Already Created (Approved)' : (editingDesignId ? 'Update Design' : 'Confirm Design')}
-              </button>
+
+              <div style={{ display: 'flex', gap: '10px', marginLeft: 'auto', flexWrap: 'wrap' }}>
+                <button
+                  type="submit"
+                  className="btn btn-secondary"
+                  style={{
+                    borderColor: 'var(--accent-color)',
+                    color: 'var(--accent-color)',
+                    opacity: isBomAlreadyApproved ? 0.45 : 1,
+                    cursor: isBomAlreadyApproved ? 'not-allowed' : 'pointer'
+                  }}
+                  onClick={() => setSubmitStatus('Draft')}
+                  disabled={isBomAlreadyApproved}
+                  title={isBomAlreadyApproved ? "BOM is already approved. Modifications blocked." : "Save as Draft"}
+                >
+                  Save Draft
+                </button>
+
+                {formBomStep === 1 && (
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    onClick={() => setSubmitStatus('In Verification')}
+                    disabled={isBomAlreadyApproved}
+                    style={{
+                      opacity: isBomAlreadyApproved ? 0.45 : 1,
+                      backgroundColor: isBomAlreadyApproved ? '#6b7280' : '#2563eb',
+                      cursor: isBomAlreadyApproved ? 'not-allowed' : 'pointer'
+                    }}
+                    title="Send decided BOM components for verification/approval"
+                  >
+                    🚀 Send BOM Components for Approval
+                  </button>
+                )}
+
+                {formBomStep === 2 && (
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    onClick={() => setSubmitStatus(editingDesignId ? 'Approved' : 'In Verification')}
+                    disabled={isBomAlreadyApproved}
+                    style={{
+                      opacity: isBomAlreadyApproved ? 0.45 : 1,
+                      backgroundColor: isBomAlreadyApproved ? '#6b7280' : '#059669',
+                      borderColor: '#059669',
+                      cursor: isBomAlreadyApproved ? 'not-allowed' : 'pointer'
+                    }}
+                    title={editingDesignId ? "Update Design & Mappings" : "Confirm Design with Mappings"}
+                  >
+                    {editingDesignId ? '💾 Update Design & Material Mapping' : 'Confirm Design with Mapping'}
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -2475,35 +3188,34 @@ export default function DesignView({
                     gap: '12px',
                     flexWrap: 'wrap'
                   }}>
-                    {/* Edit Design Option - restricted if already approved */}
-                    {selectedDesign?.status === 'Approved' ? (
-                      <div
-                        className="print-hide"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 14px',
-                          borderRadius: '10px',
-                          border: '1.5px solid #10b981',
-                          backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                          color: '#059669',
-                          cursor: 'not-allowed'
-                        }}
-                        title="Already Created: This BOM is already Approved and locked. It cannot be created or modified again."
-                      >
-                        <CheckCircle size={16} strokeWidth={2.2} color="#059669" />
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.05 }}>
-                          <span style={{ fontSize: '13px', fontWeight: '800', letterSpacing: '0.01em', color: '#059669' }}>Already</span>
-                          <span style={{ fontSize: '13px', fontWeight: '800', letterSpacing: '0.01em', color: '#059669' }}>Approved</span>
+                    {/* Action buttons: Edit Design, Map Materials, and Approved badge */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      {selectedDesign?.status === 'Approved' && (
+                        <div
+                          className="print-hide"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 12px',
+                            borderRadius: '10px',
+                            border: '1.5px solid #10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            color: '#059669'
+                          }}
+                          title="This BOM is Approved. You can still modify components or edit/update material mappings."
+                        >
+                          <CheckCircle size={15} strokeWidth={2.5} color="#059669" />
+                          <span style={{ fontSize: '12.5px', fontWeight: '800', color: '#059669' }}>Approved</span>
                         </div>
-                      </div>
-                    ) : (
+                      )}
+
+                      {/* Edit Design & BOM Components */}
                       <button
                         type="button"
                         className="fashion-print-btn fashion-edit-btn print-hide"
-                        onClick={() => handleEditDraft(selectedDesign)}
-                        title="Edit Design Specification (Not Approved)"
+                        onClick={() => handleEditDraft(selectedDesign, 1)}
+                        title="Edit Design & BOM Components Specification"
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -2524,7 +3236,7 @@ export default function DesignView({
                           <span style={{ fontSize: '13px', fontWeight: '800', letterSpacing: '0.01em', color: 'var(--accent-color, #0284c7)' }}>Design</span>
                         </div>
                       </button>
-                    )}
+                    </div>
 
                     {/* Exact Print PDF Button with stacked Print / PDF text */}
                     <button
@@ -2742,6 +3454,12 @@ export default function DesignView({
                     </span>
                   </div>
                   <div className="spec-item">
+                    <span className="spec-label">Order Quantity</span>
+                    <span className="spec-value" style={{ fontWeight: 'bold', color: '#1e40af' }}>
+                      {Number(selectedDesign.quantity || 100).toLocaleString()} Pcs
+                    </span>
+                  </div>
+                  <div className="spec-item">
                     <span className="spec-label">Label</span>
                     <span className="spec-value" style={{
                       fontWeight: '600',
@@ -2814,108 +3532,149 @@ export default function DesignView({
                   </div>
                 </div>
 
-                {/* BOM Table */}
+                {/* BOM Section: Divided into Part 1 (Component Selection) & Part 2 (Material Mapping) */}
                 <div style={{ marginTop: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-                    <h4 style={{ fontFamily: 'var(--font-family-title)', fontSize: '15px', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Layers3 size={18} style={{ color: '#1e3a8a' }} />
-                      <span>Garment Accessories BOM</span>
-                    </h4>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowFullBomModal(true);
-                        setFullBomModalSearch('');
-                        setFullBomModalFilter('all');
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '6px 14px',
-                        fontSize: '12px',
-                        fontWeight: '700',
-                        color: '#1e40af',
-                        backgroundColor: '#eff6ff',
-                        border: '1px solid #bfdbfe',
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        boxShadow: '0 1px 2px rgba(30, 64, 175, 0.08)'
-                      }}
-                      title="View all garment BOM accessories in full screen dialog"
-                    >
-                      <Maximize2 size={13} />
-                      <span>View More (Full Screen)</span>
-                    </button>
-                  </div>
-                  <div className="custom-table-container">
-                    <table className="custom-table">
-                      <thead>
-                        <tr>
-                          <th>Accessory Name</th>
-                          <th style={{ textAlign: 'center' }}>Required status</th>
-                          <th>Qty/Piece</th>
-                          <th>Description</th>
-                          <th>Inventory Item Map</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedDesign.bom && selectedDesign.bom.map((item, idx) => {
-                          const matchedMat = materials.find(m => m.id === item.materialId);
-                          return (
-                            <tr key={idx}>
-                              <td style={{ fontWeight: '600' }}>{item.name}</td>
-                              <td style={{ textAlign: 'center' }}>
-                                <span className={`status-badge ${String(item.status).toLowerCase() === 'yes' ? 'verified' : 'rejected'}`}>
-                                  {item.status}
-                                </span>
-                              </td>
-                              <td>{item.detail || '—'}</td>
-                              <td>{item.description || '—'}</td>
-                              <td>
-                                {matchedMat ? (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    {matchedMat.imageUrl && (
-                                      <div
-                                        onClick={() => setPreviewModalData({
-                                          imageUrl: matchedMat.imageUrl,
-                                          name: matchedMat.name,
-                                          itemCode: matchedMat.itemCode || matchedMat.stCode,
-                                          category: matchedMat.category,
-                                          stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
-                                        })}
-                                        title="Click to view full photo"
-                                        style={{ width: '28px', height: '28px', borderRadius: '4px', overflow: 'hidden', cursor: 'pointer', border: '1px solid #cbd5e1', flexShrink: 0 }}
-                                      >
-                                        <img src={getCleanImageUrl(matchedMat.imageUrl)} alt={matchedMat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                      </div>
-                                    )}
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
-                                      <span className="status-badge verified" style={{ fontSize: '12px', fontWeight: '600' }}>
-                                        {matchedMat.name} {matchedMat.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''}
-                                      </span>
-                                      <span style={{ padding: '1px 5px', borderRadius: '4px', backgroundColor: '#eef2ff', color: '#4338ca', fontSize: '11px', fontWeight: '700', fontFamily: 'monospace' }}>
-                                        🏷️ Code: {matchedMat.itemCode || matchedMat.stCode || '—'}
-                                      </span>
-                                      <span style={{ padding: '1px 5px', borderRadius: '4px', backgroundColor: '#f1f5f9', color: '#475569', fontSize: '11px', fontWeight: '600' }}>
-                                        📁 {matchedMat.category || 'Accessory'}
-                                      </span>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '12px', fontStyle: 'italic' }}>Unmapped</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  {/* Two Part Tabs Header */}
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: '14px',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    borderBottom: '2px solid #e2e8f0',
+                    paddingBottom: '10px'
+                  }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPanelBomTab('components')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                          fontWeight: '700',
+                          cursor: 'pointer',
+                          border: panelBomTab === 'components' ? '1.5px solid #1e40af' : '1px solid #cbd5e1',
+                          backgroundColor: panelBomTab === 'components' ? '#eff6ff' : '#ffffff',
+                          color: panelBomTab === 'components' ? '#1e40af' : '#64748b',
+                          boxShadow: panelBomTab === 'components' ? '0 1px 3px rgba(30, 64, 175, 0.12)' : 'none',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Layers3 size={15} />
+                        <span>Part 1: BOM Components</span>
+                        <span style={{
+                          backgroundColor: panelBomTab === 'components' ? '#1e40af' : '#e2e8f0',
+                          color: panelBomTab === 'components' ? '#ffffff' : '#475569',
+                          padding: '1px 6px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          fontWeight: '800'
+                        }}>
+                          {selectedDesign.bom?.filter(b => b.status === 'Yes').length || 0} Req
+                        </span>
+                      </button>
 
-                  {selectedDesign.bom && selectedDesign.bom.length > 4 && (
-                    <div style={{ marginTop: '12px', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPanelBomTab('mapping')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                          fontWeight: '700',
+                          cursor: 'pointer',
+                          border: panelBomTab === 'mapping' ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                          backgroundColor: panelBomTab === 'mapping' ? '#ecfdf5' : '#ffffff',
+                          color: panelBomTab === 'mapping' ? '#047857' : '#64748b',
+                          boxShadow: panelBomTab === 'mapping' ? '0 1px 3px rgba(5, 150, 105, 0.12)' : 'none',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Zap size={15} />
+                        <span>Part 2: Map Materials</span>
+                        <span style={{
+                          backgroundColor: panelBomTab === 'mapping' ? '#047857' : '#e2e8f0',
+                          color: panelBomTab === 'mapping' ? '#ffffff' : '#475569',
+                          padding: '1px 6px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          fontWeight: '800'
+                        }}>
+                          {panelMappingBom.filter(b => b.status === 'Yes' && b.materialId).length} / {panelMappingBom.filter(b => b.status === 'Yes').length} Mapped
+                        </span>
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      {panelBomTab === 'components' && (
+                        <button
+                          type="button"
+                          onClick={() => setPanelBomTab('mapping')}
+                          className="btn btn-secondary btn-sm"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            borderColor: '#059669',
+                            color: '#059669',
+                            backgroundColor: '#ecfdf5'
+                          }}
+                          title="Open Material Mapping for this BOM"
+                        >
+                          <Zap size={13} color="#059669" />
+                          <span>Map Materials</span>
+                        </button>
+                      )}
+                      {panelBomTab === 'mapping' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handlePanelAutoMapAll}
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              fontSize: '12px',
+                              color: '#0284c7',
+                              borderColor: '#0284c7',
+                              fontWeight: '600'
+                            }}
+                            title="Auto-map all required components"
+                          >
+                            <Zap size={13} />
+                            <span>Auto-Map All</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSavePanelMapping}
+                            disabled={isSavingMapping}
+                            className="btn btn-primary btn-sm"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: '12px',
+                              fontWeight: '700',
+                              backgroundColor: '#059669',
+                              borderColor: '#059669'
+                            }}
+                          >
+                            <span>{isSavingMapping ? 'Saving...' : '💾 Save Mapping'}</span>
+                          </button>
+                        </>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -2927,20 +3686,564 @@ export default function DesignView({
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          padding: '7px 18px',
-                          fontSize: '12.5px',
+                          padding: '6px 14px',
+                          fontSize: '12px',
                           fontWeight: '700',
-                          color: '#1d4ed8',
+                          color: '#1e40af',
                           backgroundColor: '#eff6ff',
                           border: '1px solid #bfdbfe',
-                          borderRadius: '8px',
+                          borderRadius: '6px',
                           cursor: 'pointer',
-                          transition: 'all 0.15s ease'
+                          transition: 'all 0.15s ease',
+                          boxShadow: '0 1px 2px rgba(30, 64, 175, 0.08)'
                         }}
+                        title="View all garment BOM accessories in full screen dialog"
                       >
                         <Maximize2 size={13} />
-                        <span>View More / View All {selectedDesign.bom.length} Accessories in Full Screen</span>
+                        <span>Full Screen</span>
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Mapping Save Feedback Banner */}
+                  {mappingSaveMessage && (
+                    <div style={{
+                      padding: '10px 14px',
+                      marginBottom: '14px',
+                      borderRadius: '8px',
+                      backgroundColor: mappingSaveMessage.type === 'success' ? '#ecfdf5' : '#fef2f2',
+                      border: `1.5px solid ${mappingSaveMessage.type === 'success' ? '#10b981' : '#ef4444'}`,
+                      color: mappingSaveMessage.type === 'success' ? '#047857' : '#b91c1c',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}>
+                      <span>{mappingSaveMessage.type === 'success' ? '✓' : '⚠️'}</span>
+                      <span>{mappingSaveMessage.text}</span>
+                    </div>
+                  )}
+
+                  {/* PART 1 TAB CONTENT: COMPONENT DECISION TABLE */}
+                  {panelBomTab === 'components' && (
+                    <div>
+                      <div className="custom-table-container">
+                        <table className="custom-table">
+                          <thead>
+                            <tr>
+                              <th>Accessory Name</th>
+                              <th style={{ textAlign: 'center' }}>Required status</th>
+                              <th>Qty/Piece</th>
+                              <th>Description / Specs</th>
+                              <th>Current Material Map</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedDesign.bom && selectedDesign.bom.map((item, idx) => {
+                              const matchedMat = materials.find(m => m.id === item.materialId);
+                              return (
+                                <tr key={idx}>
+                                  <td style={{ fontWeight: '600' }}>{item.name}</td>
+                                  <td style={{ textAlign: 'center' }}>
+                                    <span className={`status-badge ${String(item.status).toLowerCase() === 'yes' ? 'verified' : 'rejected'}`}>
+                                      {item.status}
+                                    </span>
+                                  </td>
+                                  <td>{item.detail || '—'}</td>
+                                  <td>{item.description || '—'}</td>
+                                  <td>
+                                    {matchedMat ? (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        {matchedMat.imageUrl && (
+                                          <div
+                                            onClick={() => setPreviewModalData({
+                                              imageUrl: matchedMat.imageUrl,
+                                              name: matchedMat.name,
+                                              itemCode: matchedMat.itemCode || matchedMat.stCode,
+                                              category: matchedMat.category,
+                                              stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
+                                            })}
+                                            title="Click to view full photo"
+                                            style={{ width: '28px', height: '28px', borderRadius: '4px', overflow: 'hidden', cursor: 'pointer', border: '1px solid #cbd5e1', flexShrink: 0 }}
+                                          >
+                                            <img src={getCleanImageUrl(matchedMat.imageUrl)} alt={matchedMat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                          </div>
+                                        )}
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
+                                          <span className="status-badge verified" style={{ fontSize: '12px', fontWeight: '600' }}>
+                                            {matchedMat.name} {matchedMat.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''}
+                                          </span>
+                                          <span style={{ padding: '1px 5px', borderRadius: '4px', backgroundColor: '#eef2ff', color: '#4338ca', fontSize: '11px', fontWeight: '700', fontFamily: 'monospace' }}>
+                                            🏷️ {matchedMat.itemCode || matchedMat.stCode || '—'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      String(item.status).toLowerCase() === 'yes' ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPanelBomTab('mapping')}
+                                          style={{
+                                            background: 'none',
+                                            border: 'none',
+                                            padding: 0,
+                                            cursor: 'pointer',
+                                            color: '#d97706',
+                                            fontSize: '12px',
+                                            fontWeight: '600',
+                                            textDecoration: 'underline',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px'
+                                          }}
+                                          title="Click to map material in BOM"
+                                        >
+                                          <span>⚠️ Unmapped (Click to Map)</span>
+                                        </button>
+                                      ) : (
+                                        <span style={{ color: 'var(--text-muted)', fontSize: '12px', fontStyle: 'italic' }}>Not Required</span>
+                                      )
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{
+                        marginTop: '14px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        backgroundColor: '#f8fafc',
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        flexWrap: 'wrap',
+                        gap: '10px'
+                      }}>
+                        <div style={{ fontSize: '12.5px', color: '#64748b' }}>
+                          💡 <strong>Part 1 complete:</strong> You can choose, change, or update material stock mapping in Part 2.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPanelBomTab('mapping')}
+                          style={{
+                            padding: '6px 14px',
+                            backgroundColor: '#059669',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '12.5px',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          <Zap size={14} />
+                          <span>Map Materials</span>
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* PART 2 TAB CONTENT: INTERACTIVE MATERIAL MAPPING */}
+                  {panelBomTab === 'mapping' && (
+                    <div>
+                      {panelMappingBom.filter(b => b.status === 'Yes').length === 0 ? (
+                        <div style={{
+                          padding: '24px',
+                          textAlign: 'center',
+                          backgroundColor: '#f8fafc',
+                          borderRadius: '8px',
+                          border: '1px dashed #cbd5e1',
+                          color: '#64748b'
+                        }}>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>
+                            No Required Components to Map
+                          </div>
+                          <div style={{ fontSize: '12.5px', marginBottom: '12px' }}>
+                            This design has no components marked as Required (Yes). Edit design to select components first.
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleEditDraft(selectedDesign, 1)}
+                          >
+                            Edit Components
+                          </button>
+                        </div>
+                      ) : (
+                        <div>
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginBottom: '10px',
+                            padding: '0 4px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            color: 'var(--text-muted)',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em'
+                          }}>
+                            <span>Required Components &amp; Inventory Mapping</span>
+                            <span>{panelMappingBom.filter(b => b.status === 'Yes' && b.materialId).length} / {panelMappingBom.filter(b => b.status === 'Yes').length} Mapped</span>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {panelMappingBom.map((item, idx) => {
+                              if (item.status !== 'Yes') return null;
+                              const matchedMat = materials.find(m => String(m.id) === String(item.materialId));
+                              const isMapped = !!item.materialId;
+                              const isEditing = editingMappingItem === item.name;
+
+                              return (
+                                <div
+                                  key={idx}
+                                  className="animate-fade"
+                                  style={{
+                                    backgroundColor: '#ffffff',
+                                    borderRadius: '10px',
+                                    border: isMapped ? '1.5px solid #bbf7d0' : '1.5px dashed #fcd34d',
+                                    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                                    overflow: 'hidden',
+                                    display: 'flex',
+                                    flexDirection: 'column'
+                                  }}
+                                >
+                                  {/* Card Header: Component Name + Qty + Description + Status */}
+                                  <div style={{
+                                    padding: '8px 12px',
+                                    backgroundColor: isMapped ? '#f0fdf4' : '#fffbeb',
+                                    borderBottom: isMapped ? '1px solid #dcfce7' : '1px dashed #fef3c7',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    flexWrap: 'wrap',
+                                    gap: '6px'
+                                  }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+                                      <span style={{ fontWeight: '700', fontSize: '13.5px', color: '#0f172a' }}>
+                                        {item.name}
+                                      </span>
+                                      <span style={{
+                                        fontSize: '11px',
+                                        fontWeight: '700',
+                                        backgroundColor: '#e2e8f0',
+                                        color: '#334155',
+                                        padding: '1px 7px',
+                                        borderRadius: '12px'
+                                      }}>
+                                        {item.detail || '1'} Pc
+                                      </span>
+                                      {item.description && (
+                                        <span style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic' }}>
+                                          • {item.description}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div>
+                                      {isMapped ? (
+                                        <span style={{
+                                          fontSize: '11px',
+                                          fontWeight: '700',
+                                          backgroundColor: '#dcfce7',
+                                          color: '#15803d',
+                                          border: '1px solid #86efac',
+                                          padding: '2px 8px',
+                                          borderRadius: '6px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}>
+                                          🔒 BOM Mapped
+                                        </span>
+                                      ) : (
+                                        <span style={{
+                                          fontSize: '11px',
+                                          fontWeight: '700',
+                                          backgroundColor: '#fef3c7',
+                                          color: '#b45309',
+                                          border: '1px solid #fcd34d',
+                                          padding: '2px 8px',
+                                          borderRadius: '6px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}>
+                                          ⚠️ Unmapped
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Card Body: Material Details or Selector */}
+                                  <div style={{ padding: '10px 12px' }}>
+                                    {isMapped && !isEditing ? (
+                                      <div style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: '10px',
+                                        flexWrap: 'wrap'
+                                      }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                                          {/* Photo Thumbnail */}
+                                          <div
+                                            onClick={() => matchedMat && setPreviewModalData({
+                                              imageUrl: matchedMat.imageUrl,
+                                              name: matchedMat.name,
+                                              itemCode: matchedMat.itemCode || matchedMat.stCode,
+                                              category: matchedMat.category,
+                                              stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
+                                            })}
+                                            title="Click to preview image"
+                                            style={{
+                                              width: '38px',
+                                              height: '38px',
+                                              borderRadius: '6px',
+                                              overflow: 'hidden',
+                                              flexShrink: 0,
+                                              cursor: 'pointer',
+                                              border: '1.5px solid #cbd5e1',
+                                              backgroundColor: '#f8fafc',
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'center',
+                                              boxShadow: '0 1px 2px rgba(0,0,0,0.06)'
+                                            }}
+                                          >
+                                            {matchedMat?.imageUrl ? (
+                                              <img
+                                                src={getCleanImageUrl(matchedMat.imageUrl)}
+                                                alt={matchedMat.name}
+                                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                onError={(e) => {
+                                                  e.target.style.display = 'none';
+                                                  if (e.target.parentElement) {
+                                                    e.target.parentElement.innerHTML = '<span style="font-size:16px;">🧵</span>';
+                                                  }
+                                                }}
+                                              />
+                                            ) : (
+                                              <span style={{ fontSize: '16px' }}>🧵</span>
+                                            )}
+                                          </div>
+
+                                          {/* Material Info & Badges */}
+                                          <div style={{ minWidth: 0, flex: 1 }}>
+                                            <div style={{
+                                              fontWeight: '700',
+                                              fontSize: '13px',
+                                              color: '#0f172a',
+                                              whiteSpace: 'nowrap',
+                                              overflow: 'hidden',
+                                              textOverflow: 'ellipsis'
+                                            }}>
+                                              {matchedMat?.name || 'Selected Material'} {matchedMat?.color && matchedMat.color !== 'Default' ? `(${matchedMat.color})` : ''}
+                                            </div>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '3px' }}>
+                                              <span style={{
+                                                padding: '1px 6px',
+                                                borderRadius: '4px',
+                                                backgroundColor: '#eef2ff',
+                                                color: '#4338ca',
+                                                fontWeight: '700',
+                                                fontFamily: 'monospace',
+                                                border: '1px solid #c7d2fe',
+                                                fontSize: '10.5px'
+                                              }}>
+                                                🏷️ {matchedMat?.itemCode || matchedMat?.stCode || '—'}
+                                              </span>
+                                              <span style={{
+                                                padding: '1px 6px',
+                                                borderRadius: '4px',
+                                                backgroundColor: '#f1f5f9',
+                                                color: '#475569',
+                                                fontWeight: '600',
+                                                border: '1px solid #e2e8f0',
+                                                fontSize: '10.5px'
+                                              }}>
+                                                📁 {matchedMat?.category || 'Accessory'}
+                                              </span>
+                                              <span style={{
+                                                padding: '1px 6px',
+                                                borderRadius: '4px',
+                                                backgroundColor: (matchedMat?.stock || 0) > 0 ? '#dcfce7' : '#fee2e2',
+                                                color: (matchedMat?.stock || 0) > 0 ? '#15803d' : '#b91c1c',
+                                                fontWeight: '700',
+                                                fontSize: '10.5px'
+                                              }}>
+                                                📦 Stock: {matchedMat?.stock ?? 0} {matchedMat?.unit || 'pcs'}
+                                              </span>
+                                              <span style={{ fontSize: '10.5px', color: '#64748b' }}>
+                                                📍 {matchedMat?.location || 'Main Store'}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {/* Action Buttons: Change & Unmap */}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingMappingItem(item.name)}
+                                            className="btn btn-secondary btn-sm"
+                                            style={{
+                                              padding: '4px 10px',
+                                              fontSize: '11.5px',
+                                              fontWeight: '600',
+                                              color: '#0284c7',
+                                              borderColor: '#bae6fd',
+                                              backgroundColor: '#f0f9ff',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: '4px'
+                                            }}
+                                            title="Change mapped material"
+                                          >
+                                            <Edit3 size={12} />
+                                            <span>Change</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handlePanelMaterialChange(item.name, '')}
+                                            className="btn btn-secondary btn-sm"
+                                            style={{
+                                              padding: '4px 8px',
+                                              fontSize: '11.5px',
+                                              fontWeight: '600',
+                                              color: '#dc2626',
+                                              borderColor: '#fecaca',
+                                              backgroundColor: '#fef2f2'
+                                            }}
+                                            title="Clear mapping"
+                                          >
+                                            ✕ Unmap
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
+                                          <SearchableBomMaterialSelect
+                                            materials={materials}
+                                            value={item.materialId || ''}
+                                            onChange={(val) => {
+                                              handlePanelMaterialChange(item.name, val);
+                                              setEditingMappingItem(null);
+                                            }}
+                                            bomRow={item}
+                                            placeholder={`Search or select material for ${item.name}...`}
+                                          />
+
+                                          {!isMapped && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const autoId = findMatchingMaterialId(item, materials);
+                                                if (autoId) handlePanelMaterialChange(item.name, autoId);
+                                              }}
+                                              className="btn btn-secondary btn-sm"
+                                              style={{
+                                                padding: '4px 10px',
+                                                height: '36px',
+                                                fontSize: '11.5px',
+                                                fontWeight: '700',
+                                                whiteSpace: 'nowrap',
+                                                color: '#059669',
+                                                borderColor: 'rgba(16, 185, 129, 0.4)',
+                                                backgroundColor: 'rgba(16, 185, 129, 0.08)'
+                                              }}
+                                              title="Auto-match best material from inventory"
+                                            >
+                                              ⚡ Auto
+                                            </button>
+                                          )}
+
+                                          {isEditing && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setEditingMappingItem(null)}
+                                              className="btn btn-secondary btn-sm"
+                                              style={{
+                                                padding: '4px 10px',
+                                                height: '36px',
+                                                fontSize: '11.5px',
+                                                whiteSpace: 'nowrap'
+                                              }}
+                                            >
+                                              Cancel
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {!isMapped && (
+                                          <div style={{
+                                            fontSize: '11px',
+                                            color: '#d97706',
+                                            marginTop: '5px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '4px'
+                                          }}>
+                                            ⚠️ Unmapped component: will not be permitted for store issue until mapped.
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Save Mapping Bar */}
+                          <div style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginTop: '16px',
+                            padding: '12px 16px',
+                            backgroundColor: '#f0fdf4',
+                            border: '1.5px solid #86efac',
+                            borderRadius: '10px',
+                            flexWrap: 'wrap',
+                            gap: '10px'
+                          }}>
+                            <div style={{ fontSize: '13px', color: '#166534', fontWeight: '600' }}>
+                              <span>✓ {panelMappingBom.filter(b => b.status === 'Yes' && b.materialId).length} of {panelMappingBom.filter(b => b.status === 'Yes').length} required components mapped to warehouse inventory stock.</span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={handleSavePanelMapping}
+                              disabled={isSavingMapping}
+                              className="btn btn-primary"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                backgroundColor: '#059669',
+                                borderColor: '#059669',
+                                fontWeight: '700',
+                                padding: '8px 20px',
+                                fontSize: '13.5px'
+                              }}
+                            >
+                              <span>{isSavingMapping ? 'Saving...' : '💾 Save Material Mapping'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

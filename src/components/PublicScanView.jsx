@@ -6,7 +6,11 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
   const [lotNumber, setLotNumber] = useState(initialLot);
   const [scanType, setScanType] = useState('gate_entry');
   const [personName, setPersonName] = useState('');
-  const [materialName, setMaterialName] = useState('');
+  const [materialName, setMaterialName] = useState(() => {
+    if (initialPoType === 'zip') return 'Zip';
+    if (initialPoType === 'dori') return 'Dori';
+    return '';
+  });
   const [customMaterial, setCustomMaterial] = useState('');
   const [quantity, setQuantity] = useState('');
   const [supplierName, setSupplierName] = useState('');
@@ -74,7 +78,11 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
     setLotLoading(true);
     const backendUrl = getBackendUrl();
 
-    fetch(`${backendUrl}/api/public/lot/${encodeURIComponent(lotNumber.trim())}`)
+    const queryParams = new URLSearchParams();
+    if (initialPoType) queryParams.set('poType', initialPoType);
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+
+    fetch(`${backendUrl}/api/public/lot/${encodeURIComponent(lotNumber.trim())}${queryString}`)
       .then(res => {
         if (!res.ok) throw new Error('Lot not found');
         return res.json();
@@ -97,23 +105,29 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
       .catch(() => {
         setDesignInfo(null);
         setBomMaterials([]);
-        setMaterialName('');
+        if (initialPoType === 'zip') setMaterialName('Zip');
+        else if (initialPoType === 'dori') setMaterialName('Dori');
       })
       .finally(() => {
         setLotLoading(false);
       });
-  }, [lotNumber]);
+  }, [lotNumber, initialPoType]);
 
   // Set default material selection based on poType when materials load
   useEffect(() => {
+    const isZip = initialPoType === 'zip' || designInfo?.type === 'zip' || designInfo?.category?.toLowerCase().includes('zip');
+    const isDori = initialPoType === 'dori' || designInfo?.type === 'dori' || designInfo?.category?.toLowerCase().includes('dori');
+
     if (bomMaterials.length > 0) {
-      if (initialPoType === 'zip') {
+      if (isZip) {
         const zipMat = bomMaterials.find(m => m.toLowerCase().includes('zip'));
         if (zipMat) {
           setMaterialName(zipMat);
           return;
         }
-      } else if (initialPoType === 'dori') {
+        setMaterialName(bomMaterials[0] || 'Zip');
+        return;
+      } else if (isDori) {
         const doriMat = bomMaterials.find(m => {
           const lower = m.toLowerCase();
           return lower.includes('dori') || lower.includes('thread') || lower.includes('drawstring') || lower.includes('nara') || lower.includes('lace') || lower.includes('tape');
@@ -122,14 +136,30 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
           setMaterialName(doriMat);
           return;
         }
+        setMaterialName(bomMaterials[0] || 'Dori');
+        return;
       }
       setMaterialName(bomMaterials[0]);
     } else if (allMaterials.length > 0) {
-      setMaterialName(allMaterials[0].name);
+      if (isZip) {
+        const zipMat = allMaterials.find(m => m.name.toLowerCase().includes('zip'));
+        setMaterialName(zipMat ? zipMat.name : 'Zip');
+      } else if (isDori) {
+        const doriMat = allMaterials.find(m => m.name.toLowerCase().includes('dori'));
+        setMaterialName(doriMat ? doriMat.name : 'Dori');
+      } else {
+        setMaterialName(allMaterials[0].name);
+      }
     } else {
-      setMaterialName('other');
+      if (isZip) {
+        setMaterialName('Zip');
+      } else if (isDori) {
+        setMaterialName('Dori');
+      } else {
+        setMaterialName('other');
+      }
     }
-  }, [bomMaterials, allMaterials, initialPoType]);
+  }, [bomMaterials, allMaterials, initialPoType, designInfo]);
 
   // Set default supplier selection based on matching PO, RGP, Dori, Zip, or vendors
   useEffect(() => {
@@ -170,8 +200,25 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
     setErrorMessage('');
     setIsSubmitting(true);
 
-    const finalMaterial = materialName === 'other' ? customMaterial.trim() : materialName;
-    const finalSupplier = supplierName === 'other' ? customSupplier.trim() : supplierName;
+    let finalMaterial = materialName === 'other' ? customMaterial.trim() : materialName;
+    const isZip = initialPoType === 'zip' || designInfo?.type === 'zip' || lotNumber.toLowerCase().includes('zip');
+    const isDori = initialPoType === 'dori' || designInfo?.type === 'dori' || lotNumber.toLowerCase().includes('dori');
+
+    if (!finalMaterial || finalMaterial === 'other') {
+      if (isZip) {
+        finalMaterial = 'Zip';
+      } else if (isDori) {
+        finalMaterial = 'Dori';
+      } else if (bomMaterials.length > 0) {
+        finalMaterial = bomMaterials[0];
+      } else if (allMaterials.length > 0) {
+        finalMaterial = allMaterials[0].name;
+      } else {
+        finalMaterial = 'General Material';
+      }
+    }
+
+    const finalSupplier = supplierName === 'other' ? (customSupplier.trim() || 'N/A') : (supplierName || 'N/A');
 
     if (!personName.trim()) {
       setErrorMessage('Please enter the person name.');
@@ -459,11 +506,44 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                   )}
 
                   {/* Prefilled Fields info */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: '#94a3b8' }}>Material:</span>
-                      <span style={{ fontWeight: '600', color: '#f1f5f9' }}>{materialName === 'other' ? (customMaterial || 'Custom Material') : materialName}</span>
+                      {bomMaterials.length > 1 ? (
+                        <select
+                          value={materialName}
+                          onChange={(e) => setMaterialName(e.target.value)}
+                          style={{
+                            background: 'rgba(15, 23, 42, 0.8)',
+                            border: '1px solid rgba(255, 255, 255, 0.2)',
+                            borderRadius: '6px',
+                            color: '#f1f5f9',
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            padding: '4px 8px',
+                            maxWidth: '220px'
+                          }}
+                        >
+                          {bomMaterials.map((mat, i) => (
+                            <option key={i} value={mat} style={{ background: '#1e293b', color: '#fff' }}>
+                              {mat}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span style={{ fontWeight: '700', color: '#f1f5f9' }}>
+                          {materialName && materialName !== 'other'
+                            ? materialName
+                            : (initialPoType === 'zip' || designInfo?.type === 'zip' ? 'Zip' : initialPoType === 'dori' || designInfo?.type === 'dori' ? 'Dori' : 'Standard Material')}
+                        </span>
+                      )}
                     </div>
+                    {supplierName && supplierName !== 'other' && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#94a3b8' }}>Supplier:</span>
+                        <span style={{ fontWeight: '600', color: '#f1f5f9' }}>{supplierName}</span>
+                      </div>
+                    )}
                     {designInfo?.date && (
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: '#94a3b8' }}>Issue Date:</span>

@@ -933,51 +933,27 @@ export default function ConeItemCodeView({ currentUser }) {
       {/* ── HEADER SECTION ──────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
         background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.05) 100%)',
-        padding: '20px 24px',
+        padding: '16px 20px',
         borderRadius: '16px',
         border: '1px solid rgba(14, 165, 233, 0.2)'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{
-            width: '52px',
-            height: '52px',
-            borderRadius: '14px',
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="yarn-header-icon-box" style={{
             background: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             color: '#fff',
-            boxShadow: '0 8px 16px rgba(2, 132, 199, 0.25)',
-            flexShrink: 0
+            boxShadow: '0 6px 14px rgba(2, 132, 199, 0.25)'
           }}>
-            <Disc size={28} />
+            <Disc size={22} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h1 style={{ fontSize: '1.45rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>
-                Yarn Item Code Master
-              </h1>
-              <span style={{
-                fontSize: '11px',
-                fontWeight: '800',
-                textTransform: 'uppercase',
-                padding: '3px 8px',
-                borderRadius: '9999px',
-                backgroundColor: '#e0f2fe',
-                color: '#0369a1',
-                border: '1px solid #bae6fd'
-              }}>
-                Dedicated Table: cone_item_codes
-              </span>
-            </div>
-            <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--text-muted, #64748b)' }}>
-              Create, organize & manage dedicated Cone Item Codes with Item Name, Cone No, Shade & Unit (CONE).
-            </p>
+            <h1 className="yarn-header-title">
+              Yarn Item Code Master
+            </h1>
           </div>
         </div>
 
         {/* Header Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div className="yarn-tablet-header-actions">
           <button
             onClick={fetchConeItemCodes}
             disabled={loading}

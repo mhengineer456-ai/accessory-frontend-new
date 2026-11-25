@@ -56,6 +56,7 @@ const ChallanView = lazy(() => import('./components/ChallanView'));
 const WithoutBomMaterialIssueView = lazy(() => import('./components/WithoutBomMaterialIssueView'));
 const AllIssuedAndAddedReport = lazy(() => import('./components/AllIssuedAndAddedReport'));
 const LotCostingView = lazy(() => import('./components/LotCostingView'));
+const BomAllotmentView = lazy(() => import('./components/BomAllotmentView'));
 import ErrorBoundary from './components/ErrorBoundary';
 import FastSearchModal from './components/FastSearchModal';
 import { clientDSA } from './utils/dsaSearchEngine';
@@ -117,13 +118,15 @@ const hasTabAccess = (tabName, role) => {
       'yarn_issue_details',
       'challan',
       'movement_report',
-      'lot_costing'
+      'lot_costing',
+      'bom_allotment'
     ].includes(tabName);
   }
   if (panel === 'designer') {
     return [
       'dashboard',
       'design',
+      'bom_allotment',
       'material_verification',
       'rgp',
       'rgp_without_bom',
@@ -190,7 +193,8 @@ const hasTabAccess = (tabName, role) => {
       'cone_material_return',
       'yarn_issue_details',
       'challan',
-      'movement_report'
+      'movement_report',
+      'bom_allotment'
     ].includes(tabName);
   }
   if (panel === 'yarn') {
@@ -249,6 +253,7 @@ const TAB_ROUTES = {
   movement_report: '/movement-report',
   challan: '/challan',
   lot_costing: '/lot-costing',
+  bom_allotment: '/bom-allotment'
 };
 
 const PATH_TO_TAB = Object.entries(TAB_ROUTES).reduce((acc, [tab, path]) => {
@@ -283,7 +288,10 @@ const PATH_TO_TAB = Object.entries(TAB_ROUTES).reduce((acc, [tab, path]) => {
   '/challan': 'challan',
   '/component-challan': 'challan',
   '/lot-costing': 'lot_costing',
-  '/costing': 'lot_costing'
+  '/costing': 'lot_costing',
+  '/bom-allotment': 'bom_allotment',
+  '/bom_allotment': 'bom_allotment',
+  '/allotment': 'bom_allotment'
 });
 
 // Ensure primary canonical tabs always win over secondary/legacy aliases
@@ -313,6 +321,7 @@ export default function App() {
       navigate(targetPath);
     }
   };
+  const [preselectedReturnIssue, setPreselectedReturnIssue] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     try {
@@ -664,7 +673,9 @@ export default function App() {
       cone_material_return: 'Yarn Material Return',
       yarn_issue_details: 'Yarn Issue Details (Cone Reconciliation)',
       challan: 'Component Issue Challan',
-      combine_hub: 'Combine RGP, PO & Scans Hub'
+      combine_hub: 'Combine RGP, PO & Scans Hub',
+      lot_costing: 'Lot Material Costing & Valuation',
+      bom_allotment: 'BOM Stock Allotment & Requirement Engine'
     };
     const title = pageTitles[activeTab] || 'MH Store';
     document.title = `Garment PDMS - ${title}`;
@@ -1251,20 +1262,26 @@ export default function App() {
 
   // State Updates
   const handleAddDesign = async (newDesign) => {
-    // Check if design already exists and is Approved
+    const isEdit = !!newDesign.isEdit;
+    // Check if design already exists and is Approved - only block if trying to create brand new duplicate
     const currentDesign = designs.find(d => String(d.id).trim().toLowerCase() === String(newDesign.id).trim().toLowerCase());
-    if (currentDesign && String(currentDesign.status).trim().toLowerCase() === 'approved') {
+    if (!isEdit && currentDesign && String(currentDesign.status).trim().toLowerCase() === 'approved') {
       setToast({
         type: 'error',
         title: 'Already Created',
-        message: `BOM for Lot #${newDesign.id} is already approved and cannot be created or modified again.`
+        message: `BOM for Lot #${newDesign.id} already exists. To update components or material mapping, click on the lot and use Edit Design / Material Mapping.`
       });
-      return { success: false, error: 'Already created and approved' };
+      return { success: false, error: 'Already created' };
     }
+
+    const finalStatus = (currentDesign && String(currentDesign.status).trim().toLowerCase() === 'approved')
+      ? (newDesign.status || 'Approved')
+      : (newDesign.status || 'In Verification');
 
     const designWithTime = {
       ...newDesign,
-      created_at: new Date().toISOString()
+      status: finalStatus,
+      created_at: currentDesign?.created_at || new Date().toISOString()
     };
 
     // Update local state immediately for instant UI feedback
@@ -1334,6 +1351,28 @@ export default function App() {
     }
 
     return { success: true };
+  };
+
+  const handleUpdateDesignMapping = async (designId, updatedBom) => {
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/designs/${designId}/mapping`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bom: updatedBom, actorName: currentUser?.username || 'Designer' })
+      });
+      if (res.ok) {
+        setDesigns(prev => prev.map(d => String(d.id) === String(designId) ? { ...d, bom: updatedBom } : d));
+        setToast({
+          type: 'success',
+          title: 'Mapping Saved',
+          message: `Material mapping for Lot #${designId} updated successfully.`
+        });
+        return { success: true };
+      }
+    } catch (err) {
+      console.error('Failed to update design mapping:', err);
+    }
+    return { success: false };
   };
 
   // Helper to persist updated material stock to the backend database
@@ -1495,8 +1534,8 @@ export default function App() {
     const finalPerson = (typeof personName === 'string' ? personName : (comment?.personName || '')).trim();
     const displayPerson = finalPerson || (finalComment && finalComment !== 'Material Return' ? finalComment : '') || currentUser?.name || 'Store Staff';
 
-    const design = designs.find(d => 
-      String(d.id).trim().toLowerCase() === finalLotId.toLowerCase() || 
+    const design = designs.find(d =>
+      String(d.id).trim().toLowerCase() === finalLotId.toLowerCase() ||
       (d.lotNo2 && String(d.lotNo2).trim().toLowerCase() === finalLotId.toLowerCase())
     );
 
@@ -2296,7 +2335,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['design', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2320,6 +2359,9 @@ export default function App() {
                   <ul className="sidebar-submenu">
                     <li className={`sidebar-subitem ${activeTab === 'design' ? 'active' : ''}`} onClick={() => handleTabClick('design')} title="Below of Material">
                       <span className="sidebar-text">Below of Material</span>
+                    </li>
+                    <li className={`sidebar-subitem ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
+                      <span className="sidebar-text">📦 BOM Stock Allotment</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'material_verification' ? 'active' : ''}`} onClick={() => handleTabClick('material_verification')} title="Stock Accessories">
                       <span className="sidebar-text">Stock Accessories</span>
@@ -2402,6 +2444,9 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'challan' ? 'active' : ''}`} onClick={() => handleTabClick('challan')} title="Component Challan">
                       <span className="sidebar-text">📦 Component Challan</span>
+                    </li>
+                    <li className={`sidebar-subitem ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
+                      <span className="sidebar-text">📦 BOM Stock Allotment</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'movement_report' ? 'active' : ''}`} onClick={() => handleTabClick('movement_report')} title="All Issued & Added Material Report">
                       <span className="sidebar-text">📊 Movement Report (All Issues)</span>
@@ -2527,6 +2572,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'design' ? 'active' : ''}`} onClick={() => handleTabClick('design')} title="Below of Material">
                   <Scissors size={18} />
                   <span className="sidebar-text">Below of Material</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
+                  <Boxes size={18} />
+                  <span className="sidebar-text">BOM Stock Allotment</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'material_verification' ? 'active' : ''}`} onClick={() => handleTabClick('material_verification')} title="Stock Accessories">
                   <CheckSquare size={18} />
@@ -2869,6 +2918,7 @@ export default function App() {
                 {activeTab === 'po_verification' && 'PO Verification'}
                 {activeTab === 'only_cutting' && 'Only Cutting (Not Designed)'}
                 {activeTab === 'lot_costing' && 'Lot Material Costing & Valuation'}
+                {activeTab === 'bom_allotment' && 'BOM Stock Allotment & Requirement Engine'}
               </h1>
             </div>
           </div>
@@ -3149,12 +3199,29 @@ export default function App() {
                   designs={designs}
                   materials={materials}
                   onAddDesign={handleAddDesign}
+                  onUpdateDesignMapping={handleUpdateDesignMapping}
                   currencySymbol={currencySymbol}
                   accessoriesList={accessoriesList}
                   designersList={designersList}
                   onRedirectToTab={handleRedirectToTab}
                   prefilledLotNo={prefilledLotNo}
                   setPrefilledLotNo={setPrefilledLotNo}
+                />
+              )}
+
+              {activeTab === 'bom_allotment' && (
+                <BomAllotmentView
+                  designs={designs}
+                  materials={materials}
+                  onNavigateToTab={handleRedirectToTab}
+                  setPrefilledPoData={setPrefilledPoData}
+                  onRefreshData={() => {
+                    fetchMaterials();
+                    fetch(`${getBackendUrl()}/api/designs`)
+                      .then(r => r.json())
+                      .then(d => setDesigns(Array.isArray(d) ? d : []))
+                      .catch(() => {});
+                  }}
                 />
               )}
 
@@ -3273,7 +3340,13 @@ export default function App() {
               )}
 
               {activeTab === 'yarn_issue_details' && (
-                <YarnIssueDetailsView currentUser={currentUser} />
+                <YarnIssueDetailsView
+                  currentUser={currentUser}
+                  onNavigateToReturn={(issueObj) => {
+                    setPreselectedReturnIssue(issueObj || null);
+                    setActiveTab('cone_material_return');
+                  }}
+                />
               )}
 
               {activeTab === 'material_detail_cone' && (
@@ -3281,7 +3354,11 @@ export default function App() {
               )}
 
               {activeTab === 'cone_material_return' && (
-                <ConeMaterialReturnView currentUser={currentUser} />
+                <ConeMaterialReturnView
+                  currentUser={currentUser}
+                  preselectedIssue={preselectedReturnIssue}
+                  onClearPreselectedIssue={() => setPreselectedReturnIssue(null)}
+                />
               )}
 
               {activeTab === 're_download' && (

@@ -28,6 +28,14 @@ export default function SearchableLocationSelect({
     });
   };
 
+  const normalizeWarehouse = (wh) => {
+    if (!wh) return 'Main Store';
+    const s = String(wh).trim();
+    if (/^yarn(\s*store)?$/i.test(s)) return 'Yarn Store';
+    if (/^main(\s*store)?$/i.test(s)) return 'Main Store';
+    return s;
+  };
+
   // Canonicalize location helper to eliminate corrupted duplicate strings
   const canonicalizeLocation = (rawStr, defaultWarehouse = 'Main Store') => {
     if (!rawStr) return '';
@@ -36,12 +44,12 @@ export default function SearchableLocationSelect({
 
     str = str.replace(/\(\d+\s*pkts?\)/gi, '').trim();
 
-    let warehouse = defaultWarehouse || 'Main Store';
+    let warehouse = normalizeWarehouse(defaultWarehouse || 'Main Store');
     if (/^([a-z0-9\s]+?)\s*[-–]\s*/i.test(str)) {
       const parts = str.split(/[-–]/);
       const potentialWh = parts[0].trim();
       if (potentialWh) {
-        warehouse = potentialWh;
+        warehouse = normalizeWarehouse(potentialWh);
       }
     }
 

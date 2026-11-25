@@ -315,6 +315,8 @@ export default function SettingsView({
         warehouse = potentialWh;
       }
     }
+    if (/^yarn(\s*store)?$/i.test(warehouse)) warehouse = 'Yarn Store';
+    else if (/^main(\s*store)?$/i.test(warehouse)) warehouse = 'Main Store';
 
     let remainder = str;
     let prev = '';

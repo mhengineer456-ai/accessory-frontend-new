@@ -84,9 +84,10 @@ export default function SearchableWarehouseSlotSelect({
       if (seen.has(key)) return;
       seen.add(key);
 
-      const warehouse = (typeof item === 'object' && item.warehouse)
+      const rawWh = (typeof item === 'object' && item.warehouse)
         ? item.warehouse
         : (code.includes(' - ') ? code.split(' - ')[0].trim() : 'Main Store');
+      const warehouse = /^yarn(\s*store)?$/i.test(rawWh) ? 'Yarn Store' : (/^main(\s*store)?$/i.test(rawWh) ? 'Main Store' : rawWh);
 
       const rack = (typeof item === 'object' && item.rack)
         ? item.rack

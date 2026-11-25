@@ -1,12 +1,86 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Layers, Search, RefreshCw, Download, Filter, ChevronLeft, ChevronRight,
-  Eye, X, Disc, PackageCheck, Send, RotateCcw, AlertCircle, Calendar
+  Eye, X, Disc, PackageCheck, Send, RotateCcw, AlertCircle, Calendar,
+  Tag, Palette, Building2, DollarSign, Package, FileText
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { getBackendUrl } from '../../utils/api';
 
 export default function MaterialDetailConeView({ currentUser }) {
+  // Clean Yarn Name helper
+  const cleanYarnName = (rawName) => {
+    if (!rawName) return '—';
+    let str = String(rawName).trim();
+    str = str.replace(/\s*\((?:Shade:\s*)?[^)]+\)/gi, '');
+    const dashParts = str.split(/\s*[-—–]\s*/);
+    if (dashParts.length === 2) {
+      const [p1, p2] = dashParts.map(p => p.trim());
+      if (p1.toLowerCase() === p2.toLowerCase()) {
+        str = p1;
+      } else if (p1.toLowerCase().includes(p2.toLowerCase())) {
+        str = p1;
+      } else if (p2.toLowerCase().includes(p1.toLowerCase())) {
+        str = p2;
+      } else if (/^\d+$/.test(p2) && p1.includes(p2)) {
+        str = p1;
+      }
+    }
+    str = str.replace(/\b(\w+)\s+\1\b/gi, '$1');
+    return str.replace(/\s+/g, ' ').trim() || '—';
+  };
+
+  // Extract Shade helper
+  const extractShade = (d) => {
+    if (!d) return '';
+    if (d.shade && String(d.shade).trim()) return String(d.shade).trim();
+    const m = (d.cone_material_name || '').match(/\(Shade:\s*([^)]+)\)/i);
+    if (m && m[1]) return m[1].trim();
+    return '';
+  };
+
+  // Extract Cone No helper
+  const extractConeNo = (d) => {
+    if (!d) return '';
+    if (d.cone_no && String(d.cone_no).trim()) return String(d.cone_no).trim();
+    const m = (d.cone_material_name || '').replace(/\(Shade:[^)]+\)/gi, '').match(/[-—–]\s*([a-zA-Z0-9.]+)/i);
+    if (m && m[1]) return m[1].trim();
+    return '';
+  };
+
+  // Distinct shade badge styling
+  const getShadeBadgeStyle = (shadeName) => {
+    const s = String(shadeName || '').toLowerCase().trim();
+    if (!s) return { background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' };
+    if (s === 'white' || s === 'rfd' || s === 'off white') {
+      return { background: '#ffffff', color: '#1e293b', border: '1.5px solid #cbd5e1', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' };
+    }
+    if (s === 'black') {
+      return { background: '#0f172a', color: '#ffffff', border: '1px solid #000000' };
+    }
+    if (s.includes('grey') || s.includes('gray')) {
+      return { background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' };
+    }
+    if (s.includes('navy') || s.includes('blue')) {
+      return { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' };
+    }
+    if (s.includes('red') || s.includes('maroon')) {
+      return { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' };
+    }
+    if (s.includes('green') || s.includes('olive')) {
+      return { background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' };
+    }
+    if (s.includes('yellow') || s.includes('amber') || s.includes('gold')) {
+      return { background: '#fefce8', color: '#854d0e', border: '1px solid #fef08a' };
+    }
+    if (s.includes('begie') || s.includes('beige') || s.includes('cream')) {
+      return { background: '#fdf8ee', color: '#78350f', border: '1px solid #fde68a' };
+    }
+    return { background: '#f5f3ff', color: '#6d28d9', border: '1px solid #ddd6fe' };
+  };
+
   // Summary Stats
   const [summary, setSummary] = useState({
     total_cone_materials: 0,
@@ -90,12 +164,21 @@ export default function MaterialDetailConeView({ currentUser }) {
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      list = list.filter(d =>
-        (d.cone_item_code || '').toLowerCase().includes(q) ||
-        (d.cone_material_name || '').toLowerCase().includes(q) ||
-        (d.supplier_name || '').toLowerCase().includes(q) ||
-        (d.bill_no || '').toLowerCase().includes(q)
-      );
+      list = list.filter(d => {
+        const shade = extractShade(d).toLowerCase();
+        const coneNo = extractConeNo(d).toLowerCase();
+        const cleanName = cleanYarnName(d.item_name || d.cone_material_name).toLowerCase();
+        return (
+          (d.cone_item_code || '').toLowerCase().includes(q) ||
+          (d.cone_material_name || '').toLowerCase().includes(q) ||
+          cleanName.includes(q) ||
+          shade.includes(q) ||
+          coneNo.includes(q) ||
+          (d.supplier_name || '').toLowerCase().includes(q) ||
+          (d.bill_no || '').toLowerCase().includes(q) ||
+          (d.location || '').toLowerCase().includes(q)
+        );
+      });
     }
 
     if (supplierFilter !== 'all') {
@@ -142,12 +225,14 @@ export default function MaterialDetailConeView({ currentUser }) {
 
     const dataToExport = filteredDetails.map((d, index) => ({
       'Sr. No.': index + 1,
-      'Cone Item Code': d.cone_item_code,
-      'Cone Material Name': d.cone_material_name,
+      'Item Code': d.cone_item_code,
+      'Material Name': cleanYarnName(d.item_name || d.cone_material_name),
+      'Colour / Shade': extractShade(d) || '—',
+      'Cone No': extractConeNo(d) || '—',
       'Unit': d.unit || 'CONE',
+      'Location': d.location || '—',
       'Supplier Name': d.supplier_name || '—',
       'Bill Number': d.bill_no || '—',
-      'Location': d.location || '—',
       'Purchase Price (INR)': d.purchase_price || 0,
       'Total Purchased PCS': d.total_purchased_pcs || 0,
       'Total Issued PCS': d.total_issued_pcs || 0,
@@ -162,57 +247,286 @@ export default function MaterialDetailConeView({ currentUser }) {
     XLSX.writeFile(workbook, `cone_material_details_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  // Export styled Audit Report with #FFEEB3 & White Alternating Stripes
+  const handleExportStyledStockAuditExcel = () => {
+    try {
+      if (!filteredDetails.length) return;
+
+      const rowsHtml = filteredDetails.map((d, index) => `
+        <tr style="background-color: ${index % 2 === 0 ? '#ffffff' : '#FFEEB3'};">
+          <td style="text-align: center; border: 1px solid #d1d5db; padding: 6px;">${index + 1}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold; font-family: monospace; color: #0284c7;">${d.cone_item_code || ''}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold;">${cleanYarnName(d.item_name || d.cone_material_name)}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; font-weight: bold; color: #78350f;">${extractShade(d) || '—'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center;">${extractConeNo(d) || '—'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center;">${d.unit || 'CONE'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px;">${d.location || '—'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px;">${d.supplier_name || '—'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px;">${d.bill_no || '—'}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right;">₹ ${parseFloat(d.purchase_price || 0).toFixed(2)}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: #0284c7;">${d.total_purchased_pcs || 0}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: #ea580c;">${d.total_issued_pcs || 0}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: #16a34a;">${d.total_returned_pcs || 0}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: right; font-weight: bold; color: ${parseFloat(d.available_cone_pcs || 0) > 0 ? '#059669' : '#dc2626'};">${d.available_cone_pcs || 0}</td>
+          <td style="border: 1px solid #d1d5db; padding: 6px; text-align: center;">${d.last_purchase_date ? String(d.last_purchase_date).slice(0, 10) : '—'}</td>
+        </tr>
+      `).join('');
+
+      const excelHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Cone Stock Audit</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+        </head>
+        <body style="font-family: Arial, sans-serif;">
+          <table style="border-collapse: collapse; width: 100%;">
+            <tr>
+              <th colspan="15" style="background-color: #ea580c; color: #ffffff; font-size: 16px; font-weight: bold; text-align: center; padding: 14px; border: 1px solid #c2410c;">
+                CONE MATERIAL LIVE STOCK & AUDIT REPORT
+              </th>
+            </tr>
+            <tr style="background-color: #f59e0b; color: #ffffff; font-size: 11px; font-weight: bold; text-align: left;">
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">#</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">ITEM CODE</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">MATERIAL NAME</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">COLOUR / SHADE</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">CONE NO</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">UNIT</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">LOCATION</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">SUPPLIER</th>
+              <th style="padding: 10px; border: 1px solid #d97706;">BILL NO</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">PRICE (₹)</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">PURCHASED</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">ISSUED</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">RETURNED</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: right;">AVAILABLE STOCK</th>
+              <th style="padding: 10px; border: 1px solid #d97706; text-align: center;">LAST PURCHASE</th>
+            </tr>
+            ${rowsHtml}
+          </table>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Cone_Stock_Audit_Report_${new Date().toISOString().slice(0, 10)}.xls`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Error exporting stock audit: ' + err.message);
+    }
+  };
+
+  // Download Formatted Landscape PDF Stock Audit Report
+  const handleDownloadPDFStockAudit = () => {
+    try {
+      if (!filteredDetails.length) {
+        alert('No stock records available to download.');
+        return;
+      }
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+
+      // Title & Header Information
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(180, 83, 9); // Amber-700
+      doc.text('CONE MATERIAL LIVE STOCK & RECONCILIATION AUDIT REPORT', 25, 32);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      const generatedAt = new Date().toLocaleString('en-IN');
+      doc.text(`Generated: ${generatedAt}  |  Total Materials: ${filteredDetails.length}  |  Unit: CONE`, 25, 46);
+
+      // KPI Summary calculations
+      const totalPurchased = filteredDetails.reduce((sum, d) => sum + (parseFloat(d.total_purchased_pcs) || 0), 0);
+      const totalIssued = filteredDetails.reduce((sum, d) => sum + (parseFloat(d.total_issued_pcs) || 0), 0);
+      const totalReturned = filteredDetails.reduce((sum, d) => sum + (parseFloat(d.total_returned_pcs) || 0), 0);
+      const totalAvail = filteredDetails.reduce((sum, d) => sum + (parseFloat(d.available_cone_pcs) || 0), 0);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(15, 23, 42);
+      doc.text(
+        `Total Purchased: ${totalPurchased} CONE   |   Total Issued: ${totalIssued} CONE   |   Total Returned: ${totalReturned} CONE   |   Available Stock: ${totalAvail} CONE`,
+        25,
+        60
+      );
+
+      // Table Headers
+      const headers = [
+        ['#', 'Item Code', 'Material Name', 'Colour / Shade', 'Cone No', 'Location', 'Purchased', 'Issued', 'Returned', 'Available Stock', 'Last Purchase']
+      ];
+
+      const bodyData = filteredDetails.map((d, index) => {
+        const itemCode = d.cone_item_code || '—';
+        const matName = cleanYarnName(d.item_name || d.cone_material_name);
+        const shade = extractShade(d) || '—';
+        const coneNo = extractConeNo(d) || '—';
+        const loc = d.location || '—';
+        const purchased = String(d.total_purchased_pcs || 0);
+        const issued = String(d.total_issued_pcs || 0);
+        const returned = String(d.total_returned_pcs || 0);
+        const avail = `${d.available_cone_pcs || 0} ${d.unit || 'CONE'}`;
+        const lastPur = d.last_purchase_date ? String(d.last_purchase_date).slice(0, 10) : '—';
+
+        return [
+          index + 1,
+          itemCode,
+          matName,
+          shade,
+          coneNo,
+          loc,
+          purchased,
+          issued,
+          returned,
+          avail,
+          lastPur
+        ];
+      });
+
+      // AutoTable with #FFEEB3 alternating rows
+      autoTable(doc, {
+        head: headers,
+        body: bodyData,
+        startY: 72,
+        margin: { left: 25, right: 25, bottom: 28, top: 25 },
+        theme: 'plain',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 4,
+          textColor: [30, 41, 59],
+          font: 'helvetica',
+          lineWidth: 0.5,
+          lineColor: [254, 215, 170]
+        },
+        headStyles: {
+          fillColor: [245, 158, 11], // Amber-500
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          lineWidth: 0.5,
+          lineColor: [217, 119, 6]
+        },
+        alternateRowStyles: {
+          fillColor: [255, 238, 179] // #FFEEB3
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 24 },
+          1: { halign: 'center', cellWidth: 65, fontStyle: 'bold' },
+          2: { cellWidth: 120, fontStyle: 'bold' },
+          3: { cellWidth: 85, fontStyle: 'bold' },
+          4: { halign: 'center', cellWidth: 65 },
+          5: { cellWidth: 100 },
+          6: { halign: 'right', cellWidth: 60, fontStyle: 'bold' },
+          7: { halign: 'right', cellWidth: 55, fontStyle: 'bold' },
+          8: { halign: 'right', cellWidth: 55, fontStyle: 'bold' },
+          9: { halign: 'right', cellWidth: 90, fontStyle: 'bold' },
+          10: { halign: 'center', cellWidth: 'auto' }
+        },
+        didDrawPage: (data) => {
+          const pageCount = doc.internal.getNumberOfPages();
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(100, 116, 139);
+          doc.text(
+            'Cone Material Live Stock Audit Report — Master System',
+            25,
+            doc.internal.pageSize.height - 12
+          );
+          doc.text(
+            `Page ${data.pageNumber} of ${pageCount}`,
+            doc.internal.pageSize.width - 70,
+            doc.internal.pageSize.height - 12
+          );
+        }
+      });
+
+      doc.save(`Cone_Material_Stock_Audit_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      alert('Failed to generate PDF: ' + err.message);
+    }
+  };
+
   return (
     <div className="yarn-tablet-container" style={{ maxWidth: '1440px', margin: '0 auto', color: 'var(--text-main, #0f172a)' }}>
       {/* ── HEADER ──────────────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
         background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(2, 132, 199, 0.06) 100%)',
-        padding: '20px 24px',
+        padding: '16px 20px',
         borderRadius: '16px',
         border: '1px solid rgba(79, 70, 229, 0.2)'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{
-            width: '52px',
-            height: '52px',
-            borderRadius: '14px',
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="yarn-header-icon-box" style={{
             background: 'linear-gradient(135deg, #4f46e5 0%, #0284c7 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             color: '#fff',
-            boxShadow: '0 8px 16px rgba(79, 70, 229, 0.25)',
-            flexShrink: 0
+            boxShadow: '0 6px 14px rgba(79, 70, 229, 0.25)'
           }}>
-            <Layers size={28} />
+            <Layers size={24} />
           </div>
           <div>
-            <h1 style={{ fontSize: '1.45rem', fontWeight: '800', margin: 0 }}>
+            <h1 className="yarn-header-title">
               Material Detail Yarn (Stock Statement & Audit)
             </h1>
-            <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--text-muted, #64748b)' }}>
-              Consolidated cone inventory ledger with live stock, purchases, issues & returns tracking.
-            </p>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div className="yarn-tablet-header-actions">
           <button
             onClick={fetchData}
             disabled={loading}
             className="yarn-touch-btn"
             style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
               border: '1px solid #cbd5e1',
               background: '#fff',
-              fontSize: '13px',
-              fontWeight: '600',
-              cursor: 'pointer'
+              fontWeight: '600'
             }}
           >
-            <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
+            <RefreshCw size={14} className={loading ? 'spin-animation' : ''} />
             <span>Refresh</span>
+          </button>
+
+          <button
+            onClick={handleDownloadPDFStockAudit}
+            disabled={!filteredDetails.length}
+            className="yarn-touch-btn"
+            style={{
+              border: '1.5px solid #dc2626',
+              background: '#fef2f2',
+              color: '#b91c1c',
+              cursor: filteredDetails.length ? 'pointer' : 'not-allowed',
+              opacity: filteredDetails.length ? 1 : 0.6,
+              boxShadow: '0 1px 3px rgba(220, 38, 38, 0.1)'
+            }}
+            title="Download PDF Stock Audit Report"
+          >
+            <FileText size={14} />
+            <span>PDF Download</span>
+          </button>
+
+          <button
+            onClick={handleExportStyledStockAuditExcel}
+            disabled={!filteredDetails.length}
+            className="yarn-touch-btn"
+            style={{
+              border: '1.5px solid #d97706',
+              background: '#fffbeb',
+              color: '#b45309',
+              cursor: filteredDetails.length ? 'pointer' : 'not-allowed',
+              opacity: filteredDetails.length ? 1 : 0.6,
+              boxShadow: '0 1px 3px rgba(217, 119, 6, 0.1)'
+            }}
+            title="Download formatted Excel report with #FFEEB3 & White color scheme"
+          >
+            <Download size={14} />
+            <span>Export Stock Audit</span>
           </button>
 
           <button
@@ -220,180 +534,79 @@ export default function MaterialDetailConeView({ currentUser }) {
             disabled={!filteredDetails.length}
             className="yarn-touch-btn"
             style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
               border: '1px solid #059669',
               background: '#ecfdf5',
-              color: '#059669',
-              fontSize: '13px',
-              fontWeight: '600',
-              cursor: 'pointer'
+              color: '#059669'
             }}
           >
-            <Download size={15} />
+            <Download size={14} />
             <span>Excel Export</span>
           </button>
         </div>
       </div>
 
       {/* ── 5 SUMMARY CARDS ─────────────────────────────────────────────── */}
-      <div className="yarn-tablet-kpis yarn-tablet-kpis-5cards" style={{ marginBottom: '24px' }}>
+      <div className="yarn-tablet-kpis yarn-tablet-kpis-5cards" style={{ marginBottom: '20px' }}>
         {/* Card 1: Total Cone Materials */}
-        <div style={{
-          background: 'var(--card-bg, #fff)',
-          padding: '18px',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'rgba(79, 70, 229, 0.1)',
-            color: '#4f46e5',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <Disc size={22} />
+        <div className="yarn-kpi-card">
+          <div className="yarn-kpi-icon" style={{ background: 'rgba(79, 70, 229, 0.1)', color: '#4f46e5' }}>
+            <Disc size={20} />
           </div>
-          <div>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
-              Total Yarn Materials
-            </div>
-            <div style={{ fontSize: '20px', fontWeight: '900', color: '#0f172a' }}>
+          <div className="yarn-kpi-content">
+            <div className="yarn-kpi-label">Total Yarn Materials</div>
+            <div className="yarn-kpi-value" style={{ color: '#0f172a' }}>
               {summary.total_cone_materials}
             </div>
           </div>
         </div>
 
         {/* Card 2: Total Purchased PCS */}
-        <div style={{
-          background: 'var(--card-bg, #fff)',
-          padding: '18px',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'rgba(2, 132, 199, 0.1)',
-            color: '#0284c7',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <PackageCheck size={22} />
+        <div className="yarn-kpi-card">
+          <div className="yarn-kpi-icon" style={{ background: 'rgba(2, 132, 199, 0.1)', color: '#0284c7' }}>
+            <PackageCheck size={20} />
           </div>
-          <div>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
-              Total Purchased PCS
-            </div>
-            <div style={{ fontSize: '20px', fontWeight: '900', color: '#0284c7' }}>
+          <div className="yarn-kpi-content">
+            <div className="yarn-kpi-label">Total Purchased PCS</div>
+            <div className="yarn-kpi-value" style={{ color: '#0284c7' }}>
               {summary.total_purchased_pcs.toLocaleString()} CONE
             </div>
           </div>
         </div>
 
         {/* Card 3: Total Issued PCS */}
-        <div style={{
-          background: 'var(--card-bg, #fff)',
-          padding: '18px',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'rgba(220, 38, 38, 0.1)',
-            color: '#dc2626',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <Send size={22} />
+        <div className="yarn-kpi-card">
+          <div className="yarn-kpi-icon" style={{ background: 'rgba(220, 38, 38, 0.1)', color: '#dc2626' }}>
+            <Send size={20} />
           </div>
-          <div>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
-              Total Issued PCS
-            </div>
-            <div style={{ fontSize: '20px', fontWeight: '900', color: '#dc2626' }}>
+          <div className="yarn-kpi-content">
+            <div className="yarn-kpi-label">Total Issued PCS</div>
+            <div className="yarn-kpi-value" style={{ color: '#dc2626' }}>
               {summary.total_issued_pcs.toLocaleString()} CONE
             </div>
           </div>
         </div>
 
         {/* Card 4: Total Returned PCS */}
-        <div style={{
-          background: 'var(--card-bg, #fff)',
-          padding: '18px',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'rgba(234, 88, 12, 0.1)',
-            color: '#ea580c',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <RotateCcw size={22} />
+        <div className="yarn-kpi-card">
+          <div className="yarn-kpi-icon" style={{ background: 'rgba(234, 88, 12, 0.1)', color: '#ea580c' }}>
+            <RotateCcw size={20} />
           </div>
-          <div>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>
-              Total Returned PCS
-            </div>
-            <div style={{ fontSize: '20px', fontWeight: '900', color: '#ea580c' }}>
+          <div className="yarn-kpi-content">
+            <div className="yarn-kpi-label">Total Returned PCS</div>
+            <div className="yarn-kpi-value" style={{ color: '#ea580c' }}>
               {summary.total_returned_pcs.toLocaleString()} CONE
             </div>
           </div>
         </div>
 
         {/* Card 5: Available Cone Stock */}
-        <div style={{
-          background: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)',
-          padding: '18px',
-          borderRadius: '12px',
-          border: '1.5px solid #a7f3d0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: '#059669',
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 4px 10px rgba(5, 150, 105, 0.25)'
-          }}>
-            <Disc size={22} />
+        <div className="yarn-kpi-card" style={{ background: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)', border: '1.5px solid #a7f3d0' }}>
+          <div className="yarn-kpi-icon" style={{ background: '#059669', color: '#fff', boxShadow: '0 3px 8px rgba(5, 150, 105, 0.25)' }}>
+            <Disc size={20} />
           </div>
-          <div>
-            <div style={{ fontSize: '11px', color: '#065f46', fontWeight: '800', textTransform: 'uppercase' }}>
-              Available Yarn Stock
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: '900', color: '#047857' }}>
+          <div className="yarn-kpi-content">
+            <div className="yarn-kpi-label" style={{ color: '#065f46' }}>Available Yarn Stock</div>
+            <div className="yarn-kpi-value" style={{ color: '#047857' }}>
               {summary.available_cone_pcs.toLocaleString()} CONE
             </div>
           </div>
@@ -401,18 +614,11 @@ export default function MaterialDetailConeView({ currentUser }) {
       </div>
 
       {/* ── SEARCH & FILTER BAR ─────────────────────────────────────────── */}
-      <div className="yarn-tablet-card" style={{ padding: '20px', marginBottom: '20px' }}>
-        <div style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '16px'
-        }}>
+      <div className="yarn-tablet-card" style={{ padding: '16px 18px', marginBottom: '18px' }}>
+        <div className="yarn-tablet-filters-bar" style={{ marginBottom: '14px' }}>
           {/* Search */}
-          <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
-            <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+          <div className="yarn-tablet-filters-search" style={{ position: 'relative' }}>
+            <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input
               type="text"
               placeholder="Search by Yarn Code, Material Name, Supplier, Bill..."
@@ -421,32 +627,28 @@ export default function MaterialDetailConeView({ currentUser }) {
               className="yarn-touch-input"
               style={{
                 width: '100%',
-                height: '42px',
-                padding: '0 12px 0 36px',
+                paddingLeft: '32px',
+                paddingRight: '10px',
                 borderRadius: '8px',
-                border: '1.5px solid #cbd5e1',
-                fontSize: '13px',
-                boxSizing: 'border-box'
+                border: '1.5px solid #cbd5e1'
               }}
             />
           </div>
 
           {/* Supplier Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Filter size={14} color="#64748b" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <Filter size={13} color="#64748b" style={{ flexShrink: 0 }} />
             <select
               value={supplierFilter}
               onChange={(e) => { setSupplierFilter(e.target.value); setCurrentPage(1); }}
               className="yarn-touch-input"
               style={{
-                height: '42px',
-                padding: '0 12px',
+                width: '100%',
+                padding: '0 8px',
                 borderRadius: '8px',
                 border: '1.5px solid #cbd5e1',
-                fontSize: '13px',
                 background: '#fff',
-                cursor: 'pointer',
-                boxSizing: 'border-box'
+                cursor: 'pointer'
               }}
             >
               <option value="all">All Suppliers ({uniqueSuppliers.length})</option>
@@ -457,21 +659,19 @@ export default function MaterialDetailConeView({ currentUser }) {
           </div>
 
           {/* Location Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Filter size={14} color="#64748b" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <Filter size={13} color="#64748b" style={{ flexShrink: 0 }} />
             <select
               value={locationFilter}
               onChange={(e) => { setLocationFilter(e.target.value); setCurrentPage(1); }}
               className="yarn-touch-input"
               style={{
-                height: '42px',
-                padding: '0 12px',
+                width: '100%',
+                padding: '0 8px',
                 borderRadius: '8px',
                 border: '1.5px solid #cbd5e1',
-                fontSize: '13px',
                 background: '#fff',
-                cursor: 'pointer',
-                boxSizing: 'border-box'
+                cursor: 'pointer'
               }}
             >
               <option value="all">All Locations ({uniqueLocations.length})</option>
@@ -484,20 +684,21 @@ export default function MaterialDetailConeView({ currentUser }) {
 
         {/* ── DETAIL TABLE ──────────────────────────────────────────────── */}
         <div className="yarn-tablet-table-wrapper" style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px', tableLayout: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%)', borderBottom: '2px solid #e2e8f0', color: '#475569', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '10px 8px', width: '32px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
-                <th style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>Yarn Material</th>
-                <th style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>Supplier & Bill</th>
-                <th style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>Location</th>
-                <th style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Price (₹)</th>
-                <th style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Purchased</th>
-                <th style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Issued</th>
-                <th style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Returned</th>
-                <th style={{ padding: '10px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>Available Stock</th>
-                <th style={{ padding: '10px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>Last Purchase</th>
-                <th style={{ padding: '10px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
+              <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <th style={{ width: '32px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>#</th>
+                <th style={{ width: '95px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Item Code</th>
+                <th style={{ minWidth: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Material Name</th>
+                <th style={{ width: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Colour / Shade</th>
+                <th style={{ width: '75px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Cone No</th>
+                <th style={{ width: '85px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Location</th>
+                <th style={{ width: '65px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Purchased</th>
+                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Issued</th>
+                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Returned</th>
+                <th style={{ width: '85px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Available Stock</th>
+                <th style={{ width: '85px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Last Purchase</th>
+                <th style={{ width: '70px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -505,120 +706,157 @@ export default function MaterialDetailConeView({ currentUser }) {
                 paginatedDetails.map((d, idx) => {
                   const globalIdx = (currentPage - 1) * pageSize + idx + 1;
                   const avail = parseFloat(d.available_cone_pcs) || 0;
+                  const shade = extractShade(d);
+                  const coneNo = extractConeNo(d);
+                  const cleanName = cleanYarnName(d.item_name || d.cone_material_name);
+
                   return (
                     <tr
                       key={d.id || idx}
                       style={{
-                        borderBottom: '1px solid #f1f5f9',
+                        borderBottom: '1px solid #fed7aa',
+                        background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
                         transition: 'background-color 0.15s ease'
                       }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(2, 132, 199, 0.03)'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
                     >
-                      <td style={{ padding: '10px 8px', textAlign: 'center', color: '#94a3b8', fontSize: '11.5px', fontWeight: '600', whiteSpace: 'nowrap' }}>
+                      {/* 1. # */}
+                      <td style={{ padding: '8px 8px', textAlign: 'center', color: '#64748b', fontSize: '11.5px', fontWeight: '700', whiteSpace: 'nowrap' }}>
                         {globalIdx}
                       </td>
 
-                      {/* Yarn Material (Code + Name + Unit) */}
-                      <td style={{ padding: '10px 10px' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontFamily: 'monospace', fontWeight: '800', color: '#0284c7', background: '#e0f2fe', border: '1px solid #bae6fd', padding: '1px 6px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                              {d.cone_item_code}
-                            </span>
-                            <span style={{ fontSize: '9.5px', fontWeight: '800', color: '#0369a1', background: '#f0f9ff', padding: '1px 5px', borderRadius: '3px', whiteSpace: 'nowrap' }}>
-                              {d.unit || 'CONE'}
-                            </span>
-                          </div>
-                          <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '13px', lineHeight: '1.25' }}>
-                            {d.cone_material_name}
-                          </div>
+                      {/* 2. Item Code */}
+                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                          <span style={{
+                            fontWeight: '700',
+                            color: '#0284c7',
+                            background: '#e0f2fe',
+                            border: '1px solid #bae6fd',
+                            padding: '2px 7px',
+                            borderRadius: '5px',
+                            fontSize: '12px'
+                          }}>
+                            {d.cone_item_code}
+                          </span>
+                          <span style={{
+                            fontSize: '10px',
+                            fontWeight: '700',
+                            color: '#0369a1',
+                            background: '#f0f9ff',
+                            border: '1px solid #e0f2fe',
+                            padding: '1px 5px',
+                            borderRadius: '4px'
+                          }}>
+                            {d.unit || 'CONE'}
+                          </span>
                         </div>
                       </td>
 
-                      {/* Supplier & Bill */}
-                      <td style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '600', color: d.supplier_name ? '#1e293b' : '#94a3b8', fontSize: '12px' }}>
-                          {d.supplier_name || '—'}
+                      {/* 3. Material Name */}
+                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '13px' }}>
+                          {cleanName}
                         </div>
-                        {d.bill_no && (
-                          <div style={{ fontSize: '10.5px', color: '#64748b', fontFamily: 'monospace', marginTop: '1px' }}>
-                            Bill: {d.bill_no}
-                          </div>
+                      </td>
+
+                      {/* 4. Colour / Shade */}
+                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                        {(() => {
+                          if (!shade) return <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>;
+                          const s = shade.toLowerCase();
+                          const dotColor = (s === 'white' || s === 'rfd' || s === 'off white')
+                            ? '#94a3b8'
+                            : (s === 'black' ? '#0f172a' : (s.includes('blue') || s.includes('navy') ? '#2563eb' : (s.includes('grey') || s.includes('gray') ? '#64748b' : (s.includes('red') || s.includes('maroon') ? '#dc2626' : (s.includes('green') || s.includes('olive') ? '#16a34a' : (s.includes('beige') ? '#d97706' : (s.includes('yellow') ? '#eab308' : '#475569')))))));
+                          return (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: '600', color: '#1e293b' }}>
+                              <span style={{
+                                width: '7px',
+                                height: '7px',
+                                borderRadius: '50%',
+                                backgroundColor: dotColor,
+                                border: (s === 'white' || s === 'off white' || s === 'rfd') ? '1px solid #cbd5e1' : 'none',
+                                display: 'inline-block',
+                                flexShrink: 0
+                              }} />
+                              <span>{shade}</span>
+                            </span>
+                          );
+                        })()}
+                      </td>
+
+                      {/* 5. Cone No */}
+                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                        {coneNo ? (
+                          <span style={{
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            color: '#0f172a',
+                            background: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            padding: '2px 8px',
+                            borderRadius: '5px'
+                          }}>
+                            {coneNo}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
                         )}
                       </td>
 
-                      {/* Location */}
-                      <td style={{ padding: '10px 10px', color: d.location ? '#475569' : '#94a3b8', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                      {/* 6. Location */}
+                      <td style={{ padding: '8px 10px', color: d.location ? '#334155' : '#94a3b8', fontSize: '12px', whiteSpace: 'nowrap', fontWeight: '500' }}>
                         {d.location || '—'}
                       </td>
 
-                      {/* Price */}
-                      <td style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: '600', color: '#334155', fontVariantNumeric: 'tabular-nums', fontSize: '12px' }}>
-                        ₹ {parseFloat(d.purchase_price || 0).toFixed(2)}
+                      {/* 7. Purchased */}
+                      <td style={{ padding: '8px 8px', textAlign: 'right', fontWeight: '700', color: '#0284c7', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '13px' }}>
+                        {d.total_purchased_pcs || 0}
                       </td>
 
-                      {/* Purchased */}
-                      <td style={{ padding: '10px 8px', textAlign: 'right', fontWeight: '800', color: '#0284c7', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '12.5px' }}>
-                        {d.total_purchased_pcs}
+                      {/* 8. Issued */}
+                      <td style={{ padding: '8px 8px', textAlign: 'right', fontWeight: '700', color: '#dc2626', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '13px' }}>
+                        {d.total_issued_pcs || 0}
                       </td>
 
-                      {/* Issued */}
-                      <td style={{ padding: '10px 8px', textAlign: 'right', fontWeight: '800', color: '#dc2626', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '12.5px' }}>
-                        {d.total_issued_pcs}
+                      {/* 9. Returned */}
+                      <td style={{ padding: '8px 8px', textAlign: 'right', fontWeight: '700', color: '#16a34a', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '13px' }}>
+                        {d.total_returned_pcs || 0}
                       </td>
 
-                      {/* Returned */}
-                      <td style={{ padding: '10px 8px', textAlign: 'right', fontWeight: '800', color: '#16a34a', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '12.5px' }}>
-                        {d.total_returned_pcs}
-                      </td>
-
-                      {/* Available Stock */}
-                      <td style={{ padding: '10px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {/* 10. Available Stock */}
+                      <td style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <span style={{
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '3px',
-                          fontWeight: '800',
+                          fontWeight: '700',
                           fontSize: '12px',
                           whiteSpace: 'nowrap',
                           color: avail > 0 ? '#15803d' : (avail < 0 ? '#b91c1c' : '#475569'),
                           background: avail > 0 ? '#dcfce7' : (avail < 0 ? '#fee2e2' : '#f1f5f9'),
                           border: avail > 0 ? '1px solid #bbf7d0' : (avail < 0 ? '1px solid #fecaca' : '1px solid #e2e8f0'),
-                          padding: '3px 8px',
-                          borderRadius: '9999px',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.03)'
+                          padding: '2px 8px',
+                          borderRadius: '6px'
                         }}>
                           {avail} CONE
                         </span>
                       </td>
 
-                      {/* Last Purchase */}
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                      {/* 11. Last Purchase */}
+                      <td style={{ padding: '8px 8px', textAlign: 'center', fontSize: '11.5px', color: '#64748b', whiteSpace: 'nowrap' }}>
                         {d.last_purchase_date ? String(d.last_purchase_date).slice(0, 10) : '—'}
                       </td>
 
-                      {/* Action */}
-                      <td style={{ padding: '10px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {/* 12. Action */}
+                      <td style={{ padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <button
                           onClick={() => handleOpenDetails(d.cone_item_code)}
-                          title="View Complete Lifecycle"
-                          className="yarn-touch-btn"
-                          style={{
-                            minHeight: '36px',
-                            padding: '6px 12px',
-                            borderRadius: '6px',
-                            border: '1px solid #c7d2fe',
-                            background: '#eef2ff',
-                            color: '#4338ca',
-                            fontSize: '12px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap'
-                          }}
+                          title="View Complete Specifications, Supplier, Price & History"
+                          className="yarn-table-btn"
                         >
-                          <Eye size={13} />
+                          <Eye size={12} />
                           <span>Details</span>
                         </button>
                       </td>
@@ -627,7 +865,7 @@ export default function MaterialDetailConeView({ currentUser }) {
                 })
               ) : (
                 <tr>
-                  <td colSpan="11" style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>
+                  <td colSpan="12" style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>
                     <Disc size={36} color="#cbd5e1" style={{ margin: '0 auto 8px', display: 'block' }} />
                     <div style={{ fontWeight: '600' }}>No Cone Material Records Found</div>
                     <div style={{ fontSize: '12px' }}>Actual records added in Cone Material Add will appear here.</div>
@@ -722,20 +960,129 @@ export default function MaterialDetailConeView({ currentUser }) {
               borderBottom: '1px solid #e2e8f0',
               background: '#f8fafc'
             }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800' }}>
-                  Lifecycle Statement: {selectedItemCode}
-                </h3>
-                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                  {lifecycleData?.material?.cone_material_name}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{
+                  background: '#0284c7',
+                  color: '#ffffff',
+                  fontSize: '13px',
+                  fontWeight: '800',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontFamily: 'monospace'
+                }}>
+                  {selectedItemCode}
+                </span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>
+                    {cleanYarnName(lifecycleData?.material?.item_name || lifecycleData?.material?.cone_material_name)}
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '1px' }}>
+                    Full Item Specifications, Supplier Breakdown & Transaction History
+                  </div>
                 </div>
               </div>
               <button
                 onClick={() => { setSelectedItemCode(null); setLifecycleData(null); }}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '4px' }}
               >
-                <X size={20} />
+                <X size={22} />
               </button>
+            </div>
+
+            {/* Detailed Master Specifications & Supplier / Price Banner */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: '12px',
+              padding: '16px 20px',
+              background: '#ffffff',
+              borderBottom: '1px solid #e2e8f0'
+            }}>
+              {/* Box 1: Supplier Name (Prominently displayed) */}
+              <div style={{
+                background: '#fffbeb',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1.5px solid #fde68a'
+              }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Registered Supplier
+                </div>
+                <div style={{ fontSize: '14px', fontWeight: '900', color: '#78350f', marginTop: '3px' }}>
+                  {lifecycleData?.material?.supplier_name || lifecycleData?.purchases?.[0]?.supplier_name || '— No Supplier —'}
+                </div>
+              </div>
+
+              {/* Box 2: Purchase Price (Prominently displayed) */}
+              <div style={{
+                background: '#f0fdf4',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1.5px solid #bbf7d0'
+              }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Purchase Price (₹)
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: '900', color: '#16a34a', marginTop: '3px' }}>
+                  ₹ {parseFloat(lifecycleData?.material?.purchase_price ?? lifecycleData?.purchases?.[0]?.price ?? 0).toFixed(2)}
+                  <span style={{ fontSize: '11px', color: '#15803d', fontWeight: '600', marginLeft: '4px' }}>/ cone</span>
+                </div>
+              </div>
+
+              {/* Box 3: Colour / Shade */}
+              <div style={{
+                background: '#f8fafc',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0'
+              }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Colour / Shade
+                </div>
+                <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {extractShade(lifecycleData?.material || {}) ? (
+                    <span style={{
+                      padding: '2px 8px',
+                      borderRadius: '5px',
+                      fontSize: '12px',
+                      fontWeight: '800',
+                      ...getShadeBadgeStyle(extractShade(lifecycleData?.material || {}))
+                    }}>
+                      {extractShade(lifecycleData?.material || {})}
+                    </span>
+                  ) : '— None —'}
+                </div>
+              </div>
+
+              {/* Box 4: Latest Bill No */}
+              <div style={{
+                background: '#f8fafc',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0'
+              }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Latest Bill / Invoice
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: '800', color: '#334155', marginTop: '3px', fontFamily: 'monospace' }}>
+                  {lifecycleData?.material?.bill_no || lifecycleData?.purchases?.[0]?.bill_no || '—'}
+                </div>
+              </div>
+
+              {/* Box 5: Location */}
+              <div style={{
+                background: '#f8fafc',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0'
+              }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Storage Location
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: '800', color: '#334155', marginTop: '3px' }}>
+                  {lifecycleData?.material?.location || lifecycleData?.purchases?.[0]?.location || '—'}
+                </div>
+              </div>
             </div>
 
             {/* Quick Stats Bar in Modal */}

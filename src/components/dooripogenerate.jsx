@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     FiSearch, FiRefreshCw, FiAlertTriangle, FiUser, FiCalendar, FiX, FiCheck,
     FiScissors, FiInfo, FiPackage, FiTag, FiGrid, FiArrowLeft, FiDownload, FiPrinter,
-    FiPlus, FiTrash2, FiCheckSquare, FiSquare, FiTruck, FiLogIn, FiLock
+    FiPlus, FiTrash2, FiCheckSquare, FiSquare, FiTruck, FiLogIn, FiLock, FiCheckCircle
 } from 'react-icons/fi';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -41,10 +41,9 @@ function uniqCaseInsensitive(arr) {
 }
 
 function titleCase(str) {
-    return String(str ?? "")
-        .trim()
-        .toLowerCase()
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+    if (!str) return "";
+    return String(str)
+        .replace(/(?:^|\s)\S/g, (c) => c.toUpperCase());
 }
 
 // ============================
@@ -272,29 +271,56 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
         const res = await fetch(`${API_BASE_URL}/cutting/${searchKey}`, { signal });
         if (res.ok) {
             const data = await res.json();
-            const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+            if (data && ((data.rows && data.rows.length > 0) || data.header)) {
+                const h = data.header || {};
+                let lotNumber = h.Lot_Number || h.lotNumber || h.lotNo || data.lotNumber || searchKey;
+                let style = h.Style || h.style || data.style || '';
+                let fabric = h.Fabric || h.fabric || data.fabric || '';
+                let garmentType = h.Garment_Type || h.garmentType || data.garmentType || '';
+                let brand = h.Brand || h.brand || data.brand || '';
+                let partyName = h.Party_Name || h.partyName || data.partyName || '';
 
-            const totals = { perSize: {}, grand: 0 };
-            for (const k of sizeKeys) totals.perSize[k] = 0;
-            for (const row of data.rows) {
-                totals.grand += row.totalPcs || 0;
-                for (const k of sizeKeys) {
-                    totals.perSize[k] += row.sizes[k] ?? 0;
+                // If any critical header detail is missing, fetch from /api/lot/:lotNo
+                if (!style || !fabric || !garmentType || !brand) {
+                    try {
+                        const lotRes = await fetch(`${API_BASE_URL}/lot/${searchKey}`, { signal });
+                        if (lotRes.ok) {
+                            const lotData = await lotRes.json();
+                            if (!style && lotData.style) style = lotData.style;
+                            if (!fabric && (lotData.fabric || lotData.fabricType)) fabric = lotData.fabric || lotData.fabricType;
+                            if (!garmentType && (lotData.garmentType || lotData.category)) garmentType = lotData.garmentType || lotData.category;
+                            if (!brand && lotData.brand) brand = lotData.brand;
+                            if (!partyName && (lotData.partyName || lotData.brand)) partyName = lotData.partyName || lotData.brand;
+                            if (!lotNumber && lotData.lotNo) lotNumber = lotData.lotNo;
+                        }
+                    } catch (lotErr) {
+                        console.warn('Could not enrich from /api/lot:', lotErr.message);
+                    }
                 }
-            }
 
-            return {
-                lotNumber: data.lotNumber,
-                style: data.style,
-                fabric: data.fabric,
-                garmentType: data.garmentType,
-                brand: data.brand,
-                partyName: data.partyName,
-                sizes: sizeKeys,
-                rows: data.rows,
-                totals,
-                source: 'cutting'
-            };
+                const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+                const totals = { perSize: {}, grand: 0 };
+                for (const k of sizeKeys) totals.perSize[k] = 0;
+                for (const row of (data.rows || [])) {
+                    totals.grand += row.totalPcs || 0;
+                    for (const k of sizeKeys) {
+                        totals.perSize[k] += row.sizes?.[k] ?? 0;
+                    }
+                }
+
+                return {
+                    lotNumber: lotNumber || searchKey,
+                    style,
+                    fabric,
+                    garmentType,
+                    brand,
+                    partyName,
+                    sizes: sizeKeys,
+                    rows: data.rows || [],
+                    totals,
+                    source: 'cutting'
+                };
+            }
         }
     } catch (dbErr) {
         console.warn('Failed to fetch from local database, trying Google Sheet fallback:', dbErr.message);
@@ -522,6 +548,107 @@ async function fetchExistingPurchaseOrders(lotNumber, signal) {
         console.error('Error fetching purchase orders:', error);
         return null;
     }
+}
+
+async function fetchPriorOrdersForLot(lotNo, signal) {
+    const orders = [];
+    try {
+        const res = await fetch(`${getBackendUrl()}/api/doori-orders/lot/${encodeURIComponent(lotNo)}`, { signal });
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data) && data.length > 0) {
+                data.forEach((item, idx) => {
+                    let selections = {};
+                    try {
+                        selections = typeof item.Dori_Selections === 'string'
+                            ? JSON.parse(item.Dori_Selections)
+                            : (item.Dori_Selections || {});
+                    } catch (_) { }
+                    if (!Object.keys(selections).length && item.dori_payload) {
+                        try {
+                            const p = typeof item.dori_payload === 'string' ? JSON.parse(item.dori_payload) : item.dori_payload;
+                            selections = p.zipSelections || p.doriSelections || {};
+                        } catch (_) { }
+                    }
+                    orders.push({
+                        id: item.id || idx,
+                        poNumber: item.po_number || `Order #${idx + 1}`,
+                        version: item.version || (idx + 1),
+                        date: item.Issue_Date || item.Saved_At || item.Timestamp || '',
+                        supervisor: item.Supervisor || '',
+                        totalPieces: item.Total_Pieces || 0,
+                        selections: selections || {},
+                        raw: item
+                    });
+                });
+            }
+        }
+    } catch (err) {
+        console.warn('Could not fetch prior doori orders from API:', err.message);
+    }
+
+    if (orders.length === 0) {
+        try {
+            const sheetOrders = await fetchExistingPurchaseOrders(lotNo, signal);
+            if (sheetOrders && Array.isArray(sheetOrders)) {
+                sheetOrders.forEach((so, idx) => {
+                    orders.push({
+                        id: `sheet-${idx}`,
+                        poNumber: `PO (Sheet #${idx + 1})`,
+                        version: idx + 1,
+                        date: '',
+                        supervisor: '',
+                        totalPieces: 0,
+                        selections: so || {},
+                        raw: so
+                    });
+                });
+            }
+        } catch (_) { }
+    }
+    return orders;
+}
+
+function summarizePreviousOrders(orders, matrix) {
+    if (!orders || !Array.isArray(orders) || orders.length === 0) return [];
+
+    const colorPiecesMap = {};
+    if (matrix && Array.isArray(matrix.rows)) {
+        matrix.rows.forEach(r => {
+            if (r.color) colorPiecesMap[r.color] = r.totalPcs || 0;
+        });
+    }
+
+    return orders.map((ord, idx) => {
+        let selections = ord.selections || ord.Dori_Selections || ord.Zip_Selections || {};
+        if (typeof selections === 'string') {
+            try { selections = JSON.parse(selections); } catch (_) { selections = {}; }
+        }
+
+        const items = [];
+        let orderTotalPcs = 0;
+        Object.entries(selections).forEach(([color, type]) => {
+            if (type && type.trim() !== '' && type !== 'BLOCKED') {
+                const pcs = colorPiecesMap[color] || 0;
+                items.push({
+                    color,
+                    type,
+                    pieces: pcs
+                });
+                orderTotalPcs += pcs;
+            }
+        });
+
+        return {
+            id: ord.id || idx,
+            poNumber: ord.poNumber || ord.po_number || `Order #${idx + 1}`,
+            version: ord.version || (idx + 1),
+            date: ord.date || ord.Issue_Date || ord.Saved_At || ord.Timestamp || '',
+            supervisor: ord.supervisor || ord.Supervisor || '',
+            items,
+            totalPieces: orderTotalPcs > 0 ? orderTotalPcs : (ord.totalPieces || ord.Total_Pieces || 0)
+        };
+    });
 }
 async function fetchFromCuttingUsingIndex(lotInfo, signal) {
     const { startRow, numRows, headerCols, lotNumber } = lotInfo;
@@ -1156,27 +1283,20 @@ const generateSimpleQR = async (lotNumber) => {
 
 const saveOrderToSheet = async (matrix, formData, totalCost) => {
     try {
-        // Extract blockedShades from formData or use empty Set as fallback
-        const blockedShades = formData.blockedShades || new Set();
-
-        // Filter out blocked shades from the submission
         const filteredZipSelections = { ...formData.zipSelections };
-        blockedShades.forEach(color => {
-            delete filteredZipSelections[color];
-        });
 
-        // Calculate selected shades total pieces (excluding blocked ones)
+        // Calculate selected shades total pieces
         let selectedShadesTotalPieces = 0;
         if (filteredZipSelections && matrix.rows) {
             const filteredRows = matrix.rows.filter(row => {
                 const color = row.color || '';
                 const zipColor = filteredZipSelections[color] || '';
-                return zipColor && zipColor.trim() !== '' && !blockedShades.has(color);
+                return zipColor && zipColor.trim() !== '';
             });
 
             selectedShadesTotalPieces = filteredRows.reduce((sum, row) => sum + (row.totalPcs || 0), 0);
 
-            console.log(`📊 Selected ${filteredRows.length} out of ${matrix.rows.length} colors (excluding ${blockedShades.size} blocked shades)`);
+            console.log(`📊 Selected ${filteredRows.length} out of ${matrix.rows.length} colors for Dori PO`);
         }
 
         const orderData = {
@@ -1197,17 +1317,17 @@ const saveOrderToSheet = async (matrix, formData, totalCost) => {
             issueDate: formData.issueDate || '',
             supervisor: formData.supervisor || '',
             priority: formData.priority || 'Normal',
-            zipSelections: filteredZipSelections, // Use filtered selections
+            zipSelections: filteredZipSelections,
             selectedPlacements: formData.selectedPlacements || [],
             placementQuantities: formData.placementQuantities || {},
             placementZipTypes: formData.placementZipTypes || {},
             zipQualityData: formData.zipQualityData || [],
             totalCost: totalCost || 0,
             selectedShadesTotalPieces: selectedShadesTotalPieces,
-            blockedShadesCount: blockedShades.size // Send count for tracking
+            blockedShadesCount: 0
         };
 
-        console.log('📤 Sending zip order data to Google Sheets:', orderData);
+        console.log('📤 Sending dori order data to Google Sheets:', orderData);
 
         const response = await fetch(QR_SYSTEM_URL, {
             method: 'POST',
@@ -1220,21 +1340,21 @@ const saveOrderToSheet = async (matrix, formData, totalCost) => {
         const result = await response.text();
 
         if (result.includes('SUCCESS')) {
-            console.log('✅ Zip order data stored successfully');
-            console.log(`📦 Stored ${selectedShadesTotalPieces} pieces (excluding ${blockedShades.size} blocked shades)`);
+            console.log('✅ Dori order data stored successfully');
+            console.log(`📦 Stored ${selectedShadesTotalPieces} pieces`);
             return {
                 success: true,
                 message: result,
                 selectedShadesTotalPieces: selectedShadesTotalPieces,
-                blockedShadesCount: blockedShades.size
+                blockedShadesCount: 0
             };
         } else {
-            console.error('❌ Failed to store zip order data:', result);
+            console.error('❌ Failed to store dori order data:', result);
             return { success: false, message: result };
         }
 
     } catch (error) {
-        console.error('❌ Network error storing zip order data:', error);
+        console.error('❌ Network error storing dori order data:', error);
         return { success: false, message: error.message };
     }
 };
@@ -1245,6 +1365,7 @@ const saveOrderToSheet = async (matrix, formData, totalCost) => {
 export const generateIssuePdf = async (matrix, {
     issueDate,
     supervisor,
+    supplier = '',
     priority,
     zipSelections,
     selectedPlacements,
@@ -1252,9 +1373,20 @@ export const generateIssuePdf = async (matrix, {
     placementZipTypes,
     zipQualityData,
     blockedShades,
-    poNumber
+    poNumber,
+    previousOrders = [],
+    downloadOnly = false
 }) => {
     if (!matrix) return;
+
+    // Retrieve prior orders for this lot to display in print
+    let priorOrdersList = previousOrders || [];
+    if ((!priorOrdersList || priorOrdersList.length === 0) && matrix.lotNumber) {
+        try {
+            priorOrdersList = await fetchPriorOrdersForLot(matrix.lotNumber);
+        } catch (_) { }
+    }
+    const priorSummary = summarizePreviousOrders(priorOrdersList, matrix);
 
     const line = 0.9;
 
@@ -1336,11 +1468,11 @@ export const generateIssuePdf = async (matrix, {
         pendingData = { pendingLots: 0, totalPendingPieces: 0 };
     }
 
-    // Calculate selected pieces (excluding blocked shades)
+    // Calculate selected pieces for this order
     const selectedRows = matrix.rows.filter(row => {
         const color = row.color || '';
         const zipColor = zipSelections[color] || '';
-        return zipColor && zipColor.trim() !== '' && !blockedShades.has(color);
+        return zipColor && zipColor.trim() !== '';
     });
 
     const selectedTotalPieces = selectedRows.reduce((sum, row) => sum + (row.totalPcs || 0), 0);
@@ -1357,7 +1489,7 @@ export const generateIssuePdf = async (matrix, {
     const borderX = 8, borderY = 8, borderW = W - 16, borderH = H - 16;
 
     // Function to draw header (reusable for multiple pages)
-    const drawHeader = () => {
+    const drawHeader = (copyLabel = 'ORIGINAL COPY') => {
         // Draw outer border
         doc.rect(borderX, borderY, borderW, borderH);
 
@@ -1365,8 +1497,8 @@ export const generateIssuePdf = async (matrix, {
         const contentWidth = W - (CM * 2);
 
         // --- Simple QR Codes in Boxes ---
-        const boxY = borderY + 20;
-        const boxSize = 80;
+        const boxY = borderY + 14;
+        const boxSize = 85;
         const centerPoint = borderX + borderW / 2;
 
         // Box 1 - GATE ENTRY QR
@@ -1378,9 +1510,9 @@ export const generateIssuePdf = async (matrix, {
         doc.text('GATE ENTRY', box1X + boxSize / 2, boxY + 20, { align: 'center' });
 
         if (qrCodes && qrCodes.gateEntry.image) {
-            doc.addImage(qrCodes.gateEntry.image, 'PNG', box1X + 10, boxY + 25, boxSize - 20, boxSize - 35);
+            doc.addImage(qrCodes.gateEntry.image, 'PNG', box1X + 8, boxY + 24, boxSize - 16, boxSize - 33);
         } else {
-            doc.rect(box1X + 10, boxY + 25, boxSize - 20, boxSize - 35);
+            doc.rect(box1X + 8, boxY + 24, boxSize - 16, boxSize - 33);
             doc.setFontSize(6);
             doc.text('QR CODE', box1X + boxSize / 2, boxY + boxSize / 2 + 5, { align: 'center' });
             doc.text('GATE ENTRY', box1X + boxSize / 2, boxY + boxSize / 2 + 15, { align: 'center' });
@@ -1395,38 +1527,62 @@ export const generateIssuePdf = async (matrix, {
         doc.text('MATERIAL IN', box2X + boxSize / 2, boxY + 20, { align: 'center' });
 
         if (qrCodes && qrCodes.materialIn.image) {
-            doc.addImage(qrCodes.materialIn.image, 'PNG', box2X + 10, boxY + 25, boxSize - 20, boxSize - 35);
+            doc.addImage(qrCodes.materialIn.image, 'PNG', box2X + 8, boxY + 24, boxSize - 16, boxSize - 33);
         } else {
-            doc.rect(box2X + 10, boxY + 25, boxSize - 20, boxSize - 35);
+            doc.rect(box2X + 8, boxY + 24, boxSize - 16, boxSize - 33);
             doc.setFontSize(6);
             doc.text('QR CODE', box2X + boxSize / 2, boxY + boxSize / 2 + 5, { align: 'center' });
             doc.text('MATERIAL IN', box2X + boxSize / 2, boxY + boxSize / 2 + 15, { align: 'center' });
         }
 
-        const headerTitleY = boxY + 20;
+        const headerTitleY = boxY + 12;
 
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(18);
         doc.text('PURCHASE ORDER', centerPoint, headerTitleY, { align: 'center' });
 
-        doc.setFontSize(14);
-        doc.text('DORI MATERIAL REQUIREMENT', centerPoint, headerTitleY + 20, { align: 'center' });
+        doc.setFontSize(12.5);
+        doc.text('DORI MATERIAL REQUIREMENT', centerPoint, headerTitleY + 16, { align: 'center' });
 
         const lotNumberText = cleanString(matrix.lotNumber || 'LOT NO. UNKNOWN');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(18);
-        doc.text(`LOT NO: ${lotNumberText}`, centerPoint, headerTitleY + 40, { align: 'center' });
+        doc.setFontSize(16);
+        doc.text(`LOT NO: ${lotNumberText}`, centerPoint, headerTitleY + 33, { align: 'center' });
 
-        // Show PO Number prominently
+        // Show SUPPLIER prominently right below LOT NO for immediate top visibility
+        const supplierVal = cleanString(supplier || matrix.supplier || matrix.supplierName || '');
+        const supplierDisplay = supplierVal ? `SUPPLIER : ${supplierVal.toUpperCase()}` : 'SUPPLIER : ________________';
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.setTextColor(0);
+        doc.text(supplierDisplay, centerPoint, headerTitleY + 47, { align: 'center' });
+
+        // Show PO Number prominently in pure black
+        const poY = headerTitleY + 59;
         if (poNumber) {
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(11);
-            doc.setTextColor(0, 80, 180);
-            doc.text(`PO NO: ${poNumber}`, centerPoint, headerTitleY + 58, { align: 'center' });
+            doc.setFontSize(10.5);
             doc.setTextColor(0);
+            doc.text(`PO NO: ${poNumber}`, centerPoint, poY, { align: 'center' });
         }
 
-        const fieldsY = boxY + boxSize + 15;
-        const fieldH = 20;
+        // Prominent Copy Badge in Black & White
+        const badgeY = poY + 13;
+        const isOriginal = Boolean(copyLabel && copyLabel.includes('ORIGINAL'));
+        const copyText = isOriginal ? 'ORIGINAL COPY' : 'SUPPLIER COPY';
+        const badgeW = 105;
+        const badgeH = 13;
+        doc.setDrawColor(0);
+        doc.setFillColor(245, 245, 245);
+        doc.roundedRect(centerPoint - (badgeW / 2), badgeY - 9, badgeW, badgeH, 2, 2, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(0);
+        doc.text(copyText, centerPoint, badgeY, { align: 'center' });
+        doc.setTextColor(0);
+        doc.setDrawColor(0);
+
+        const fieldsY = boxY + boxSize + 12;
+        const fieldH = 18;
 
         // Line 1: DATE, ITEM
         const dateItemW = (contentWidth / 2) - 1;
@@ -1475,7 +1631,15 @@ export const generateIssuePdf = async (matrix, {
         doc.setFont('helvetica', 'normal');
         doc.text(cleanString(supervisor ?? '________'), brandSupervisorX + dateItemW + 65, fieldsY + (fieldH * 2) + 12);
 
-        const dividingLineY = fieldsY + (fieldH * 3) + 5;
+        // Line 4: SUPPLIER
+        const supplierY = fieldsY + (fieldH * 3);
+        doc.rect(brandSupervisorX, supplierY, contentWidth, fieldH);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+        doc.text('SUPPLIER :', brandSupervisorX + 4, supplierY + 12);
+        doc.setFont('helvetica', 'normal');
+        doc.text(cleanString(supplier || matrix.supplier || '________'), brandSupervisorX + 55, supplierY + 12);
+
+        const dividingLineY = fieldsY + (fieldH * 4) + 4;
         doc.setLineWidth(1.5);
         doc.setDrawColor(0);
         doc.line(CM, dividingLineY, CM + contentWidth, dividingLineY);
@@ -1484,7 +1648,7 @@ export const generateIssuePdf = async (matrix, {
         return {
             CM,
             contentWidth,
-            breakdownStartY: dividingLineY + 15
+            breakdownStartY: dividingLineY + 12
         };
     };
 
@@ -1533,11 +1697,96 @@ export const generateIssuePdf = async (matrix, {
         const receiverBoxX = supplierBoxX + signatureBoxWidth + signatureSpacing;
         drawSignatureBox(receiverBoxX, 'RECEIVER SIGN');
 
-        // Pending Status Box
+        // Previous Orders Box (Small box showing previous order colours and pcs)
         const pendingBoxWidth = 140;
         const pendingBoxHeight = 50;
         const pendingBoxX = receiverBoxX;
         const pendingBoxY = signatureSectionY - 55;
+
+        const prevBoxWidth = pendingBoxX - CM - 12;
+        const prevBoxHeight = pendingBoxHeight;
+        const prevBoxX = CM;
+        const prevBoxY = pendingBoxY;
+
+        doc.setDrawColor(0);
+        doc.setLineWidth(line);
+        doc.rect(prevBoxX, prevBoxY, prevBoxWidth, prevBoxHeight);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(0, 0, 0);
+        doc.text('PREVIOUS ORDER DETAILS', prevBoxX + prevBoxWidth / 2, prevBoxY + 8, { align: 'center' });
+
+        doc.setLineWidth(0.5);
+        doc.line(prevBoxX + 5, prevBoxY + 12, prevBoxX + prevBoxWidth - 5, prevBoxY + 12);
+
+        // Aggregate previously ordered items & pieces
+        const allPrevItems = [];
+        let totalPrevPcs = 0;
+        if (priorSummary && priorSummary.length > 0) {
+            priorSummary.forEach(ord => {
+                totalPrevPcs += (ord.totalPieces || 0);
+                (ord.items || []).forEach(it => {
+                    allPrevItems.push({
+                        poNumber: ord.poNumber,
+                        color: it.color,
+                        type: it.type,
+                        pieces: it.pieces
+                    });
+                });
+            });
+        }
+
+        if (allPrevItems.length > 0 || totalPrevPcs > 0) {
+            // Line 1: Previous PO Number(s) & Total Pieces
+            const poLabels = priorSummary.map(o => o.poNumber).filter(Boolean).join(', ');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.text(`PREV PO: ${poLabels || '—'}`, prevBoxX + 8, prevBoxY + 22);
+
+            doc.setFont('helvetica', 'bold');
+            doc.text(`TOTAL PREV PCS: ${totalPrevPcs.toLocaleString()}`, prevBoxX + prevBoxWidth - 8, prevBoxY + 22, { align: 'right' });
+
+            // Line 2 & 3: COLOUR & PCS in 2 clean columns
+            if (allPrevItems.length > 0) {
+                const colWidth = (prevBoxWidth - 16) / 2;
+                const maxItemsToShow = 4;
+                const itemsToShow = allPrevItems.slice(0, maxItemsToShow);
+
+                itemsToShow.forEach((it, idx) => {
+                    const colIdx = idx % 2;
+                    const rowIdx = Math.floor(idx / 2);
+                    const itemX = prevBoxX + 8 + (colIdx * colWidth);
+                    const itemY = prevBoxY + 33 + (rowIdx * 10);
+
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(7.5);
+                    doc.text('COLOUR:', itemX, itemY);
+
+                    doc.setFont('helvetica', 'normal');
+                    const colorText = ` ${it.color} - ${it.pieces.toLocaleString()} Pcs${it.type ? ` (${it.type})` : ''}`;
+                    doc.text(colorText, itemX + 38, itemY);
+                });
+
+                if (allPrevItems.length > maxItemsToShow) {
+                    doc.setFont('helvetica', 'italic');
+                    doc.setFontSize(7);
+                    doc.text(`+${allPrevItems.length - maxItemsToShow} more...`, prevBoxX + prevBoxWidth - 8, prevBoxY + 43, { align: 'right' });
+                }
+            } else {
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(7.5);
+                doc.text(`Total recorded previous quantity: ${totalPrevPcs.toLocaleString()} Pcs`, prevBoxX + 8, prevBoxY + 34);
+            }
+        } else {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.setTextColor(110, 110, 110);
+            doc.text('PREVIOUS ORDER: None (Initial Purchase Order for this Lot)', prevBoxX + prevBoxWidth / 2, prevBoxY + 30, { align: 'center' });
+            doc.setTextColor(0, 0, 0);
+        }
+
+        // Pending Status Box
 
         doc.setDrawColor(0);
         doc.setLineWidth(line);
@@ -1577,34 +1826,19 @@ export const generateIssuePdf = async (matrix, {
         doc.text('• RIGHT QR: Scan when material is received - updates Material Received status & Date', centerX, instructionsY + 24, { align: 'center' });
     };
 
-    const { CM, contentWidth, breakdownStartY } = drawHeader();
-
-    let finalContentY = breakdownStartY;
-
     const signatureSectionHeight = 120;
-    const maxContentHeight = H - signatureSectionHeight - 50;
 
-    // Variables for summary data - NOW USING SELECTED ROWS ONLY
-    let summaryData = [];
+    // Precalculate all rows and totals for the table
+    const tableRows = [];
+    const zipTypeSummary = {};
     let totalZipCost = 0;
-    let currentPage = 1;
-    let pageCount = 1;
 
     if (matrix && selectedRows.length > 0 && selectedPlacements.length > 0 && zipSelections) {
-        const zipHead = [['DORI TYPE', 'PLACEMENT', 'COLOUR', 'DORI COLOUR', 'QUANTITY', 'PRICE', 'TOTAL']];
-
-        const zipBody = [];
-        totalZipCost = 0;
-
-        // Create a map to aggregate quantities by zip type - USING SELECTED ROWS ONLY
-        const zipTypeSummary = {};
-
         selectedPlacements.forEach(placement => {
             const placementQuantity = placementQuantities[placement] || 1;
             const zipType = placementZipTypes[placement];
 
             if (zipType) {
-                // Use selectedRows instead of matrix.rows
                 selectedRows.forEach(row => {
                     const color = row.color;
                     if (!color) return;
@@ -1617,54 +1851,104 @@ export const generateIssuePdf = async (matrix, {
                         const rowTotal = price * requiredQuantity;
                         totalZipCost += rowTotal;
 
-                        // Aggregate for summary
                         if (!zipTypeSummary[zipType]) {
                             zipTypeSummary[zipType] = 0;
                         }
                         zipTypeSummary[zipType] += requiredQuantity;
 
                         if (requiredQuantity > 0) {
-                            zipBody.push([
+                            tableRows.push({
                                 zipType,
-                                `${placement} (${placementQuantity} per pc)`,
+                                placement: `${placement} (${placementQuantity} per pc)`,
                                 color,
                                 zipColor,
-                                requiredQuantity.toString(),
-                                formatPlainNumber(price),
-                                formatPlainNumber(rowTotal)
-                            ]);
+                                quantity: requiredQuantity,
+                                price,
+                                total: rowTotal
+                            });
                         }
                     }
                 });
             }
         });
+    }
 
-        // Convert summary map to array for display
-        summaryData = Object.entries(zipTypeSummary).map(([zipType, totalQuantity]) => ({
-            zipType,
-            totalQuantity
-        }));
+    const summaryData = Object.entries(zipTypeSummary).map(([zipType, totalQuantity]) => ({
+        zipType,
+        totalQuantity
+    }));
+    const grandTotalQuantity = summaryData.reduce((sum, item) => sum + item.totalQuantity, 0);
 
-        if (zipBody.length > 0) {
-            const zipFoot = [[
-                '', '', '', '', '', 'Total:',
-                formatPlainNumber(totalZipCost)
-            ]];
+    // 2-Page Generation: Page 1 = ORIGINAL COPY (Rate Wise), Page 2 = SUPPLIER COPY (Without Rate)
+    const copies = [
+        { label: 'ORIGINAL COPY', isRateWise: true },
+        { label: 'SUPPLIER COPY', isRateWise: false }
+    ];
 
-            const zipColStyles = {
-                0: { cellWidth: 120, halign: 'left' },
-                1: { cellWidth: 120, halign: 'left' },
-                2: { cellWidth: 70, halign: 'center' },
-                3: { cellWidth: 80, halign: 'center' },
-                4: { cellWidth: 60, halign: 'center' },
-                5: { cellWidth: 50, halign: 'center' },
-                6: { cellWidth: 50, halign: 'right' }
-            };
+    copies.forEach((copy, copyIdx) => {
+        if (copyIdx > 0) {
+            doc.addPage();
+        }
+
+        const { CM, contentWidth, breakdownStartY } = drawHeader(copy.label);
+
+        let finalContentY = breakdownStartY;
+
+        if (tableRows.length > 0) {
+            let tableHead, tableBody, tableFoot, colStyles;
+
+            if (copy.isRateWise) {
+                // Rate Wise Copy: Includes PRICE and TOTAL
+                tableHead = [['DORI TYPE', 'PLACEMENT', 'COLOUR', 'DORI COLOUR', 'QUANTITY', 'PRICE', 'TOTAL']];
+                tableBody = tableRows.map(r => [
+                    r.zipType,
+                    r.placement,
+                    r.color,
+                    r.zipColor,
+                    r.quantity.toString(),
+                    formatPlainNumber(r.price),
+                    formatPlainNumber(r.total)
+                ]);
+                tableFoot = [[
+                    '', '', '', '', '', 'Total:',
+                    formatPlainNumber(totalZipCost)
+                ]];
+                colStyles = {
+                    0: { cellWidth: 120, halign: 'left' },
+                    1: { cellWidth: 120, halign: 'left' },
+                    2: { cellWidth: 70, halign: 'center' },
+                    3: { cellWidth: 80, halign: 'center' },
+                    4: { cellWidth: 60, halign: 'center' },
+                    5: { cellWidth: 50, halign: 'center' },
+                    6: { cellWidth: 50, halign: 'right' }
+                };
+            } else {
+                // Without Rate Copy: Strictly excludes PRICE and TOTAL
+                tableHead = [['DORI TYPE', 'PLACEMENT', 'COLOUR', 'DORI COLOUR', 'QUANTITY']];
+                tableBody = tableRows.map(r => [
+                    r.zipType,
+                    r.placement,
+                    r.color,
+                    r.zipColor,
+                    r.quantity.toString()
+                ]);
+                tableFoot = [[
+                    '', '', '', 'Total:',
+                    formatPlainNumber(grandTotalQuantity)
+                ]];
+                colStyles = {
+                    0: { cellWidth: 150, halign: 'left' },
+                    1: { cellWidth: 150, halign: 'left' },
+                    2: { cellWidth: 85, halign: 'center' },
+                    3: { cellWidth: 95, halign: 'center' },
+                    4: { cellWidth: 70, halign: 'center' }
+                };
+            }
 
             autoTable(doc, {
-                head: zipHead,
-                body: zipBody,
-                foot: zipFoot,
+                head: tableHead,
+                body: tableBody,
+                foot: tableFoot,
                 startY: breakdownStartY,
                 theme: 'grid',
                 tableWidth: contentWidth,
@@ -1691,35 +1975,21 @@ export const generateIssuePdf = async (matrix, {
                     fontStyle: 'bold',
                     halign: 'right'
                 },
-                columnStyles: zipColStyles,
-                didDrawPage: function (data) {
-                    currentPage = data.pageNumber;
-                    pageCount = data.pageCount;
-
-                    if (currentPage < pageCount) {
-                        drawSimpleFooter(currentPage, pageCount);
-                    }
-
-                    if (data.pageNumber > 1) {
-                        drawHeader();
-                        drawSimpleFooter(currentPage, pageCount);
-                    }
-                }
+                columnStyles: colStyles
             });
 
-            finalContentY = doc.lastAutoTable.finalY + 20;
+            finalContentY = doc.lastAutoTable.finalY + 16;
 
-            // Draw summary box below the table - NOW SHOWS SELECTED PIECES TOTAL
+            // Summary box below the table
             if (summaryData.length > 0) {
                 const summaryBoxWidth = contentWidth;
-                const summaryBoxHeight = Math.max(80, summaryData.length * 20 + 50);
+                const rowHeight = 18;
+                // Header (26pt) + items (N * 18pt) + space before line (6pt) + space below line (18pt) + bottom margin (16pt)
+                const summaryBoxHeight = 26 + (summaryData.length * rowHeight) + 6 + 18 + 16;
 
                 if (finalContentY + summaryBoxHeight > H - signatureSectionHeight - 20) {
                     doc.addPage();
-                    currentPage++;
-                    pageCount++;
-                    drawHeader();
-                    drawSimpleFooter(currentPage, pageCount);
+                    drawHeader(copy.label);
                     finalContentY = breakdownStartY;
                 }
 
@@ -1727,62 +1997,68 @@ export const generateIssuePdf = async (matrix, {
                 const summaryBoxY = finalContentY;
 
                 doc.setDrawColor(0);
+                doc.setTextColor(0);
                 doc.setLineWidth(line);
                 doc.rect(summaryBoxX, summaryBoxY, summaryBoxWidth, summaryBoxHeight);
 
+                // Title
                 doc.setFont('helvetica', 'bold');
-                doc.setFontSize(12);
-                doc.text('DORI TYPE SUMMARY', summaryBoxX + summaryBoxWidth / 2, summaryBoxY + 20, { align: 'center' });
+                doc.setFontSize(10.5);
+                doc.text('DORI TYPE SUMMARY', summaryBoxX + summaryBoxWidth / 2, summaryBoxY + 16, { align: 'center' });
 
-                doc.setLineWidth(0.8);
-                doc.line(summaryBoxX + 10, summaryBoxY + 30, summaryBoxX + summaryBoxWidth - 10, summaryBoxY + 30);
+                // Top divider line
+                doc.setLineWidth(0.75);
+                doc.line(summaryBoxX + 12, summaryBoxY + 23, summaryBoxX + summaryBoxWidth - 12, summaryBoxY + 23);
 
+                // Items
                 doc.setFont('helvetica', 'normal');
-                doc.setFontSize(10);
-
-                let summaryContentY = summaryBoxY + 50;
-                const columnWidth = summaryBoxWidth / 2;
+                doc.setFontSize(9.5);
+                const itemsStartY = summaryBoxY + 40;
 
                 summaryData.forEach((item, index) => {
-                    const rowY = summaryContentY + (index * 20);
+                    const rowY = itemsStartY + (index * rowHeight);
                     doc.text(`${item.zipType}:`, summaryBoxX + 20, rowY);
                     doc.text(`${item.totalQuantity.toLocaleString()}`, summaryBoxX + summaryBoxWidth - 20, rowY, { align: 'right' });
                 });
 
-                // Total line - NOW SHOWS SELECTED PIECES GRAND TOTAL
-                const totalQuantity = summaryData.reduce((sum, item) => sum + item.totalQuantity, 0);
-                const totalY = summaryContentY + (summaryData.length * 20) + 10;
+                // Total divider line with clean spacing
+                const totalDividerY = itemsStartY + (summaryData.length * rowHeight) + 4;
+                doc.setLineWidth(0.75);
+                doc.line(summaryBoxX + 12, totalDividerY, summaryBoxX + summaryBoxWidth - 12, totalDividerY);
 
-                doc.setLineWidth(0.8);
-                doc.line(summaryBoxX + 10, totalY, summaryBoxX + summaryBoxWidth - 10, totalY);
-
+                // Grand total text with clean breathing room above and below
+                const grandTotalY = totalDividerY + 18;
                 doc.setFont('helvetica', 'bold');
-                doc.text('GRAND TOTAL OF DORI PCS:', summaryBoxX + 20, totalY + 18);
-                doc.text(`${totalQuantity.toLocaleString()}`, summaryBoxX + summaryBoxWidth - 20, totalY + 18, { align: 'right' });
+                doc.setFontSize(10);
+                doc.text('GRAND TOTAL OF DORI PCS:', summaryBoxX + 20, grandTotalY);
+                doc.text(`${grandTotalQuantity.toLocaleString()}`, summaryBoxX + summaryBoxWidth - 20, grandTotalY, { align: 'right' });
 
-                finalContentY = summaryBoxY + summaryBoxHeight + 20;
+                finalContentY = summaryBoxY + summaryBoxHeight + 14;
 
                 // ADD SUPPLIER QR BELOW THE SUMMARY BOX
-                const supplierQRSize = 80;
+                const supplierQRSize = 75;
                 const supplierQRX = CM + (contentWidth - supplierQRSize) / 2;
-                const supplierQRY = finalContentY + 20;
+                const supplierQRY = finalContentY + 6;
 
+                doc.setDrawColor(0);
+                doc.setTextColor(0);
+                doc.setLineWidth(line);
                 doc.rect(supplierQRX, supplierQRY, supplierQRSize, supplierQRSize);
 
                 doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
                 doc.text('SCAN FOR', supplierQRX + supplierQRSize / 2, supplierQRY + 10, { align: 'center' });
-                doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + 20, { align: 'center' });
+                doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + 19, { align: 'center' });
 
                 if (qrCodes && qrCodes.supplierEntry.image) {
-                    doc.addImage(qrCodes.supplierEntry.image, 'PNG', supplierQRX + 10, supplierQRY + 25, supplierQRSize - 20, supplierQRSize - 35);
+                    doc.addImage(qrCodes.supplierEntry.image, 'PNG', supplierQRX + 8, supplierQRY + 23, supplierQRSize - 16, supplierQRSize - 31);
                 } else {
-                    doc.rect(supplierQRX + 10, supplierQRY + 25, supplierQRSize - 20, supplierQRSize - 35);
+                    doc.rect(supplierQRX + 8, supplierQRY + 23, supplierQRSize - 16, supplierQRSize - 31);
                     doc.setFontSize(6);
                     doc.text('QR CODE', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 5, { align: 'center' });
                     doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 15, { align: 'center' });
                 }
 
-                finalContentY = supplierQRY + supplierQRSize + 20;
+                finalContentY = supplierQRY + supplierQRSize + 14;
             }
 
         } else {
@@ -1790,37 +2066,46 @@ export const generateIssuePdf = async (matrix, {
             doc.text('No dori cost breakdown available', CM, breakdownStartY + 10);
             finalContentY = breakdownStartY + 30;
         }
-    } else {
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-        doc.text('No dori cost breakdown available', CM, breakdownStartY + 10);
-        finalContentY = breakdownStartY + 30;
-    }
 
-    // Draw final footer with signatures and QR instructions on the last page
-    drawFooterWithSignatures();
-    drawSimpleFooter(currentPage, pageCount);
+        // Draw final footer with signatures and QR instructions for this copy
+        drawFooterWithSignatures();
+    });
+
+    // Number all pages at the end: Page X of Y
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(100);
+        doc.text(`Page ${p} of ${totalPages}`, W / 2, H - 10, { align: 'center' });
+        doc.setTextColor(0);
+    }
 
     const fname = poNumber
         ? `${poNumber}_Lot_${cleanString(matrix.lotNumber || 'Unknown')}_${filenameDatePart(issueDate)}.pdf`
         : `Lot_${cleanString(matrix.lotNumber || 'Unknown')}_Purchase_Order_${filenameDatePart(issueDate)}.pdf`;
     doc.save(fname);
 
-    // Save order data to Google Sheets
-    const saveResult = await saveOrderToSheet(
-        matrix,
-        {
-            issueDate,
-            supervisor,
-            priority,
-            zipSelections,
-            selectedPlacements,
-            placementQuantities,
-            placementZipTypes,
-            zipQualityData,
-            blockedShades
-        },
-        totalZipCost
-    );
+    // Save order data to Google Sheets (skip when only downloading PDF from dashboard)
+    let saveResult = { success: true, message: 'PDF generated' };
+    if (!downloadOnly) {
+        saveResult = await saveOrderToSheet(
+            matrix,
+            {
+                issueDate,
+                supervisor,
+                priority,
+                zipSelections,
+                selectedPlacements,
+                placementQuantities,
+                placementZipTypes,
+                zipQualityData,
+                blockedShades
+            },
+            totalZipCost
+        );
+    }
 
     return {
         success: true,
@@ -1865,6 +2150,7 @@ export default function DoriOrder({
     const [showIssueDialog, setShowIssueDialog] = useState(false);
     const [issueDate, setIssueDate] = useState(() => todayLocalISO());
     const [supervisor, setSupervisor] = useState('');
+    const [supplier, setSupplier] = useState('');
     const [dialogError, setDialogError] = useState('');
     const [confirming, setConfirming] = useState(false);
 
@@ -1885,7 +2171,32 @@ export default function DoriOrder({
     const [placementZipTypes, setPlacementZipTypes] = useState({});
     const [loadingGarmentConfig, setLoadingGarmentConfig] = useState(false);
     const [blockedShades, setBlockedShades] = useState(new Set());
+    const [previousOrders, setPreviousOrders] = useState([]);
+    const [showPreviousOrderModal, setShowPreviousOrderModal] = useState(false);
+    const [orderSuccessModalData, setOrderSuccessModalData] = useState(null);
     const [availableLots, setAvailableLots] = useState([]);
+
+    const prevOrderedColorsMap = useMemo(() => {
+        const map = {};
+        if (!previousOrders || previousOrders.length === 0) return map;
+        previousOrders.forEach(ord => {
+            let sel = ord.selections || ord.Dori_Selections || ord.Zip_Selections || {};
+            if (typeof sel === 'string') {
+                try { sel = JSON.parse(sel); } catch (_) { sel = {}; }
+            }
+            Object.entries(sel).forEach(([col, val]) => {
+                if (val && val.trim() !== '' && val !== 'BLOCKED') {
+                    if (!map[col]) map[col] = [];
+                    map[col].push({
+                        poNumber: ord.poNumber || ord.po_number || 'Prev PO',
+                        type: val,
+                        date: ord.date || ord.Issue_Date || ''
+                    });
+                }
+            });
+        });
+        return map;
+    }, [previousOrders]);
 
     useEffect(() => {
         if (viewMode === 'dashboard') return;
@@ -1914,6 +2225,19 @@ export default function DoriOrder({
             return uniqCaseInsensitive([...DEFAULT_SUPERVISORS, ...saved]);
         } catch {
             return DEFAULT_SUPERVISORS.slice();
+        }
+    });
+
+    // ---- Supplier suggestions (with persistence) ----
+    const LS_KEY_SUPPLIERS = 'issueStitching.suppliers.dori';
+    const DEFAULT_SUPPLIERS = ['Dori Supplier', 'MH Store', 'Standard Supplier'];
+
+    const [supplierOptions, setSupplierOptions] = useState(() => {
+        try {
+            const saved = JSON.parse(localStorage.getItem(LS_KEY_SUPPLIERS) || '[]');
+            return uniqCaseInsensitive([...DEFAULT_SUPPLIERS, ...saved]);
+        } catch {
+            return DEFAULT_SUPPLIERS.slice();
         }
     });
 
@@ -1972,11 +2296,32 @@ export default function DoriOrder({
         saveSupervisorOptions(next);
     }
 
+    function saveSupplierOptions(next) {
+        const onlyCustom = next.filter(
+            s => !DEFAULT_SUPPLIERS.map(x => x.toLowerCase()).includes((s || '').toLowerCase())
+        );
+        localStorage.setItem(LS_KEY_SUPPLIERS, JSON.stringify(onlyCustom));
+    }
+
+    function addSupplierToOptions(name) {
+        const t = titleCase(name);
+        if (!t) return;
+        const next = uniqCaseInsensitive([...supplierOptions, t]);
+        setSupplierOptions(next);
+        saveSupplierOptions(next);
+    }
+
     const typedIsNewSupervisor = useMemo(() => {
         const t = (supervisor ?? '').trim().toLowerCase();
         if (!t) return false;
         return !supervisorOptions.some(opt => (opt || '').toLowerCase() === t);
     }, [supervisor, supervisorOptions]);
+
+    const typedIsNewSupplier = useMemo(() => {
+        const t = (supplier ?? '').trim().toLowerCase();
+        if (!t) return false;
+        return !supplierOptions.some(opt => (opt || '').toLowerCase() === t);
+    }, [supplier, supplierOptions]);
 
     // Optimized search handler
     const handleSearch = async (e, lotOverride = null) => {
@@ -1987,6 +2332,9 @@ export default function DoriOrder({
         setError('');
         setMatrix(null);
         setBlockedShades(new Set()); // Reset blocked shades
+        setPreviousOrders([]);
+        setShowPreviousOrderModal(false);
+        setOrderSuccessModalData(null);
         setLoading(true);
 
         abortRef.current?.abort?.();
@@ -1994,47 +2342,57 @@ export default function DoriOrder({
         abortRef.current = ctrl;
 
         try {
-            // Verify design approval status
-            const designRes = await fetch(`${getBackendUrl()}/api/designs`, { signal: ctrl.signal });
-            if (!designRes.ok) throw new Error('Failed to verify design status.');
-            const designsList = await designRes.json();
-            const matchingDesign = designsList.find(d =>
-                String(d.id).toLowerCase() === normalizedLot.toLowerCase() ||
-                String(d.name).toLowerCase() === normalizedLot.toLowerCase() ||
-                (d.lotNo2 && String(d.lotNo2).toLowerCase() === normalizedLot.toLowerCase())
-            );
-
-            if (!matchingDesign) {
-                // Check if cutting matrix header data exists for this lot
-                const cuttingRes = await fetch(`${getBackendUrl()}/api/cutting/${normalizedLot}`, { signal: ctrl.signal });
-                let hasCutting = false;
-                if (cuttingRes.ok) {
-                    const cData = await cuttingRes.json();
-                    if (cData && (cData.header || (cData.rows && cData.rows.length > 0))) {
-                        hasCutting = true;
-                    }
+            // Check design info if available to enrich lot metadata (no approval restriction)
+            let matchingDesign = null;
+            try {
+                const designRes = await fetch(`${getBackendUrl()}/api/designs`, { signal: ctrl.signal });
+                if (designRes.ok) {
+                    const designsList = await designRes.json();
+                    matchingDesign = designsList.find(d =>
+                        String(d.id).toLowerCase() === normalizedLot.toLowerCase() ||
+                        String(d.name).toLowerCase() === normalizedLot.toLowerCase() ||
+                        (d.lotNo2 && String(d.lotNo2).toLowerCase() === normalizedLot.toLowerCase())
+                    );
                 }
-                if (!hasCutting) {
-                    throw new Error(`Design lot #${normalizedLot} has not been created in the system yet.`);
-                }
-            } else if (matchingDesign.status !== 'Approved') {
-                throw new Error(`Design lot #${normalizedLot} is currently "${matchingDesign.status}". It must be approved before compiling a Thread/Doori PO.`);
+            } catch (dErr) {
+                console.warn('Could not query designs list:', dErr.message);
             }
 
-            // Check cache first
+            // Check cache first (only use cache if it has valid lot information)
             const cacheKey = `lot_${normalizedLot}`;
             const cachedMatrix = getCached(cacheKey);
 
-            if (cachedMatrix) {
+            let data = null;
+            if (cachedMatrix && cachedMatrix.lotNumber && cachedMatrix.style) {
                 console.log('Using cached lot data');
-                setMatrix(cachedMatrix);
-                await initializeZipSelections(cachedMatrix, ctrl.signal);
+                data = cachedMatrix;
             } else {
-                const data = await fetchLotMatrixViaSheetsApi(normalizedLot, ctrl.signal);
-                setCached(cacheKey, data);
-                setMatrix(data);
-                await initializeZipSelections(data, ctrl.signal);
+                data = await fetchLotMatrixViaSheetsApi(normalizedLot, ctrl.signal);
             }
+
+            // Fallback enrichment with matchingDesign or normalizedLot if any fields are blank
+            if (matchingDesign) {
+                if (!data.style && matchingDesign.style) data.style = matchingDesign.style;
+                if (!data.fabric && (matchingDesign.fabricType || matchingDesign.fabric)) data.fabric = matchingDesign.fabricType || matchingDesign.fabric;
+                if (!data.garmentType && (matchingDesign.category || matchingDesign.garmentType)) data.garmentType = matchingDesign.category || matchingDesign.garmentType;
+                if (!data.brand && matchingDesign.brand) data.brand = matchingDesign.brand;
+                if (!data.lotNumber) data.lotNumber = matchingDesign.id || normalizedLot;
+            }
+            if (!data.lotNumber) {
+                data.lotNumber = normalizedLot;
+            }
+
+            setCached(cacheKey, data);
+            setMatrix(data);
+
+            // Fetch prior orders for this lot
+            const priorOrders = await fetchPriorOrdersForLot(normalizedLot, ctrl.signal);
+            setPreviousOrders(priorOrders || []);
+            if (priorOrders && priorOrders.length > 0) {
+                setShowPreviousOrderModal(true);
+            }
+
+            await initializeZipSelections(data, ctrl.signal);
         } catch (err) {
             if (err.name !== 'AbortError') {
                 setError(err?.message || "Failed to fetch data.");
@@ -2043,7 +2401,7 @@ export default function DoriOrder({
             setLoading(false);
         }
     };
-    const initializeZipSelections = async (matrixData, signal) => {
+    const initializeZipSelections = async (matrixData, _signal) => {
         let payload = null;
         if (matrixData.doriPayload) {
             try {
@@ -2056,41 +2414,17 @@ export default function DoriOrder({
         }
 
         const initialSelections = {};
-        const blockedShades = new Set();
-
-        // Check for existing purchase orders
-        const existingOrders = await fetchExistingPurchaseOrders(matrixData.lotNumber, signal);
-
-        if (existingOrders) {
-            // Collect all blocked shades from existing orders
-            existingOrders.forEach(order => {
-                Object.entries(order).forEach(([color, selection]) => {
-                    // If selection is not empty, block this shade
-                    if (selection && selection.trim() !== '') {
-                        blockedShades.add(color);
-                    }
-                });
-            });
-        }
-
-        // Initialize selections, blocking shades that already have orders
         matrixData.rows.forEach(row => {
             const color = row.color;
-            if (blockedShades.has(color)) {
-                // This shade is blocked (already has an order)
-                initialSelections[color] = 'BLOCKED';
-            } else if (payload && payload.zipSelections && payload.zipSelections[color] !== undefined) {
+            if (payload && payload.zipSelections && payload.zipSelections[color] !== undefined) {
                 initialSelections[color] = payload.zipSelections[color];
             } else {
-                // This shade is available for new order
                 initialSelections[color] = '';
             }
         });
 
         setZipSelections(initialSelections);
-
-        // Store blocked shades for UI display
-        setBlockedShades(blockedShades);
+        setBlockedShades(new Set()); // No shades are ever blocked
 
         if (payload) {
             if (payload.supervisor) setSupervisor(payload.supervisor);
@@ -2114,6 +2448,9 @@ export default function DoriOrder({
         setSelectedPlacements([]);
         setPlacementQuantities({});
         setPlacementZipTypes({});
+        setPreviousOrders([]);
+        setShowPreviousOrderModal(false);
+        setOrderSuccessModalData(null);
         abortRef.current?.abort?.();
     };
 
@@ -2123,12 +2460,6 @@ export default function DoriOrder({
     };
 
     const handleZipChange = (color, value) => {
-        // Check if this shade is blocked
-        if (blockedShades.has(color)) {
-            alert(`This shade (${color}) already has a purchase order and cannot be modified.`);
-            return;
-        }
-
         setZipSelections(prev => ({
             ...prev,
             [color]: value
@@ -2185,7 +2516,7 @@ export default function DoriOrder({
                 matrix.rows.forEach(row => {
                     const color = row.color;
                     const zipColor = zipSelections[color];
-                    if (zipColor && zipColor.trim() !== '' && !blockedShades.has(color)) {
+                    if (zipColor && zipColor.trim() !== '') {
                         const price = getZipPrice(zipType, zipColor);
                         const pieces = row.totalPcs || 0;
                         total += (price * pieces) * quantity;
@@ -2195,7 +2526,7 @@ export default function DoriOrder({
         });
 
         return total;
-    }, [placementQuantities, placementZipTypes, selectedPlacements, matrix, zipSelections, blockedShades]);
+    }, [placementQuantities, placementZipTypes, selectedPlacements, matrix, zipSelections]);
 
     // Toggle zip placement selection
     const togglePlacement = (placement) => {
@@ -2338,6 +2669,7 @@ export default function DoriOrder({
 
         try {
             addSupervisorToOptions(supervisor);
+            if (supplier) addSupplierToOptions(supplier);
 
             // Fetch unique DORI PO number from backend
             let poNumber = '';
@@ -2353,24 +2685,42 @@ export default function DoriOrder({
             const result = await generateIssuePdf(matrix, {
                 issueDate,
                 supervisor,
+                supplier,
                 priority,
                 zipSelections,
                 selectedPlacements,
                 placementQuantities,
                 placementZipTypes,
                 zipQualityData,
-                blockedShades,
-                poNumber
+                blockedShades: new Set(),
+                poNumber,
+                previousOrders
             });
 
             setShowIssueDialog(false);
 
             if (result.success) {
+                // Calculate selected pieces for this order
+                const selectedRowsList = matrix.rows
+                    .filter(row =>
+                        zipSelections[row.color] &&
+                        zipSelections[row.color].trim() !== ''
+                    )
+                    .map(row => ({
+                        color: row.color,
+                        type: zipSelections[row.color],
+                        pieces: row.totalPcs || 0
+                    }));
+
+                const selectedCount = selectedRowsList.length;
+                const selectedPieces = selectedRowsList.reduce((sum, row) => sum + row.pieces, 0);
+
                 // Save to local database payload column
                 try {
                     const doriPayload = {
                         issueDate,
                         supervisor,
+                        supplier,
                         priority,
                         zipSelections,
                         selectedPlacements,
@@ -2379,6 +2729,12 @@ export default function DoriOrder({
                         zipQualityData,
                         totalCost: result.totalZipCost || 0,
                         poNumber,
+                        garmentType: matrix.garmentType || '',
+                        style: matrix.style || '',
+                        fabric: matrix.fabric || '',
+                        brand: matrix.brand || matrix.partyName || '',
+                        totalPieces: matrix.totals?.grand || selectedPieces || 0,
+                        selectedPieces: selectedPieces || 0
                     };
                     await fetch(`${getBackendUrl()}/api/doori-orders/${matrix.lotNumber}/payload`, {
                         method: 'PUT',
@@ -2392,28 +2748,34 @@ export default function DoriOrder({
                             Total_Cost: result.totalZipCost || 0,
                             po_number: poNumber,
                             Supervisor: supervisor || '',
-                            Issue_Date: issueDate || ''
+                            Supplier_Name: supplier || '',
+                            Issue_Date: issueDate || '',
+                            Garment_Type: matrix.garmentType || '',
+                            Style: matrix.style || '',
+                            Fabric: matrix.fabric || '',
+                            Total_Pieces: matrix.totals?.grand || selectedPieces || 0
                         })
                     });
                 } catch (saveErr) {
                     console.error("Failed to save doori payload local:", saveErr);
                 }
 
-                // Calculate selected pieces for the success message (excluding blocked shades)
-                const selectedCount = Object.entries(zipSelections)
-                    .filter(([color, selection]) =>
-                        selection && selection.trim() !== '' && !blockedShades.has(color)
-                    ).length;
+                const priorSummary = summarizePreviousOrders(previousOrders, matrix);
+                const totalPrevPieces = priorSummary.reduce((sum, ord) => sum + (ord.totalPieces || 0), 0);
 
-                const selectedPieces = matrix.rows
-                    .filter(row =>
-                        zipSelections[row.color] &&
-                        zipSelections[row.color].trim() !== '' &&
-                        !blockedShades.has(row.color)
-                    )
-                    .reduce((sum, row) => sum + (row.totalPcs || 0), 0);
-
-                alert(`PDF generated successfully! Stored ${selectedPieces} pieces (${selectedCount} selected shades) instead of complete lot. ${blockedShades.size > 0 ? `${blockedShades.size} shades were blocked due to existing orders.` : ''}`);
+                setOrderSuccessModalData({
+                    poNumber,
+                    lotNumber: matrix.lotNumber,
+                    issueDate,
+                    supervisor,
+                    supplier,
+                    currentPieces: selectedPieces,
+                    currentCount: selectedCount,
+                    currentItems: selectedRowsList,
+                    hadPreviousOrders: previousOrders.length > 0,
+                    previousOrders: priorSummary,
+                    totalPreviousPieces: totalPrevPieces
+                });
             } else {
                 alert('PDF generated but data saving failed: ' + result.message);
             }
@@ -3806,6 +4168,70 @@ export default function DoriOrder({
                                 <div className="SummaryItem"><div className="SummaryLabel">Sizes</div><div className="SummaryValue">{matrix.sizes.length}</div></div>
                             </div>
 
+                            {/* Supplier Selection in PO Panel */}
+                            <div style={{
+                                margin: '14px 0 10px 0',
+                                padding: '12px 14px',
+                                background: '#f8fafc',
+                                borderRadius: '12px',
+                                border: '1.5px solid #e2e8f0'
+                            }}>
+                                <label style={{
+                                    fontSize: '12px',
+                                    fontWeight: '700',
+                                    color: '#334155',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    marginBottom: '6px'
+                                }}>
+                                    <FiTruck size={14} color="#6366f1" /> Supplier Name
+                                </label>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6 }}>
+                                    <input
+                                        list="doriSupplierListPanel"
+                                        placeholder="Select or enter supplier..."
+                                        value={supplier}
+                                        onChange={(e) => setSupplier(e.target.value)}
+                                        style={{
+                                            width: '100%',
+                                            padding: '8px 12px',
+                                            borderRadius: '8px',
+                                            border: '1.5px solid #cbd5e1',
+                                            fontSize: '13px',
+                                            fontWeight: '600',
+                                            outline: 'none',
+                                            backgroundColor: '#ffffff',
+                                            color: '#0f172a',
+                                            boxSizing: 'border-box'
+                                        }}
+                                    />
+                                    {typedIsNewSupplier && (
+                                        <button
+                                            type="button"
+                                            onClick={() => addSupplierToOptions(supplier)}
+                                            style={{
+                                                padding: '6px 10px',
+                                                borderRadius: '8px',
+                                                border: '1.5px solid #cbd5e1',
+                                                background: '#ffffff',
+                                                color: '#475569',
+                                                fontWeight: '700',
+                                                fontSize: '11px',
+                                                cursor: 'pointer'
+                                            }}
+                                        >
+                                            + Add
+                                        </button>
+                                    )}
+                                </div>
+                                <datalist id="doriSupplierListPanel">
+                                    {supplierOptions.map((name) => (
+                                        <option key={name} value={name} />
+                                    ))}
+                                </datalist>
+                            </div>
+
                             <div className="ActionsRow">
                                 <motion.button
                                     className="BaseBtn PrimaryBtn"
@@ -3821,6 +4247,69 @@ export default function DoriOrder({
 
                         <div className="TablePanel">
                             <div className="PanelHeader"><FiGrid /><h3>Cutting Matrix</h3></div>
+
+                            {/* Previous Orders Notice Banner */}
+                            {previousOrders.length > 0 && (
+                                <div style={{
+                                    margin: '0 0 16px 0',
+                                    padding: '12px 18px',
+                                    background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                                    border: '1px solid #7dd3fc',
+                                    borderRadius: '12px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    flexWrap: 'wrap',
+                                    gap: '12px',
+                                    boxShadow: '0 2px 8px rgba(14, 165, 233, 0.08)'
+                                }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                        <div style={{
+                                            width: '36px',
+                                            height: '36px',
+                                            borderRadius: '50%',
+                                            background: '#0284c7',
+                                            color: '#fff',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            fontSize: '1.1rem',
+                                            fontWeight: 700
+                                        }}>
+                                            ℹ
+                                        </div>
+                                        <div>
+                                            <div style={{ fontWeight: 700, color: '#0369a1', fontSize: '0.95rem' }}>
+                                                Notice: Lot #{matrix.lotNumber} has {previousOrders.length} previous purchase order(s).
+                                            </div>
+                                            <div style={{ color: '#0c4a6e', fontSize: '0.85rem', marginTop: '2px' }}>
+                                                You are <strong>not restricted</strong> — select colors and quantities to order again.
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPreviousOrderModal(true)}
+                                        style={{
+                                            padding: '7px 16px',
+                                            background: '#0284c7',
+                                            color: '#ffffff',
+                                            border: 'none',
+                                            borderRadius: '8px',
+                                            fontSize: '0.85rem',
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                            boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '6px'
+                                        }}
+                                    >
+                                        <FiInfo /> View Previous Orders ({previousOrders.length})
+                                    </button>
+                                </div>
+                            )}
+
                             <div className="TableContainer">
                                 <table className="Table">
                                     <thead>
@@ -3828,14 +4317,30 @@ export default function DoriOrder({
                                     </thead>
                                     <tbody>
                                         {matrix.rows.map((r, idx) => (
-                                            <tr key={idx} className={blockedShades.has(r.color) ? 'blocked-row' : ''}>
+                                            <tr key={idx}>
                                                 <td>
-                                                    {r.color}
-                                                    {blockedShades.has(r.color) && (
-                                                        <span style={{ marginLeft: '8px', color: '#ef4444', fontSize: '0.8rem' }}>
-                                                            <FiLock /> Ordered
-                                                        </span>
-                                                    )}
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                        <span style={{ fontWeight: 600 }}>{r.color}</span>
+                                                        {prevOrderedColorsMap[r.color] && (
+                                                            <span
+                                                                title={`Previously ordered: ${prevOrderedColorsMap[r.color].map(p => `${p.poNumber} (${p.type})`).join(', ')}`}
+                                                                style={{
+                                                                    padding: '2px 8px',
+                                                                    borderRadius: '12px',
+                                                                    background: '#e0f2fe',
+                                                                    color: '#0369a1',
+                                                                    border: '1px solid #bae6fd',
+                                                                    fontSize: '0.75rem',
+                                                                    fontWeight: 600,
+                                                                    display: 'inline-flex',
+                                                                    alignItems: 'center',
+                                                                    gap: '4px'
+                                                                }}
+                                                            >
+                                                                <FiInfo style={{ fontSize: '0.75rem' }} /> Prev. Ordered
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </td>
                                                 <td className="num">{r.cuttingTable ?? ''}</td>
                                                 {matrix.sizes.map((s) => (
@@ -3843,30 +4348,15 @@ export default function DoriOrder({
                                                 ))}
                                                 <td className="num strong">{r.totalPcs ?? ''}</td>
                                                 <td>
-                                                    {blockedShades.has(r.color) ? (
-                                                        <div style={{
-                                                            padding: '8px 12px',
-                                                            backgroundColor: '#fef2f2',
-                                                            border: '1px solid #fecaca',
-                                                            borderRadius: '8px',
-                                                            color: '#dc2626',
-                                                            fontSize: '0.9rem',
-                                                            textAlign: 'center'
-                                                        }}>
-                                                            <FiLock /> Already Ordered
-                                                        </div>
-                                                    ) : (
-                                                        <select
-                                                            className="ZipSelect"
-                                                            value={zipSelections[r.color] || ''}
-                                                            onChange={(e) => handleZipChange(r.color, e.target.value)}
-                                                            disabled={blockedShades.has(r.color)}
-                                                        >
-                                                            <option value="">Select Color</option>
-                                                            <option value="Coloured">Coloured</option>
-                                                            <option value="Black">Black</option>
-                                                        </select>
-                                                    )}
+                                                    <select
+                                                        className="ZipSelect"
+                                                        value={zipSelections[r.color] || ''}
+                                                        onChange={(e) => handleZipChange(r.color, e.target.value)}
+                                                    >
+                                                        <option value="">Select Color</option>
+                                                        <option value="Coloured">Coloured</option>
+                                                        <option value="Black">Black</option>
+                                                    </select>
                                                 </td>
                                             </tr>
                                         ))}
@@ -4032,10 +4522,6 @@ export default function DoriOrder({
                                             // Calculate costs for this placement
                                             matrix.rows.forEach((row) => {
                                                 const color = row.color;
-
-                                                // Skip blocked shades and empty selections
-                                                if (blockedShades.has(color)) return;
-
                                                 const zipColor = zipSelections[color];
                                                 if (zipColor && zipColor.trim() !== '') {
                                                     const price = getZipPrice(zipType, zipColor);
@@ -4157,7 +4643,7 @@ export default function DoriOrder({
                                     list="supervisorList"
                                     placeholder="Enter supervisor name"
                                     value={supervisor}
-                                    onChange={(e) => setSupervisor(titleCase(e.target.value))}
+                                    onChange={(e) => setSupervisor(e.target.value)}
                                 />
                                 {typedIsNewSupervisor && (
                                     <button
@@ -4181,6 +4667,43 @@ export default function DoriOrder({
                             </div>
                             <datalist id="supervisorList">
                                 {supervisorOptions.map((name) => (
+                                    <option key={name} value={name} />
+                                ))}
+                            </datalist>
+                        </label>
+
+                        {/* Supplier Field */}
+                        <label className="Field">
+                            <div className="FieldLabel"><FiTruck /> Supplier</div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
+                                <input
+                                    list="doriSupplierListDialog"
+                                    placeholder="Enter supplier name"
+                                    value={supplier}
+                                    onChange={(e) => setSupplier(e.target.value)}
+                                />
+                                {typedIsNewSupplier && (
+                                    <button
+                                        type="button"
+                                        onClick={() => addSupplierToOptions(supplier)}
+                                        title="Add to suggestions"
+                                        style={{
+                                            whiteSpace: 'nowrap',
+                                            borderRadius: 10,
+                                            border: '2px solid #e2e8f0',
+                                            background: '#fff',
+                                            color: '#475569',
+                                            fontWeight: 600,
+                                            padding: '10px 12px',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        + Add
+                                    </button>
+                                )}
+                            </div>
+                            <datalist id="doriSupplierListDialog">
+                                {supplierOptions.map((name) => (
                                     <option key={name} value={name} />
                                 ))}
                             </datalist>
@@ -4227,6 +4750,240 @@ export default function DoriOrder({
                     </div>
                 </>
             )}
+
+            {/* Previous Orders Informative Popup Modal */}
+            {showPreviousOrderModal && (
+                <>
+                    <div className="Backdrop" onClick={() => setShowPreviousOrderModal(false)} />
+                    <div className="Dialog" role="dialog" aria-modal="true" style={{ maxWidth: '640px', width: '90%', maxHeight: '85vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="DialogHeader" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '14px', marginBottom: '18px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>
+                                    <FiInfo />
+                                </div>
+                                <div>
+                                    <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#0f172a' }}>Previous Order(s) for Lot #{matrix?.lotNumber}</h3>
+                                    <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '2px' }}>
+                                        Found {previousOrders.length} previous purchase order(s)
+                                    </div>
+                                </div>
+                            </div>
+                            <button className="IconBtn" onClick={() => setShowPreviousOrderModal(false)} aria-label="Close"><FiX /></button>
+                        </div>
+
+                        <div style={{ padding: '4px 0' }}>
+                            <div style={{
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                background: '#f0fdf4',
+                                border: '1px solid #bbf7d0',
+                                color: '#166534',
+                                fontSize: '0.9rem',
+                                marginBottom: '16px',
+                                lineHeight: '1.4'
+                            }}>
+                                <strong>Notice:</strong> This lot was previously ordered. <strong>You are not restricted</strong> — all colors and inputs are active. You can re-order shades or place an additional PO.
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                {summarizePreviousOrders(previousOrders, matrix).map((ord, idx) => (
+                                    <div key={ord.id || idx} style={{
+                                        border: '1px solid #e2e8f0',
+                                        borderRadius: '10px',
+                                        padding: '14px 16px',
+                                        background: '#f8fafc'
+                                    }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                <span style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.95rem' }}>
+                                                    {ord.poNumber || `PO #${idx + 1}`}
+                                                </span>
+                                                {ord.version && (
+                                                    <span style={{ background: '#e0e7ff', color: '#4338ca', fontSize: '0.75rem', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                                                        Version {ord.version}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                                                {ord.date && <span>📅 {ord.date}</span>}
+                                                {ord.supervisor && <span style={{ marginLeft: '10px' }}>👤 {ord.supervisor}</span>}
+                                            </div>
+                                        </div>
+
+                                        {ord.items && ord.items.length > 0 ? (
+                                            <div style={{ marginTop: '8px' }}>
+                                                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                                    Ordered Colors & Pieces
+                                                </div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
+                                                    {ord.items.map((it, itemIdx) => (
+                                                        <div key={itemIdx} style={{
+                                                            padding: '6px 10px',
+                                                            background: '#ffffff',
+                                                            border: '1px solid #e2e8f0',
+                                                            borderRadius: '6px',
+                                                            fontSize: '0.85rem'
+                                                        }}>
+                                                            <div style={{ fontWeight: 600, color: '#0f172a' }}>{it.color}</div>
+                                                            <div style={{ color: '#64748b', fontSize: '0.8rem' }}>
+                                                                {it.type} • <strong style={{ color: '#2563eb' }}>{it.pieces} pcs</strong>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div style={{ fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
+                                                Recorded Total: {ord.totalPieces} Pcs
+                                            </div>
+                                        )}
+
+                                        <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'flex-end', fontSize: '0.85rem' }}>
+                                            <span style={{ color: '#64748b' }}>Order Total Pieces:</span>
+                                            <strong style={{ marginLeft: '6px', color: '#0f172a' }}>{ord.totalPieces} Pcs</strong>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="DialogActions" style={{ marginTop: '20px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="BaseBtn PrimaryBtn"
+                                onClick={() => setShowPreviousOrderModal(false)}
+                                style={{ padding: '8px 24px', fontWeight: 600 }}
+                            >
+                                Proceed with Order
+                            </button>
+                        </div>
+                    </div>
+                </>
+            )}
+
+            {/* Order Confirmation / Success Modal displaying Current + Previous Orders */}
+            {orderSuccessModalData && (
+                <>
+                    <div className="Backdrop" onClick={() => setOrderSuccessModalData(null)} />
+                    <div className="Dialog" role="dialog" aria-modal="true" style={{ maxWidth: '640px', width: '90%', maxHeight: '85vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="DialogHeader" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '14px', marginBottom: '18px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#ecfdf5', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem' }}>
+                                    <FiCheckCircle />
+                                </div>
+                                <div>
+                                    <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#0f172a' }}>Purchase Order Generated!</h3>
+                                    <div style={{ fontSize: '0.85rem', color: '#059669', fontWeight: 600, marginTop: '2px' }}>
+                                        PO #{orderSuccessModalData.poNumber} created successfully
+                                    </div>
+                                </div>
+                            </div>
+                            <button className="IconBtn" onClick={() => setOrderSuccessModalData(null)} aria-label="Close"><FiX /></button>
+                        </div>
+
+                        <div style={{ padding: '4px 0' }}>
+                            {/* Current Order Summary Card */}
+                            <div style={{
+                                padding: '16px',
+                                borderRadius: '10px',
+                                background: '#f0fdf4',
+                                border: '1px solid #a7f3d0',
+                                marginBottom: '16px'
+                            }}>
+                                <div style={{ fontWeight: 700, color: '#065f46', fontSize: '0.95rem', marginBottom: '8px' }}>
+                                    📦 Current Order (PO #{orderSuccessModalData.poNumber})
+                                </div>
+                                <div style={{ fontSize: '0.85rem', color: '#047857', marginBottom: '10px' }}>
+                                    Lot #{orderSuccessModalData.lotNumber} • {orderSuccessModalData.currentCount} shades selected • <strong>{orderSuccessModalData.currentPieces} Pieces</strong>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px' }}>
+                                    {orderSuccessModalData.currentItems?.map((it, idx) => (
+                                        <div key={idx} style={{
+                                            padding: '6px 10px',
+                                            background: '#ffffff',
+                                            border: '1px solid #cbd5e1',
+                                            borderRadius: '6px',
+                                            fontSize: '0.85rem'
+                                        }}>
+                                            <span style={{ fontWeight: 600 }}>{it.color}</span>: {it.type} ({it.pieces} pcs)
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* If there were previous orders for this lot, show the full previous order details */}
+                            {orderSuccessModalData.hadPreviousOrders && orderSuccessModalData.previousOrders?.length > 0 && (
+                                <div style={{
+                                    padding: '16px',
+                                    borderRadius: '10px',
+                                    background: '#eff6ff',
+                                    border: '1px solid #bfdbfe',
+                                    marginBottom: '16px'
+                                }}>
+                                    <div style={{ fontWeight: 700, color: '#1e40af', fontSize: '0.95rem', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <FiInfo /> Previously Ordered for Lot #{orderSuccessModalData.lotNumber}:
+                                    </div>
+                                    <div style={{ fontSize: '0.85rem', color: '#1d4ed8', marginBottom: '12px' }}>
+                                        This lot previously had {orderSuccessModalData.previousOrders.length} order(s) totaling <strong>{orderSuccessModalData.totalPreviousPieces} pieces</strong>:
+                                    </div>
+
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                        {orderSuccessModalData.previousOrders.map((ord, idx) => (
+                                            <div key={idx} style={{
+                                                padding: '10px 14px',
+                                                background: '#ffffff',
+                                                border: '1px solid #dbeafe',
+                                                borderRadius: '8px',
+                                                fontSize: '0.85rem'
+                                            }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                                    <strong style={{ color: '#1e3a8a' }}>{ord.poNumber || `PO #${idx + 1}`}</strong>
+                                                    <span style={{ color: '#64748b', fontSize: '0.8rem' }}>{ord.date}</span>
+                                                </div>
+                                                <div style={{ color: '#475569', fontSize: '0.8rem' }}>
+                                                    {ord.items && ord.items.length > 0 ? (
+                                                        ord.items.map(it => `${it.color}: ${it.pieces} pcs (${it.type})`).join(' • ')
+                                                    ) : (
+                                                        `Total pieces: ${ord.totalPieces} Pcs`
+                                                    )}
+                                                </div>
+                                                <div style={{ marginTop: '4px', textAlign: 'right', fontWeight: 600, color: '#1e40af', fontSize: '0.8rem' }}>
+                                                    Order Total: {ord.totalPieces} Pcs
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div style={{
+                                        marginTop: '12px',
+                                        paddingTop: '8px',
+                                        borderTop: '1px dashed #93c5fd',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        fontSize: '0.85rem',
+                                        fontWeight: 700,
+                                        color: '#1e40af'
+                                    }}>
+                                        <span>Combined Total (Previous + Current):</span>
+                                        <span>{orderSuccessModalData.totalPreviousPieces + orderSuccessModalData.currentPieces} Pieces</span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="DialogActions" style={{ marginTop: '16px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="BaseBtn PrimaryBtn"
+                                onClick={() => setOrderSuccessModalData(null)}
+                                style={{ padding: '8px 24px', fontWeight: 600 }}
+                            >
+                                Done
+                            </button>
+                        </div>
+                    </div>
+                </>
+            )}
         </div>
     );
 }
@@ -4250,6 +5007,7 @@ export function DoriDashboard({
 
     const [currentPage, setCurrentPage] = useState(1);
     const [rowsPerPage, setRowsPerPage] = useState(10);
+    const [downloadingPoId, setDownloadingPoId] = useState(null);
 
     const backendUrl = getBackendUrl();
 
@@ -4262,6 +5020,13 @@ export function DoriDashboard({
             if (!poRes.ok) throw new Error('Failed to fetch Dori PO list from database');
             const data = await poRes.json();
 
+            // Also query designs list for lot metadata enrichment
+            let designsList = [];
+            try {
+                const dRes = await fetch(`${backendUrl}/api/designs`);
+                if (dRes.ok) designsList = await dRes.json();
+            } catch (_) { }
+
             // Filter to only rows that have actual doori PO data (Supervisor or Dori_Selections set)
             const realEntries = data.filter(row =>
                 (row.Dori_Selections || row.Supervisor) &&
@@ -4273,9 +5038,75 @@ export function DoriDashboard({
                 return String(val).trim();
             };
 
-            const parsedPOs = realEntries.map(row => {
+            const parsedPOs = (await Promise.all(realEntries.map(async (row) => {
                 const lotNumber = String(row.Lot_Number || '').trim();
                 if (!lotNumber) return null;
+
+                let payload = {};
+                try {
+                    payload = typeof row.dori_payload === 'string' ? JSON.parse(row.dori_payload) : (row.dori_payload || {});
+                } catch (_) { }
+
+                const matchingDesign = (designsList || []).find(d =>
+                    String(d.id || '').toLowerCase() === lotNumber.toLowerCase() ||
+                    String(d.name || '').toLowerCase() === lotNumber.toLowerCase() ||
+                    (d.lotNo2 && String(d.lotNo2).toLowerCase() === lotNumber.toLowerCase())
+                );
+
+                let garmentType = row.ch_garment || row.Garment_Type || payload.garmentType || matchingDesign?.category || '';
+                let style = row.ch_style || row.Style || payload.style || matchingDesign?.style || '';
+                let fabric = row.ch_fabric || row.Fabric || payload.fabric || matchingDesign?.fabricType || '';
+                let pieces = parseInt(row.Total_Pieces_CH || row.Total_Pieces || payload.totalPieces || payload.pieces || matchingDesign?.targetPieces) || 0;
+                let brand = row.Brand || payload.brand || matchingDesign?.brand || '';
+
+                // If pieces is 0 or garment/style missing, query cutting matrix API for this lot
+                if (pieces === 0 || !garmentType || !style) {
+                    try {
+                        const cRes = await fetch(`${backendUrl}/api/cutting/${lotNumber}`);
+                        if (cRes.ok) {
+                            const cData = await cRes.json();
+                            if (!garmentType && (cData.header?.Garment_Type || cData.garmentType)) {
+                                garmentType = cData.header?.Garment_Type || cData.garmentType;
+                            }
+                            if (!style && (cData.header?.Style || cData.style)) {
+                                style = cData.header?.Style || cData.style;
+                            }
+                            if (!fabric && (cData.header?.Fabric || cData.fabric)) {
+                                fabric = cData.header?.Fabric || cData.fabric;
+                            }
+                            if (!brand && (cData.header?.Brand || cData.header?.Party_Name || cData.brand)) {
+                                brand = cData.header?.Brand || cData.header?.Party_Name || cData.brand;
+                            }
+                            if (pieces === 0) {
+                                const cutQty = parseInt(cData.cuttingQty || cData.header?.Cutting_Qty) || 0;
+                                if (cutQty > 0) {
+                                    pieces = cutQty;
+                                } else if (cData.rows && cData.rows.length > 0) {
+                                    pieces = cData.rows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
+                                }
+                            }
+                        }
+                    } catch (_) { }
+                }
+
+                // If still missing, check /api/lot/${lotNumber}
+                if (pieces === 0 || !garmentType || !style) {
+                    try {
+                        const lotRes = await fetch(`${backendUrl}/api/lot/${lotNumber}`);
+                        if (lotRes.ok) {
+                            const lotData = await lotRes.json();
+                            if (!garmentType && (lotData.garmentType || lotData.category)) {
+                                garmentType = lotData.garmentType || lotData.category;
+                            }
+                            if (!style && lotData.style) style = lotData.style;
+                            if (!fabric && (lotData.fabric || lotData.fabricType)) fabric = lotData.fabric || lotData.fabricType;
+                            if (!brand && lotData.brand) brand = lotData.brand;
+                            if (pieces === 0 && (lotData.pieces || lotData.cuttingQty || lotData.targetPieces)) {
+                                pieces = parseInt(lotData.pieces || lotData.cuttingQty || lotData.targetPieces) || 0;
+                            }
+                        }
+                    } catch (_) { }
+                }
 
                 // Gate entry directly from doori table columns
                 const gatePerson = cleanStr(row.Gate_Entry_Person);
@@ -4290,11 +5121,11 @@ export function DoriDashboard({
                     : '';
                 const matDone = !!matPerson;
 
-                const supPerson = cleanStr(row.Supplier_Name);
                 const supDate = cleanStr(row.Material_Entry_Date)
                     ? new Date(row.Material_Entry_Date).toLocaleDateString('en-GB')
                     : '';
-                const supDone = !!supPerson;
+                const supPerson = cleanStr(row.Supplier_Entry_Person) || cleanStr(row.Supplier_Name);
+                const supDone = Boolean(cleanStr(row.Material_Entry_Date) !== '');
 
                 // Parse placements from doori table
                 let placements = '';
@@ -4315,14 +5146,16 @@ export function DoriDashboard({
                     id: row.id,
                     version: parseInt(row.version) || 1,
                     lotNumber,
-                    garmentType: row.Garment_Type || '',
-                    style: row.Style || '',
-                    fabric: row.Fabric || '',
-                    pieces: parseInt(row.Total_Pieces) || 0,
+                    garmentType,
+                    style,
+                    fabric,
+                    brand,
+                    pieces,
                     cost: parseFloat(row.Total_Cost) || 0,
                     poNumber: row.po_number || '',
                     issueDateStr,
                     supervisor: cleanStr(row.Supervisor),
+                    supplier: row.Supplier_Name || payload.supplier || '',
                     placements,
                     gatePerson,
                     gateDate,
@@ -4336,9 +5169,10 @@ export function DoriDashboard({
                     agingText: aging.text,
                     agingDays: aging.days,
                     agingColor: aging.color,
-                    isCompleted: gateDone && matDone && supDone
+                    isCompleted: gateDone && matDone && supDone,
+                    rawRow: row
                 };
-            }).filter(Boolean);
+            }))).filter(Boolean);
 
             setPoList(parsedPOs);
         } catch (err) {
@@ -4346,6 +5180,125 @@ export function DoriDashboard({
             setError(err.message || 'Failed to load Dori PO dashboard data');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleDownloadPoPdf = async (po) => {
+        if (!po || downloadingPoId) return;
+        setDownloadingPoId(po.id);
+
+        try {
+            let payload = {};
+            try {
+                payload = typeof po.rawRow?.dori_payload === 'string'
+                    ? JSON.parse(po.rawRow.dori_payload)
+                    : (po.rawRow?.dori_payload || {});
+            } catch (_) { }
+
+            let zipSelections = payload.zipSelections;
+            if (!zipSelections && po.rawRow?.Dori_Selections) {
+                try {
+                    zipSelections = typeof po.rawRow.Dori_Selections === 'string'
+                        ? JSON.parse(po.rawRow.Dori_Selections)
+                        : po.rawRow.Dori_Selections;
+                } catch (_) { }
+            }
+            zipSelections = zipSelections || {};
+
+            let selectedPlacements = payload.selectedPlacements;
+            if (!selectedPlacements && po.rawRow?.Selected_Placements) {
+                try {
+                    selectedPlacements = typeof po.rawRow.Selected_Placements === 'string'
+                        ? JSON.parse(po.rawRow.Selected_Placements)
+                        : po.rawRow.Selected_Placements;
+                } catch (_) { }
+            }
+            if (!Array.isArray(selectedPlacements) || selectedPlacements.length === 0) {
+                selectedPlacements = po.placements && po.placements !== 'DEFAULT'
+                    ? po.placements.split(',').map(s => s.trim())
+                    : ['Default'];
+            }
+
+            let placementQuantities = payload.placementQuantities;
+            if (!placementQuantities && po.rawRow?.Placement_Quantities) {
+                try {
+                    placementQuantities = typeof po.rawRow.Placement_Quantities === 'string'
+                        ? JSON.parse(po.rawRow.Placement_Quantities)
+                        : po.rawRow.Placement_Quantities;
+                } catch (_) { }
+            }
+            placementQuantities = placementQuantities || {};
+
+            let placementZipTypes = payload.placementZipTypes;
+            if (!placementZipTypes && po.rawRow?.Placement_Dori_Types) {
+                try {
+                    placementZipTypes = typeof po.rawRow.Placement_Dori_Types === 'string'
+                        ? JSON.parse(po.rawRow.Placement_Dori_Types)
+                        : po.rawRow.Placement_Dori_Types;
+                } catch (_) { }
+            }
+            placementZipTypes = placementZipTypes || {};
+
+            let zipQualityDataToUse = payload.zipQualityData;
+            if (!zipQualityDataToUse && po.rawRow?.Zip_Quality_Data) {
+                try {
+                    zipQualityDataToUse = typeof po.rawRow.Zip_Quality_Data === 'string'
+                        ? JSON.parse(po.rawRow.Zip_Quality_Data)
+                        : po.rawRow.Zip_Quality_Data;
+                } catch (_) { }
+            }
+
+            // Retrieve cutting matrix for the lot
+            let matrix = null;
+            try {
+                matrix = await fetchLotMatrixViaSheetsApi(po.lotNumber);
+            } catch (mErr) {
+                console.warn('Could not fetch matrix from sheet API:', mErr);
+            }
+
+            if (!matrix) {
+                const colorKeys = Object.keys(zipSelections);
+                const count = Math.max(1, colorKeys.length);
+                const pcsPerColor = Math.round((po.pieces || 0) / count);
+                matrix = {
+                    lotNumber: po.lotNumber,
+                    style: po.style,
+                    fabric: po.fabric,
+                    garmentType: po.garmentType,
+                    brand: po.brand || '',
+                    rows: colorKeys.length > 0
+                        ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
+                        : [{ color: 'Standard', totalPcs: po.pieces || 0, sizes: {} }],
+                    totals: { grand: po.pieces || 0 }
+                };
+            }
+
+            if (!matrix.style && po.style) matrix.style = po.style;
+            if (!matrix.garmentType && po.garmentType) matrix.garmentType = po.garmentType;
+            if (!matrix.fabric && po.fabric) matrix.fabric = po.fabric;
+            if (!matrix.brand && po.brand) matrix.brand = po.brand;
+            const supplierFromPo = payload.supplier || po.supplier || po.supPerson || po.rawRow?.Supplier_Name || '';
+            if (!matrix.supplier && supplierFromPo) matrix.supplier = supplierFromPo;
+
+            await generateIssuePdf(matrix, {
+                issueDate: po.issueDateStr,
+                supervisor: po.supervisor,
+                supplier: supplierFromPo,
+                priority: po.priority || 'Normal',
+                zipSelections,
+                selectedPlacements,
+                placementQuantities,
+                placementZipTypes,
+                zipQualityData: zipQualityDataToUse || [],
+                blockedShades: new Set(),
+                poNumber: po.poNumber,
+                downloadOnly: true
+            });
+        } catch (err) {
+            console.error('Error downloading Dori PO PDF:', err);
+            alert('Failed to generate PDF for download: ' + (err.message || 'Unknown error'));
+        } finally {
+            setDownloadingPoId(null);
         }
     };
 
@@ -5005,12 +5958,13 @@ export function DoriDashboard({
                                 <th>Material Received</th>
                                 <th>Supplier</th>
                                 <th>Aging</th>
+                                <th style={{ width: '80px', textAlign: 'center' }}>PDF</th>
                             </tr>
                         </thead>
                         <tbody>
                             {paginatedPOs.length === 0 ? (
                                 <tr>
-                                    <td colSpan="14" style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
+                                    <td colSpan="16" style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
                                         No purchase orders found matching the filter criteria.
                                     </td>
                                 </tr>
@@ -5051,14 +6005,14 @@ export function DoriDashboard({
                                                 }
                                             </td>
                                             <td style={{ fontWeight: '600' }}>
-                                                {po.garmentType}
+                                                {po.garmentType || '—'}
                                                 {po.fabric && <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 'normal', marginTop: '2px' }}>{po.fabric}</span>}
                                             </td>
-                                            <td>{po.style}</td>
-                                            <td style={{ fontWeight: '700' }}>{po.pieces.toLocaleString()}</td>
+                                            <td style={{ fontWeight: '600' }}>{po.style || '—'}</td>
+                                            <td style={{ fontWeight: '700' }}>{po.pieces > 0 ? po.pieces.toLocaleString() : '—'}</td>
                                             <td style={{ fontWeight: '700', color: 'var(--text-main)' }}>₹{po.cost.toLocaleString('en-IN')}</td>
                                             <td>{po.issueDateStr ? formatDate(po.issueDateStr) : '—'}</td>
-                                            <td style={{ fontWeight: '600' }}>{po.supervisor}</td>
+                                            <td style={{ fontWeight: '600' }}>{po.supervisor || '—'}</td>
                                             <td>
                                                 {po.placements ? (
                                                     <span style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', padding: '4px 10px', borderRadius: '8px', fontSize: '10.5px', color: 'var(--text-main)', fontWeight: '700' }}>
@@ -5108,9 +6062,14 @@ export function DoriDashboard({
                                                         <span className="status-subtext" style={{ fontSize: '9px', color: 'var(--text-muted)' }}>{po.supDate}</span>
                                                     </div>
                                                 ) : (
-                                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'var(--warning-light)', color: 'var(--warning)', border: '1px solid var(--warning)', padding: '3px 8px', borderRadius: '20px', fontSize: '10.5px', fontWeight: '700' }}>
-                                                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--warning)' }}></span>
-                                                        Pending
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'var(--warning-light)', color: 'var(--warning)', border: '1px solid var(--warning)', padding: '3px 8px', borderRadius: '20px', fontSize: '10.5px', fontWeight: '700', alignSelf: 'start' }}>
+                                                            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--warning)' }}></span>
+                                                            Pending
+                                                        </div>
+                                                        {po.supplier && (
+                                                            <span className="status-subtext" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{po.supplier}</span>
+                                                        )}
                                                     </div>
                                                 )}
                                             </td>
@@ -5118,6 +6077,37 @@ export function DoriDashboard({
                                                 <span className="badge-pill" style={{ background: `${po.agingColor}15`, color: po.agingColor, border: `1px solid ${po.agingColor}30` }}>
                                                     {po.agingText}
                                                 </span>
+                                            </td>
+                                            <td style={{ textAlign: 'center' }}>
+                                                <button
+                                                    onClick={() => handleDownloadPoPdf(po)}
+                                                    disabled={downloadingPoId === po.id}
+                                                    title={`Download PO ${po.poNumber || po.lotNumber} PDF`}
+                                                    style={{
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '5px',
+                                                        padding: '4px 10px',
+                                                        borderRadius: '6px',
+                                                        border: '1px solid #bfdbfe',
+                                                        background: downloadingPoId === po.id ? '#f1f5f9' : '#eff6ff',
+                                                        color: '#1d4ed8',
+                                                        fontSize: '11px',
+                                                        fontWeight: '700',
+                                                        cursor: downloadingPoId === po.id ? 'wait' : 'pointer',
+                                                        transition: 'all 0.15s',
+                                                        boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                                                        whiteSpace: 'nowrap'
+                                                    }}
+                                                >
+                                                    {downloadingPoId === po.id ? (
+                                                        <div style={{ width: '11px', height: '11px', border: '2px solid #93c5fd', borderTopColor: '#1d4ed8', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                                                    ) : (
+                                                        <FiDownload style={{ fontSize: '12px' }} />
+                                                    )}
+                                                    <span>PDF</span>
+                                                </button>
                                             </td>
                                         </tr>
                                     );
