@@ -55,6 +55,9 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
   const [poList, setPoList] = useState([]);
   const [zipPoList, setZipPoList] = useState([]);
   const [doriPoList, setDoriPoList] = useState([]);
+  const [doriSourceFilter, setDoriSourceFilter] = useState('all'); // 'all' | 'current' | 'old'
+  const [syncingOldDori, setSyncingOldDori] = useState(false);
+  const [oldDoriSyncMsg, setOldDoriSyncMsg] = useState('');
   const [rgpList, setRgpList] = useState([]);
   const [zipQualityData, setZipQualityData] = useState([]);
 
@@ -113,16 +116,45 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         console.warn("Could not load cutting headers:", e);
       }
 
-      // 2. Fetch Dori PO orders
+      // 2. Fetch Dori PO orders (current DB + old_doori DB table)
       try {
-        const doriRes = await fetch(`${getBackendUrl()}/api/doori-orders`);
+        const [doriRes, oldDoriRes] = await Promise.all([
+          fetch(`${getBackendUrl()}/api/doori-orders`),
+          fetch(`${getBackendUrl()}/api/old-doori`)
+        ]);
+
+        const combinedDori = [];
         if (doriRes.ok) {
           const doriData = await doriRes.json();
           if (Array.isArray(doriData)) {
-            doriData.sort((a, b) => (b.Lot_Number || '').localeCompare(a.Lot_Number || ''));
-            setDoriPoList(doriData);
+            doriData.forEach((d, idx) => {
+              combinedDori.push({
+                ...d,
+                source: 'doori',
+                _uid: `doori_${d.Lot_Number || ''}_${d.id || idx}`
+              });
+            });
           }
         }
+        if (oldDoriRes.ok) {
+          const oldDoriData = await oldDoriRes.json();
+          const oldRows = Array.isArray(oldDoriData?.records) ? oldDoriData.records : [];
+          oldRows.forEach((d, idx) => {
+            combinedDori.push({
+              ...d,
+              source: 'old_doori',
+              _uid: `old_doori_${d.record_key || d.Lot_Number || ''}_${d.id || idx}`
+            });
+          });
+        }
+
+        combinedDori.sort((a, b) => {
+          const da = String(a.Issue_Date || a.Timestamp || '');
+          const db = String(b.Issue_Date || b.Timestamp || '');
+          if (db !== da) return db.localeCompare(da);
+          return String(b.Lot_Number || '').localeCompare(String(a.Lot_Number || ''));
+        });
+        setDoriPoList(combinedDori);
       } catch (e) {
         console.warn("Could not load doori orders:", e);
       }
@@ -131,6 +163,26 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
       setError("Could not retrieve documents archive.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Trigger backend sync from dori_google_sheet -> old_doori table (checks updated_at/hash), then reload from DB
+  const handleSyncOldDori = async () => {
+    setSyncingOldDori(true);
+    setOldDoriSyncMsg('');
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/old-doori/sync`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Sync failed');
+      }
+      setOldDoriSyncMsg(`Synced: +${data.insertedCount || 0} new, ${data.updatedCount || 0} updated`);
+      await fetchDocuments();
+      setTimeout(() => setOldDoriSyncMsg(''), 5000);
+    } catch (err) {
+      alert('Failed to sync Old Dori from Google Sheet: ' + (err.message || err));
+    } finally {
+      setSyncingOldDori(false);
     }
   };
 
@@ -169,14 +221,19 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
 
   const filteredDoriPOs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return doriPoList;
-    return doriPoList.filter(po =>
-      (po.Lot_Number || '').toLowerCase().includes(q) ||
-      (po.Supervisor || '').toLowerCase().includes(q) ||
-      (po.Style || '').toLowerCase().includes(q) ||
-      (po.Garment_Type || '').toLowerCase().includes(q)
-    );
-  }, [doriPoList, searchQuery]);
+    return doriPoList.filter(po => {
+      if (doriSourceFilter === 'current' && po.source === 'old_doori') return false;
+      if (doriSourceFilter === 'old' && po.source !== 'old_doori') return false;
+      if (!q) return true;
+      return (
+        (po.Lot_Number || '').toLowerCase().includes(q) ||
+        (po.Supervisor || '').toLowerCase().includes(q) ||
+        (po.Style || '').toLowerCase().includes(q) ||
+        (po.Garment_Type || '').toLowerCase().includes(q) ||
+        (po.Supplier_Name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [doriPoList, searchQuery, doriSourceFilter]);
 
   const filteredRGPs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -196,18 +253,18 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     } else if (activeSubTab === 'zip') {
       return zipPoList.find(po => po.Lot_Number === selectedDocId) || zipPoList[0] || null;
     } else if (activeSubTab === 'dori') {
-      return doriPoList.find(po => po.Lot_Number === selectedDocId) || doriPoList[0] || null;
+      return doriPoList.find(po => (po._uid || po.Lot_Number) === selectedDocId) || filteredDoriPOs[0] || doriPoList[0] || null;
     } else {
       return rgpList.find(rgp => rgp.rgpNo === selectedDocId) || rgpList[0] || null;
     }
-  }, [activeSubTab, poList, zipPoList, doriPoList, rgpList, selectedDocId]);
+  }, [activeSubTab, poList, zipPoList, doriPoList, filteredDoriPOs, rgpList, selectedDocId]);
 
   // Select first item by default
   useEffect(() => {
     if (selectedDoc && !selectedDocId) {
       if (activeSubTab === 'po') setSelectedDocId(selectedDoc.poNumber);
       else if (activeSubTab === 'zip') setSelectedDocId(selectedDoc.Lot_Number);
-      else if (activeSubTab === 'dori') setSelectedDocId(selectedDoc.Lot_Number);
+      else if (activeSubTab === 'dori') setSelectedDocId(selectedDoc._uid || selectedDoc.Lot_Number);
       else setSelectedDocId(selectedDoc.rgpNo);
     }
   }, [selectedDoc, selectedDocId, activeSubTab]);
@@ -771,6 +828,66 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
               />
             </div>
 
+            {activeSubTab === 'dori' && (
+              <div style={{ marginBottom: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                    {[
+                      { id: 'all', label: `All (${doriPoList.length})` },
+                      { id: 'current', label: `Current (${doriPoList.filter(p => p.source !== 'old_doori').length})` },
+                      { id: 'old', label: `Old Dori (${doriPoList.filter(p => p.source === 'old_doori').length})` }
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => { setDoriSourceFilter(f.id); setSelectedDocId(null); }}
+                        style={{
+                          padding: '5px 9px',
+                          borderRadius: '8px',
+                          border: '1px solid',
+                          borderColor: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--border-color, #e2e8f0)',
+                          background: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--bg-primary, #f8fafc)',
+                          color: doriSourceFilter === f.id ? '#fff' : 'var(--text-main)',
+                          fontSize: '11.5px',
+                          fontWeight: '700',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSyncOldDori}
+                    disabled={syncingOldDori}
+                    title="Check Google Sheet updated_at and sync new/updated Old Dori records to database"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #0284c7',
+                      background: '#f0f9ff',
+                      color: '#0369a1',
+                      fontSize: '11.5px',
+                      fontWeight: '700',
+                      cursor: syncingOldDori ? 'wait' : 'pointer'
+                    }}
+                  >
+                    <RefreshCw size={12} className={syncingOldDori ? 'spin-animation' : ''} />
+                    <span>{syncingOldDori ? 'Syncing...' : 'Sync Sheet'}</span>
+                  </button>
+                </div>
+                {oldDoriSyncMsg && (
+                  <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '600', color: '#059669' }}>
+                    {oldDoriSyncMsg}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Scrollable list */}
             <div style={{ maxHeight: '550px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
               {activeSubTab === 'po' && (
@@ -847,34 +964,53 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                 filteredDoriPOs.length === 0 ? (
                   <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Dori Purchase Orders found.</div>
                 ) : (
-                  filteredDoriPOs.map(po => (
-                    <div
-                      key={po.Lot_Number}
-                      onClick={() => setSelectedDocId(po.Lot_Number)}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid',
-                        borderColor: selectedDocId === po.Lot_Number ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
-                        background: selectedDocId === po.Lot_Number ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === po.Lot_Number ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
-                          Lot No: {po.Lot_Number}
+                  filteredDoriPOs.map(po => {
+                    const uid = po._uid || po.Lot_Number;
+                    const isSelected = selectedDocId === uid;
+                    return (
+                      <div
+                        key={uid}
+                        onClick={() => setSelectedDocId(uid)}
+                        style={{
+                          padding: '12px 16px',
+                          borderRadius: '12px',
+                          border: '1.5px solid',
+                          borderColor: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
+                          background: isSelected ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: '700', fontSize: '14px', color: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
+                              Lot No: {po.Lot_Number}
+                            </span>
+                            {po.source === 'old_doori' && (
+                              <span style={{
+                                fontSize: '10px',
+                                fontWeight: '800',
+                                padding: '1px 6px',
+                                borderRadius: '6px',
+                                background: '#fef3c7',
+                                color: '#b45309',
+                                border: '1px solid #fde68a'
+                              }}>
+                                OLD DORI
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
+                            {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''} {po.Issue_Date ? `• ${po.Issue_Date}` : ''}
+                          </div>
                         </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
-                          {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''}
-                        </div>
+                        <ChevronRight size={16} style={{ color: isSelected ? 'var(--accent-color)' : 'var(--text-light)', flexShrink: 0 }} />
                       </div>
-                      <ChevronRight size={16} style={{ color: selectedDocId === po.Lot_Number ? 'var(--accent-color)' : 'var(--text-light)' }} />
-                    </div>
-                  ))
+                    );
+                  })
                 )
               )}
 

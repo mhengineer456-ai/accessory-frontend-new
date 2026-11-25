@@ -1,19 +1,17 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  Package, 
-  Layers, 
-  AlertTriangle, 
-  CheckCircle2, 
-  ShoppingCart, 
-  Search, 
-  Filter, 
-  ArrowRight, 
-  ExternalLink, 
-  Printer, 
-  Download, 
-  RefreshCw, 
-  Moon, 
-  Sun,
+import {
+  Package,
+  Layers,
+  AlertTriangle,
+  CheckCircle2,
+  ShoppingCart,
+  Search,
+  Filter,
+  ArrowRight,
+  ExternalLink,
+  Printer,
+  Download,
+  RefreshCw,
   Boxes,
   TrendingDown,
   Info
@@ -44,7 +42,7 @@ export default function BomAllotmentView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'shortage' | 'sufficient'
   const [selectedMaterialId, setSelectedMaterialId] = useState(null);
-  const [isDarkMode, setIsDarkMode] = useState(true);
+  const isDarkMode = false;
 
   // 1. Calculate BOM allotments for all materials across all designs
   const materialAllotments = useMemo(() => {
@@ -178,8 +176,8 @@ export default function BomAllotmentView({
       const matchName = (item.name || '').toLowerCase().includes(q);
       const matchCode = (item.itemCode || '').toLowerCase().includes(q);
       const matchCat = (item.category || '').toLowerCase().includes(q);
-      const matchBoms = item.bomBreakdown.some(b => 
-        b.designId.toLowerCase().includes(q) || 
+      const matchBoms = item.bomBreakdown.some(b =>
+        b.designId.toLowerCase().includes(q) ||
         b.componentName.toLowerCase().includes(q)
       );
 
@@ -311,9 +309,7 @@ export default function BomAllotmentView({
             <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '800', letterSpacing: '-0.02em', color: theme.textMain }}>
               BOM Stock Allotment &amp; Requirement Engine
             </h1>
-            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: theme.textMuted }}>
-              Cross-checks total required inventory pieces against store physical stock for future planning, allocates stock FIFO per BOM, and flags PO purchase shortages.
-            </p>
+
           </div>
         </div>
 
@@ -384,67 +380,6 @@ export default function BomAllotmentView({
             <Printer size={14} />
             <span>Print Report</span>
           </button>
-
-          {/* Theme Switcher */}
-          <button
-            type="button"
-            onClick={() => setIsDarkMode(!isDarkMode)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: `1px solid ${theme.border}`,
-              backgroundColor: theme.cardBg,
-              color: theme.textMain,
-              fontSize: '12.5px',
-              fontWeight: '600',
-              cursor: 'pointer'
-            }}
-            title="Toggle Dark / Light Theme"
-          >
-            {isDarkMode ? <Sun size={15} color="#f59e0b" /> : <Moon size={15} color="#6366f1" />}
-            <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ───────────────────────────────────────────────────────────── */}
-      {/* ZERO-DEDUCTION SAFETY NOTICE: FUTURE PLANNING & PO ENGINE     */}
-      {/* ───────────────────────────────────────────────────────────── */}
-      <div style={{
-        marginBottom: '20px',
-        padding: '12px 18px',
-        borderRadius: '10px',
-        backgroundColor: isDarkMode ? 'rgba(2, 132, 199, 0.12)' : '#f0f9ff',
-        border: '1.5px solid #0284c7',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '12px',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.06)'
-      }}>
-        <div style={{
-          width: '32px',
-          height: '32px',
-          borderRadius: '50%',
-          backgroundColor: '#0284c7',
-          color: '#ffffff',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-          fontWeight: '900',
-          fontSize: '16px'
-        }}>
-          🛡️
-        </div>
-        <div style={{ fontSize: '13px', lineHeight: 1.45 }}>
-          <strong style={{ color: '#0284c7' }}>Future Production Planning &amp; Purchase Forecasting Engine:</strong>{' '}
-          <span style={{ color: theme.textMain }}>
-            This component is designed strictly for <strong>future BOM planning and purchase forecasting</strong>. 
-            <strong> Physical warehouse stock is NEVER deducted or modified here</strong>. Your inventory stock in store remains 100% untouched until actual material issuance is dispatched via Store Issue Challan.
-          </span>
         </div>
       </div>
 
@@ -471,9 +406,7 @@ export default function BomAllotmentView({
           <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
             {kpiStats.totalActiveCount} Items
           </div>
-          <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '4px' }}>
-            Mapped across all active BOM designs
-          </div>
+
         </div>
 
         {/* Card 2: Materials with Shortage */}
@@ -490,47 +423,7 @@ export default function BomAllotmentView({
           <div style={{ fontSize: '24px', fontWeight: '900', color: kpiStats.shortageCount > 0 ? '#ef4444' : '#10b981', marginTop: '6px' }}>
             {kpiStats.shortageCount} Materials
           </div>
-          <div style={{ fontSize: '12px', color: kpiStats.shortageCount > 0 ? '#f87171' : theme.textMuted, marginTop: '4px' }}>
-            {kpiStats.shortageCount > 0 ? '⚠️ Immediate PO purchase required' : '✓ All materials fully covered'}
-          </div>
-        </div>
 
-        {/* Card 3: Total Required Pieces */}
-        <div style={{
-          backgroundColor: theme.cardBg,
-          border: `1px solid ${theme.cardBorder}`,
-          borderRadius: '12px',
-          padding: '14px 18px',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Total Pieces Required
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
-            {kpiStats.totalRequiredPcs.toLocaleString()} Pcs
-          </div>
-          <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '4px' }}>
-            Aggregated demand from all lots
-          </div>
-        </div>
-
-        {/* Card 4: Total Shortage Quantity */}
-        <div style={{
-          backgroundColor: theme.cardBg,
-          border: kpiStats.totalShortagePcs > 0 ? '1.5px solid #ef4444' : `1px solid ${theme.cardBorder}`,
-          borderRadius: '12px',
-          padding: '14px 18px',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '700', color: kpiStats.totalShortagePcs > 0 ? '#ef4444' : '#10b981', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Total Purchase Shortage
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: '900', color: kpiStats.totalShortagePcs > 0 ? '#ef4444' : '#10b981', marginTop: '6px' }}>
-            {kpiStats.totalShortagePcs.toLocaleString()} Pcs
-          </div>
-          <div style={{ fontSize: '12px', color: kpiStats.totalShortagePcs > 0 ? '#f87171' : '#10b981', marginTop: '4px' }}>
-            {kpiStats.totalShortagePcs > 0 ? 'Deficit to be ordered' : '✓ 100% Stock Allotted'}
-          </div>
         </div>
       </div>
 
@@ -897,9 +790,7 @@ export default function BomAllotmentView({
                   <div style={{ fontSize: '32px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
                     {activeItem.physicalStock.toLocaleString()}
                   </div>
-                  <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '2px' }}>
-                    Physical on-hand in warehouse (never deducted in planning)
-                  </div>
+
                 </div>
 
                 <div>
