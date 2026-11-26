@@ -229,7 +229,18 @@ export default function ConeItemCodeView({ currentUser }) {
       return;
     }
 
+    // Check duplicate Cone No locally (case-insensitive)
+    const normalizedConeNo = coneNo.trim().toLowerCase();
+    const existingSameCone = coneItems.find(
+      i => String(i.cone_no || '').trim().toLowerCase() === normalizedConeNo
+    );
+    if (existingSameCone) {
+      setFormError(`Cone No "${coneNo.trim()}" already exists (Code: ${existingSameCone.cone_item_code})! Duplicate Cone No is not allowed.`);
+      return;
+    }
+
     setIsSubmitting(true);
+    let serverRejected = false;
     try {
       const payload = {
         cone_item_code: codeToUse,
@@ -250,6 +261,9 @@ export default function ConeItemCodeView({ currentUser }) {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status === 400 || res.status === 409) {
+          serverRejected = true;
+        }
         throw new Error(data.error || 'Failed to create Cone Item Code');
       }
 
@@ -273,7 +287,11 @@ export default function ConeItemCodeView({ currentUser }) {
       setTimeout(() => setFormSuccess(''), 5000);
     } catch (err) {
       console.error('Create error:', err);
-      // Fallback local save if server fails
+      if (serverRejected) {
+        setFormError(err.message || 'Duplicate Cone No is not allowed.');
+        return;
+      }
+      // Fallback local save if server is unreachable
       const fallbackCode = codeToUse || nextGeneratedCode;
       const localItem = {
         id: Date.now(),
@@ -331,6 +349,14 @@ export default function ConeItemCodeView({ currentUser }) {
     }
     if (!editForm.cone_no.trim()) {
       setEditError('Cone No is required.');
+      return;
+    }
+    const normEditCone = editForm.cone_no.trim().toLowerCase();
+    const dupEditCone = coneItems.find(
+      item => item.id !== editForm.id && String(item.cone_no || '').trim().toLowerCase() === normEditCone
+    );
+    if (dupEditCone) {
+      setEditError(`Cone No "${editForm.cone_no.trim()}" already exists (Code: ${dupEditCone.cone_item_code}).`);
       return;
     }
 
@@ -1267,27 +1293,41 @@ export default function ConeItemCodeView({ currentUser }) {
             </div>
 
             {/* Field 2: Cone No */}
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', marginBottom: '6px', color: 'var(--text-main, #0f172a)' }}>
-                Cone No <span style={{ color: '#dc2626' }}>*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Cone #1, C-42, 5000M"
-                value={coneNo}
-                onChange={(e) => setConeNo(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  border: '1.5px solid var(--border-color, #cbd5e1)',
-                  fontSize: '13px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-                required
-              />
-            </div>
+            {/* Field 2: Cone No */}
+            {(() => {
+              const dupCone = coneNo.trim()
+                ? coneItems.find(i => String(i.cone_no || '').trim().toLowerCase() === coneNo.trim().toLowerCase())
+                : null;
+              return (
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', marginBottom: '6px', color: 'var(--text-main, #0f172a)' }}>
+                    Cone No <span style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Cone #1, C-42, 5000M"
+                    value={coneNo}
+                    onChange={(e) => setConeNo(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${dupCone ? '#dc2626' : 'var(--border-color, #cbd5e1)'}`,
+                      backgroundColor: dupCone ? '#fef2f2' : undefined,
+                      fontSize: '13px',
+                      outline: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                    required
+                  />
+                  {dupCone && (
+                    <div style={{ marginTop: '4px', fontSize: '11.5px', fontWeight: '600', color: '#dc2626' }}>
+                      Cone No "{coneNo.trim()}" already exists ({dupCone.cone_item_code}).
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Field 3: Shade */}
             <div>

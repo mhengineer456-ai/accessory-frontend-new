@@ -2225,96 +2225,150 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     </div>
   );
 
-  // Render Helper: RGP entries review panel
-  const renderGatePassItemsListCard = () => (
-    <div style={styles.section}>
-      <div style={styles.sectionHeader}>
-        <Emoji size={18} mr={8}>📋</Emoji>
-        <h3 style={styles.sectionTitle}>Gate Pass Items List</h3>
-        <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 'bold' }}>
-          {(form.entries || []).filter(e => e.itemDesc || e.lotNo).length} items added
-        </span>
-      </div>
+  // Render Helper: RGP entries review panel (Clean ERP Table)
+  const renderGatePassItemsListCard = () => {
+    const validEntries = (form.entries || [])
+      .map((row, idx) => ({ row, idx }))
+      .filter(({ row }) => row.itemDesc || row.lotNo);
 
-      <div style={styles.itemsContainer}>
-        {(form.entries || []).filter(e => e.itemDesc || e.lotNo).length === 0 ? (
-          <div style={{ padding: '36px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic', border: '2.5px dashed #cbd5e1', borderRadius: '16px' }}>
-            <Emoji size={32} mr={0}>📦</Emoji>
-            <p style={{ marginTop: '12px', fontSize: '0.95rem' }}>No items added to the gate pass yet. Use the search tool to add items.</p>
-          </div>
-        ) : (
-          (form.entries || []).map((row, idx) => {
-            if (!row.itemDesc && !row.lotNo) return null;
-            return (
-              <div key={idx} style={styles.itemCardReview}>
-                <div style={styles.itemCardReviewAccent} />
-                <div style={styles.itemCardReviewLeft}>
-                  <div style={styles.itemCardReviewTitle}>
-                    <strong>{row.itemDesc || "No description"}</strong>
-                  </div>
-                  <div style={styles.itemCardReviewMeta}>
-                    {row.lotNo && (
-                      <span style={styles.metaBadgeLot}>
-                        🏷️ Lot: <strong>{row.lotNo}</strong>
-                      </span>
-                    )}
-                    {row.color && (
-                      <span style={styles.metaBadgeLot}>
-                        🎨 Color: <strong>{row.color}</strong>
-                      </span>
-                    )}
-                    {row.cuttingPcs !== undefined && row.perPiece !== undefined && (
-                      <span style={styles.metaBadgeDept}>
-                        ✂️ {row.cuttingPcs} pcs × {row.perPiece}/pc
-                      </span>
-                    )}
-                    <span style={styles.metaBadgeDept}>
-                      🏢 Dept: <strong>{row.department}</strong>
-                    </span>
-                    <span style={styles.metaBadgePurpose}>
-                      ⚙️ Purpose: <strong>{row.purpose}</strong>
-                    </span>
-                  </div>
-                </div>
-                <div style={styles.itemCardReviewRight}>
-                  <div style={styles.itemCardReviewQtyBadge}>
-                    <span style={styles.itemCardReviewQtyValue}>{(Number(row.qty1) || 0).toLocaleString()}</span>
-                    <span style={styles.itemCardReviewQtyUom}>{row.uom}</span>
-                  </div>
-                  {Number(row.qty2) > 0 && (
-                    <span style={styles.itemCardReviewBags}>
-                      📦 {row.qty2} bags
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeRow(idx)}
-                    style={styles.removeButtonReview}
-                    title="Remove item"
+    return (
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <h3 style={styles.sectionTitle}>Gate Pass Items List</h3>
+          <span style={{
+            fontSize: '0.78rem',
+            color: '#581c87',
+            backgroundColor: '#f5f3ff',
+            border: '1px solid #ddd6fe',
+            padding: '3px 10px',
+            borderRadius: '6px',
+            fontWeight: '700'
+          }}>
+            {validEntries.length} {validEntries.length === 1 ? 'Item' : 'Items'}
+          </span>
+        </div>
+
+        <div style={{
+          border: '1.5px solid #ddd6fe',
+          borderRadius: '10px',
+          overflowX: 'auto',
+          maxHeight: '460px',
+          overflowY: 'auto',
+          backgroundColor: '#ffffff'
+        }}>
+          {validEntries.length === 0 ? (
+            <div style={{ padding: '36px', textAlign: 'center', color: '#64748b', fontSize: '0.9rem' }}>
+              No items added to the gate pass yet. Select items from the matrix to add.
+            </div>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '640px' }}>
+              <thead>
+                <tr style={{
+                  background: 'linear-gradient(135deg, #581c87 0%, #6d28d9 100%)',
+                  color: '#ffffff',
+                  textAlign: 'left'
+                }}>
+                  <th style={{ padding: '10px 10px', width: '36px', textAlign: 'center', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>#</th>
+                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Item Description</th>
+                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Lot / Color</th>
+                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Dept &amp; Purpose</th>
+                  <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Qty</th>
+                  <th style={{ padding: '10px 10px', width: '56px', textAlign: 'center', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {validEntries.map(({ row, idx }, displayIdx) => (
+                  <tr
+                    key={idx}
+                    style={{
+                      backgroundColor: displayIdx % 2 === 0 ? '#f5f3ff' : '#ffffff',
+                      borderBottom: displayIdx < validEntries.length - 1 ? '1px solid #ddd6fe' : 'none'
+                    }}
                   >
-                    <Emoji size={14}>🗑️</Emoji>
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+                    <td style={{ padding: '10px 10px', textAlign: 'center', fontWeight: '700', color: '#6d28d9' }}>
+                      {displayIdx + 1}
+                    </td>
+                    <td style={{ padding: '10px 10px', color: '#0f172a', fontWeight: '600' }}>
+                      <div>{row.itemDesc || 'No description'}</div>
+                      {row.cuttingPcs !== undefined && row.perPiece !== undefined && (
+                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '500', marginTop: '2px' }}>
+                          {row.cuttingPcs} pcs &times; {row.perPiece}/pc
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '10px 10px', color: '#334155' }}>
+                      <div style={{ fontWeight: '700', color: '#581c87' }}>{row.lotNo || '—'}</div>
+                      {row.color && (
+                        <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>{row.color}</div>
+                      )}
+                    </td>
+                    <td style={{ padding: '10px 10px', color: '#334155' }}>
+                      <div style={{ fontWeight: '600' }}>{row.department || '—'}</div>
+                      <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>{row.purpose || '—'}</div>
+                    </td>
+                    <td style={{ padding: '10px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontWeight: '800', fontSize: '13.5px', color: '#581c87' }}>
+                        {(Number(row.qty1) || 0).toLocaleString()}
+                      </span>
+                      <span style={{ fontSize: '11px', fontWeight: '700', color: '#6d28d9', marginLeft: '4px' }}>
+                        {row.uom}
+                      </span>
+                      {Number(row.qty2) > 0 && (
+                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                          {row.qty2} bags
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '10px 10px', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => removeRow(idx)}
+                        title="Remove item"
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fef2f2',
+                          color: '#dc2626',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="3 6 5 6 21 6"></polyline>
+                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
 
-      {/* Summary Bar */}
-      <div style={styles.summaryBar}>
-        <div style={styles.summaryItem}>
-          <span style={styles.summaryLabel}>Total Items</span>
-          <span style={styles.summaryValue}>{(form.entries || []).filter(e => e.itemDesc || e.lotNo).length}</span>
-        </div>
-        <div style={styles.summaryDivider}>|</div>
-        <div style={styles.summaryItem}>
-          <span style={styles.summaryLabel}>Total Quantity</span>
-          <span style={styles.summaryValue}>{totalQuantity.toLocaleString()}</span>
+        {/* Summary Bar */}
+        <div style={{
+          ...styles.summaryBar,
+          marginTop: '14px',
+          padding: '14px 22px',
+          borderRadius: '10px'
+        }}>
+          <div style={styles.summaryItem}>
+            <span style={styles.summaryLabel}>Total Items</span>
+            <span style={{ ...styles.summaryValue, fontSize: '1.25rem' }}>{validEntries.length}</span>
+          </div>
+          <div style={styles.summaryDivider}>|</div>
+          <div style={styles.summaryItem}>
+            <span style={styles.summaryLabel}>Total Quantity</span>
+            <span style={{ ...styles.summaryValue, fontSize: '1.25rem' }}>{totalQuantity.toLocaleString()}</span>
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Render Helper: Step 1 (Lot Search)
   const renderLotSearchStepCard = () => (
