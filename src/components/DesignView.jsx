@@ -2406,6 +2406,7 @@ export default function DesignView({
                   {bomItems.map((bomRow, index) => {
                     const isYes = bomRow.status === 'Yes';
                     const isMapped = !!bomRow.materialId;
+                    const matchedMat = isMapped ? materials.find(m => String(m.id) === String(bomRow.materialId)) : null;
                     return (
                       <div
                         key={index}
@@ -2474,6 +2475,48 @@ export default function DesignView({
                         <div style={{ minWidth: 0 }}>
                           {isYes ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                              {isMapped && matchedMat && (
+                                <div
+                                  onClick={() => setPreviewModalData({
+                                    imageUrl: matchedMat.imageUrl,
+                                    name: matchedMat.name,
+                                    itemCode: matchedMat.itemCode || matchedMat.stCode,
+                                    category: matchedMat.category,
+                                    stock: `${matchedMat.stock} ${matchedMat.unit || 'pcs'}`
+                                  })}
+                                  title="Click to preview material photo"
+                                  style={{
+                                    width: '36px',
+                                    height: '36px',
+                                    borderRadius: '6px',
+                                    overflow: 'hidden',
+                                    flexShrink: 0,
+                                    cursor: 'pointer',
+                                    border: '1.5px solid #cbd5e1',
+                                    backgroundColor: '#f8fafc',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    boxShadow: '0 1px 2px rgba(0,0,0,0.06)'
+                                  }}
+                                >
+                                  {matchedMat.imageUrl ? (
+                                    <img
+                                      src={getCleanImageUrl(matchedMat.imageUrl)}
+                                      alt={matchedMat.name}
+                                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                      onError={(e) => {
+                                        e.target.style.display = 'none';
+                                        if (e.target.parentElement) {
+                                          e.target.parentElement.innerHTML = '<span style="font-size:15px;">🧵</span>';
+                                        }
+                                      }}
+                                    />
+                                  ) : (
+                                    <span style={{ fontSize: '15px' }}>🧵</span>
+                                  )}
+                                </div>
+                              )}
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <SearchableBomMaterialSelect
                                   materials={materials}
@@ -3592,10 +3635,10 @@ export default function DesignView({
                         }}
                       >
                         <Layers3 size={15} />
-                        <span>Part 1: BOM Components</span>
+                        <span>BOM Components</span>
                         <span style={{
-                          backgroundColor: panelBomTab === 'components' ? '#1e40af' : '#e2e8f0',
-                          color: panelBomTab === 'components' ? '#ffffff' : '#475569',
+                          backgroundColor: '#1e40af',
+                          color: '#ffffff',
                           padding: '1px 6px',
                           borderRadius: '10px',
                           fontSize: '11px',
@@ -3603,32 +3646,10 @@ export default function DesignView({
                         }}>
                           {selectedDesign.bom?.filter(b => b.status === 'Yes').length || 0} Req
                         </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPanelBomTab('mapping')}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '7px 14px',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: '700',
-                          cursor: 'pointer',
-                          border: panelBomTab === 'mapping' ? '1.5px solid #059669' : '1px solid #cbd5e1',
-                          backgroundColor: panelBomTab === 'mapping' ? '#ecfdf5' : '#ffffff',
-                          color: panelBomTab === 'mapping' ? '#047857' : '#64748b',
-                          boxShadow: panelBomTab === 'mapping' ? '0 1px 3px rgba(5, 150, 105, 0.12)' : 'none',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        <Zap size={15} />
-                        <span>Part 2: Map Materials</span>
                         <span style={{
-                          backgroundColor: panelBomTab === 'mapping' ? '#047857' : '#e2e8f0',
-                          color: panelBomTab === 'mapping' ? '#ffffff' : '#475569',
+                          backgroundColor: '#ecfdf5',
+                          color: '#047857',
+                          border: '1px solid #a7f3d0',
                           padding: '1px 6px',
                           borderRadius: '10px',
                           fontSize: '11px',

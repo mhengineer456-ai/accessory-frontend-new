@@ -35,9 +35,51 @@ export default function ApprovalQueueView({
 
   const isAdmin = currentUser?.role === 'Admin';
 
-  const userRequests = isAdmin
+  const rawUserRequests = isAdmin
     ? approvalRequests
     : approvalRequests.filter(r => r.requesterName === currentUser?.name);
+
+  // Deduplicate pending design_verification requests by lotId so only the latest request per lot is shown
+  const parseApprovalDateMs = (dStr) => {
+    try {
+      const parts = String(dStr || '').trim().split(' ');
+      const dp = (parts[0] || '').split('/');
+      const tp = (parts[1] || '00:00').split(':');
+      if (dp.length === 3) {
+        return new Date(Number(dp[2]), Number(dp[1]) - 1, Number(dp[0]), Number(tp[0] || 0), Number(tp[1] || 0)).getTime() || 0;
+      }
+      return new Date(dStr).getTime() || 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  const userRequests = (() => {
+    const latestPendingDesignByLot = new Map();
+    rawUserRequests.forEach(r => {
+      if (r.type === 'design_verification' && r.status === 'pending' && r.lotId) {
+        const key = String(r.lotId).trim().toLowerCase();
+        const existing = latestPendingDesignByLot.get(key);
+        if (!existing) {
+          latestPendingDesignByLot.set(key, r);
+        } else {
+          const tNew = parseApprovalDateMs(r.date);
+          const tOld = parseApprovalDateMs(existing.date);
+          if (tNew > tOld || (tNew === tOld && String(r.id).localeCompare(String(existing.id)) > 0)) {
+            latestPendingDesignByLot.set(key, r);
+          }
+        }
+      }
+    });
+
+    return rawUserRequests.filter(r => {
+      if (r.type === 'design_verification' && r.status === 'pending' && r.lotId) {
+        const key = String(r.lotId).trim().toLowerCase();
+        return latestPendingDesignByLot.get(key)?.id === r.id;
+      }
+      return true;
+    });
+  })();
 
   // Stats Counters
   const pendingCount = userRequests.filter(r => r.status === 'pending').length;
