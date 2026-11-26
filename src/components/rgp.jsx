@@ -383,10 +383,15 @@ export function generateRgpPDF({ payload, options = {} }) {
       const descText = String(r.itemDesc || r.description || "").trim();
       const purposeText = String(r.purpose || r.department || "").trim();
 
-      const descLines = doc.splitTextToSize(descText, cols[3].w - 8);
-      const purposeLines = doc.splitTextToSize(purposeText, cols[4].w - 8);
+      const rowFontSize = 8.5;
+      const lineStep = 11;
+      normal();
+      setSize(rowFontSize);
+
+      const descLines = doc.splitTextToSize(descText, cols[3].w - 10);
+      const purposeLines = doc.splitTextToSize(purposeText, cols[4].w - 10);
       const maxLines = Math.max(1, descLines.length, purposeLines.length);
-      const minTextH = maxLines * 11 + 8;
+      const minTextH = maxLines * lineStep + 10;
       const rowH = Math.max(baseRowH, minTextH);
 
       const shouldBreak = y + rowH > maxTableY;
@@ -410,21 +415,20 @@ export function generateRgpPDF({ payload, options = {} }) {
         line(xs[i], y, xs[i], y + rowH);
       }
 
-      // Vertically center text in the row
-      const textBlockH = maxLines * 11;
-      const yy = y + Math.max(11, Math.floor((rowH - textBlockH) / 2) + 9);
-      const fontSize = rowH >= 26 ? 9 : 8.5;
-      setSize(fontSize);
+      // Vertically center text in the row using the same font size used for splitTextToSize
+      const textBlockH = maxLines * lineStep;
+      const yy = y + Math.max(11, Math.floor((rowH - textBlockH) / 2) + 8.5);
+      setSize(rowFontSize);
       normal();
 
       text(String(r._i), (xs[0] + xs[1]) / 2, yy, { align: "center", maxWidth: cols[0].w - 2 });
       text(r.lotNo || "", xs[1] + 4, yy, { maxWidth: cols[1].w - 6 });
       text(r.department || "", xs[2] + 4, yy, { maxWidth: cols[2].w - 6 });
       descLines.forEach((ln, j) => {
-        text(ln, xs[3] + 4, yy + j * 11, { maxWidth: cols[3].w - 8 });
+        text(ln, xs[3] + 4, yy + j * lineStep);
       });
       purposeLines.forEach((ln, j) => {
-        text(ln, xs[4] + 4, yy + j * 11, { maxWidth: cols[4].w - 8 });
+        text(ln, xs[4] + 4, yy + j * lineStep);
       });
       text(r.uom || "", (xs[5] + xs[6]) / 2, yy, { align: "center", maxWidth: cols[5].w - 4 });
       rtext(r._qty1Str, xs[7] - 4, yy, { maxWidth: cols[6].w - 6 });
@@ -622,7 +626,7 @@ function PreviewModal({ payload, onClose, onConfirm, loading }) {
             generateQRCode(returnUrl),
             generateQRCode(gateUrl)
           ]);
-        } catch (_) {}
+        } catch (_) { }
 
         if (!isMounted) return;
         const doc = generateRgpPDF({
@@ -1277,7 +1281,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           if (dRes.ok) {
             designData = await dRes.json();
           }
-        } catch (_) {}
+        } catch (_) { }
 
         const resolvedStyle = cuttingData?.style || cuttingData?.header?.Style || headerFound?.style || designData?.style || 'Garment Lot';
         const resolvedFabric = cuttingData?.fabric || cuttingData?.header?.Fabric || headerFound?.fabric || designData?.category || 'Without BOM';
@@ -1927,36 +1931,42 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     <>
       {/* Prefill from Old RGP or PO */}
       <div style={{
-        backgroundColor: '#f0fdf4',
-        border: '1px solid #10b981',
+        backgroundColor: '#f5f3ff',
+        border: '1.5px solid #ddd6fe',
         borderRadius: '12px',
-        padding: '16px',
+        padding: '14px',
         marginBottom: '20px',
-        boxShadow: '0 4px 6px -1px rgba(16, 185, 129, 0.05)'
+        boxShadow: '0 4px 12px rgba(88, 28, 135, 0.06)',
+        boxSizing: 'border-box',
+        overflow: 'hidden'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '8px' }}>
-          <Emoji size={18} mr={8}>🔄</Emoji>
-          <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '700', color: '#065f46' }}>Prefill Details</h4>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px' }}>
+          <Emoji size={17} mr={8}>🔄</Emoji>
+          <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', color: '#581c87' }}>Prefill Details</h4>
         </div>
 
-        <p style={{ fontSize: '0.8rem', color: '#047857', margin: '0 0 12px 0' }}>
+        <p style={{ fontSize: '0.78rem', color: '#6d28d9', margin: '0 0 12px 0', lineHeight: '1.35' }}>
           Copy details from a previous RGP or Purchase Order (PO) to avoid manual typing.
         </p>
 
         {/* Row 1: RGP Search */}
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', width: '100%' }}>
           <input
             value={oldRgpSearch}
             onChange={(e) => setOldRgpSearch(e.target.value)}
-            placeholder="Enter old RGP (e.g. RGP-000001)"
+            placeholder="Old RGP (e.g. RGP-000001)"
             style={{
               flex: 1,
-              padding: '10px 14px',
+              minWidth: 0,
+              height: '38px',
+              boxSizing: 'border-box',
+              padding: '0 10px',
               borderRadius: '8px',
-              border: '1.5px solid #a7f3d0',
-              fontSize: '14px',
+              border: '1.5px solid #c4b5fd',
+              fontSize: '12.5px',
               outline: 'none',
               backgroundColor: '#ffffff',
+              color: '#0f172a'
             }}
           />
           <button
@@ -1964,40 +1974,46 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             onClick={handleFetchOldRgpDetails}
             disabled={fetchingOldRgp}
             style={{
-              padding: '0 16px',
-              backgroundColor: '#10b981',
+              height: '38px',
+              padding: '0 12px',
+              background: 'linear-gradient(135deg, #7c3aed 0%, #581c87 100%)',
               color: '#ffffff',
               border: 'none',
               borderRadius: '8px',
-              fontWeight: '600',
-              fontSize: '13px',
+              fontWeight: '700',
+              fontSize: '12px',
               cursor: 'pointer',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             {fetchingOldRgp ? "Loading..." : "Prefill RGP"}
           </button>
         </div>
         {oldRgpError && (
-          <div style={{ color: '#ef4444', fontSize: '12px', marginBottom: '10px', fontWeight: '500' }}>
+          <div style={{ color: '#dc2626', fontSize: '12px', marginBottom: '10px', fontWeight: '500' }}>
             ⚠️ {oldRgpError}
           </div>
         )}
 
         {/* Row 2: PO Search */}
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
           <input
             value={oldPoSearch}
             onChange={(e) => setOldPoSearch(e.target.value)}
-            placeholder="Enter PO # (e.g. PO-83425 or ZIP-PO-0001)"
+            placeholder="PO # (e.g. PO-83425)"
             style={{
               flex: 1,
-              padding: '10px 14px',
+              minWidth: 0,
+              height: '38px',
+              boxSizing: 'border-box',
+              padding: '0 10px',
               borderRadius: '8px',
-              border: '1.5px solid #a7f3d0',
-              fontSize: '14px',
+              border: '1.5px solid #c4b5fd',
+              fontSize: '12.5px',
               outline: 'none',
               backgroundColor: '#ffffff',
+              color: '#0f172a'
             }}
           />
           <button
@@ -2005,22 +2021,24 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             onClick={handleFetchOldPoDetails}
             disabled={fetchingOldPo}
             style={{
-              padding: '0 16px',
-              backgroundColor: '#10b981',
+              height: '38px',
+              padding: '0 12px',
+              background: 'linear-gradient(135deg, #7c3aed 0%, #581c87 100%)',
               color: '#ffffff',
               border: 'none',
               borderRadius: '8px',
-              fontWeight: '600',
-              fontSize: '13px',
+              fontWeight: '700',
+              fontSize: '12px',
               cursor: 'pointer',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             {fetchingOldPo ? "Loading..." : "Prefill PO"}
           </button>
         </div>
         {oldPoError && (
-          <div style={{ color: '#ef4444', fontSize: '12px', marginTop: '6px', fontWeight: '500' }}>
+          <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '6px', fontWeight: '500' }}>
             ⚠️ {oldPoError}
           </div>
         )}
@@ -2377,7 +2395,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
               Lot: {searchedDesign.id}
             </div>
             {rgpMode === "without_bom" && (
-              <span style={{ fontSize: '11px', fontWeight: '800', background: '#fef3c7', color: '#b45309', padding: '3px 8px', borderRadius: '6px', border: '1px solid #fde68a' }}>
+              <span style={{ fontSize: '11px', fontWeight: '800', background: '#f5f3ff', color: '#6d28d9', padding: '4px 10px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
                 ⚡ WITHOUT BOM MODE (NO DESIGN REQUIRED)
               </span>
             )}
@@ -2393,7 +2411,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             </div>
           )}
           {searchedDesign.totalPcs > 0 && (
-            <div style={{ fontSize: '0.9rem', color: '#059669', fontWeight: '700', marginTop: '2px' }}>
+            <div style={{ fontSize: '0.9rem', color: '#6d28d9', fontWeight: '700', marginTop: '4px' }}>
               Total Cutting Pieces: <strong>{Number(searchedDesign.totalPcs).toLocaleString()} Pcs</strong>
             </div>
           )}
@@ -2402,7 +2420,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         {rgpMode === "without_bom" ? (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: '800', color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: '800', color: '#581c87', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 ⚡ Select Material to Issue (Without BOM):
               </span>
             </div>
@@ -2447,10 +2465,10 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                       fontSize: '11.5px',
                       fontWeight: isActive ? '800' : '600',
                       cursor: 'pointer',
-                      border: isActive ? '2px solid #b45309' : '1px solid #cbd5e1',
-                      background: isActive ? '#fef3c7' : '#ffffff',
-                      color: isActive ? '#b45309' : '#334155',
-                      boxShadow: isActive ? '0 2px 6px rgba(245, 158, 11, 0.25)' : 'none',
+                      border: isActive ? '2px solid #6d28d9' : '1px solid #ddd6fe',
+                      background: isActive ? '#f5f3ff' : '#ffffff',
+                      color: isActive ? '#581c87' : '#334155',
+                      boxShadow: isActive ? '0 2px 8px rgba(109, 40, 217, 0.2)' : 'none',
                       transition: 'all 0.15s ease'
                     }}
                   >
@@ -2682,7 +2700,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
               <table className="matrixTable" style={{ ...styles.matrixTable, width: '100%', minWidth: showDescriptionColumn ? '850px' : '650px' }}>
                 <thead>
                   <tr style={styles.matrixTableHeaderRow}>
-                    <th style={{ width: '38px', textAlign: 'center', padding: '10px 4px' }}>
+                    <th style={{ width: '38px', textAlign: 'center', padding: '11px 4px', color: '#ffffff' }}>
                       <input
                         type="checkbox"
                         checked={selectedMatrixRows.size === searchedMatrix.rows.length}
@@ -2693,22 +2711,23 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                             setSelectedMatrixRows(new Set());
                           }
                         }}
+                        style={{ accentColor: '#7c3aed', cursor: 'pointer' }}
                       />
                     </th>
                     {showDescriptionColumn && (
-                      <th style={{ textAlign: 'left', minWidth: '160px', padding: '10px 8px', color: '#1e40af' }}>
+                      <th style={{ textAlign: 'left', minWidth: '160px', padding: '11px 8px', color: '#ffffff', fontWeight: '800' }}>
                         Description (Editable)
                       </th>
                     )}
-                    <th style={{ textAlign: 'left', minWidth: '90px', padding: '10px 6px' }}>Color</th>
-                    <th style={{ textAlign: 'right', padding: '10px 6px' }}>Table</th>
-                    <th style={{ textAlign: 'right', padding: '10px 5px' }}>M</th>
-                    <th style={{ textAlign: 'right', padding: '10px 5px' }}>L</th>
-                    <th style={{ textAlign: 'right', padding: '10px 5px' }}>XL</th>
-                    <th style={{ textAlign: 'right', padding: '10px 5px' }}>XXL</th>
-                    <th style={{ textAlign: 'right', minWidth: '75px', fontWeight: 'bold', padding: '10px 6px' }}>Cutting Pcs</th>
-                    <th style={{ textAlign: 'center', minWidth: '85px', color: '#1e40af', padding: '10px 6px' }}>Per Piece</th>
-                    <th style={{ textAlign: 'right', minWidth: '85px', fontWeight: 'bold', color: '#059669', padding: '10px 8px' }}>Total Pcs</th>
+                    <th style={{ textAlign: 'left', minWidth: '90px', padding: '11px 6px', color: '#ffffff', fontWeight: '800' }}>Color</th>
+                    <th style={{ textAlign: 'right', padding: '11px 6px', color: '#ffffff', fontWeight: '800' }}>Table</th>
+                    <th style={{ textAlign: 'right', padding: '11px 5px', color: '#ffffff', fontWeight: '800' }}>M</th>
+                    <th style={{ textAlign: 'right', padding: '11px 5px', color: '#ffffff', fontWeight: '800' }}>L</th>
+                    <th style={{ textAlign: 'right', padding: '11px 5px', color: '#ffffff', fontWeight: '800' }}>XL</th>
+                    <th style={{ textAlign: 'right', padding: '11px 5px', color: '#ffffff', fontWeight: '800' }}>XXL</th>
+                    <th style={{ textAlign: 'right', minWidth: '75px', fontWeight: '800', padding: '11px 6px', color: '#ffffff' }}>Cutting Pcs</th>
+                    <th style={{ textAlign: 'center', minWidth: '85px', color: '#ffffff', fontWeight: '800', padding: '11px 6px' }}>Per Piece</th>
+                    <th style={{ textAlign: 'right', minWidth: '85px', fontWeight: '800', color: '#ffffff', padding: '11px 8px' }}>Total Pcs</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2720,7 +2739,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                     const currentDesc = rowDescriptions[row.color] ?? "";
 
                     return (
-                      <tr key={idx} style={{ ...styles.matrixTableRow, backgroundColor: isSelected ? '#f8fafc' : '#ffffff' }}>
+                      <tr key={idx} style={{ ...styles.matrixTableRow, backgroundColor: idx % 2 === 0 ? '#f5f3ff' : '#ffffff' }}>
                         <td style={{ textAlign: 'center', padding: '8px 4px' }}>
                           <input
                             type="checkbox"
@@ -2731,6 +2750,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                               else newSet.delete(row.color);
                               setSelectedMatrixRows(newSet);
                             }}
+                            style={{ accentColor: '#6d28d9', cursor: 'pointer' }}
                           />
                         </td>
                         {showDescriptionColumn && (
@@ -2787,14 +2807,14 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                               fontWeight: '700',
                               textAlign: 'center',
                               borderRadius: '6px',
-                              border: '1.5px solid #93c5fd',
-                              backgroundColor: '#eff6ff',
-                              color: '#1e40af',
+                              border: '1.5px solid #c4b5fd',
+                              backgroundColor: '#f5f3ff',
+                              color: '#581c87',
                               outline: 'none'
                             }}
                           />
                         </td>
-                        <td style={{ textAlign: 'right', fontWeight: '800', color: '#10b981', fontSize: '13px', padding: '8px 8px' }}>
+                        <td style={{ textAlign: 'right', fontWeight: '800', color: '#6d28d9', fontSize: '13px', padding: '8px 8px' }}>
                           {calculated.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                         </td>
                       </tr>
@@ -3543,7 +3563,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                                             generateQRCode(returnUrl),
                                             generateQRCode(gateUrl)
                                           ]);
-                                        } catch (_) {}
+                                        } catch (_) { }
                                         const doc = generateRgpPDF({
                                           payload: row.rawRgp,
                                           options: { qrEntryImage: entryQR, qrReturnImage: returnQR, qrGateImage: gateQR }
@@ -4110,11 +4130,10 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                           color: row.computedStatus === 'returned'
                             ? '#059669'
                             : (row.computedStatus === 'overdue' ? '#dc2626' : '#7c3aed'),
-                          border: `1px solid ${
-                            row.computedStatus === 'returned'
+                          border: `1px solid ${row.computedStatus === 'returned'
                               ? '#a7f3d0'
                               : (row.computedStatus === 'overdue' ? '#fecaca' : '#ddd6fe')
-                          }`
+                            }`
                         }}>
                           {row.computedStatus === 'returned'
                             ? '✓ Returned'
@@ -4401,7 +4420,7 @@ const styles = {
     marginBottom: "28px",
   },
   header: {
-    background: "linear-gradient(135deg, #0f2b3d 0%, #1a4a6f 100%)",
+    background: "linear-gradient(135deg, #581c87 0%, #7c3aed 100%)",
     borderRadius: "20px",
     padding: "24px 32px",
     display: "flex",
@@ -4409,7 +4428,7 @@ const styles = {
     justifyContent: "space-between",
     flexWrap: "wrap",
     gap: "20px",
-    boxShadow: "0 10px 30px rgba(0, 15, 151, 0.15)",
+    boxShadow: "0 10px 30px rgba(88, 28, 135, 0.22)",
   },
   headerLeft: {
     display: "flex",
@@ -4533,68 +4552,77 @@ const styles = {
     alignItems: "center",
     marginBottom: "20px",
     paddingBottom: "12px",
-    borderBottom: "2px solid #e2e8f0",
+    borderBottom: "2px solid #ddd6fe",
   },
   sectionTitle: {
     margin: 0,
-    fontSize: "1.15rem",
-    fontWeight: "600",
-    color: "#0f2b3d",
+    fontSize: "1.05rem",
+    fontWeight: "700",
+    color: "#581c87",
     flex: 1,
   },
   requiredBadge: {
-    backgroundColor: "#fee2e2",
-    color: "#dc2626",
+    backgroundColor: "#f5f3ff",
+    color: "#6d28d9",
+    border: "1px solid #ddd6fe",
     fontSize: "0.7rem",
-    padding: "4px 10px",
+    padding: "3px 10px",
     borderRadius: "20px",
-    fontWeight: "500",
+    fontWeight: "700",
   },
   formGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-    gap: "14px 16px",
+    gap: "12px 14px",
   },
   formGroup: {
     display: "flex",
     flexDirection: "column",
+    minWidth: 0,
   },
   label: {
-    marginBottom: "8px",
-    fontWeight: "600",
-    color: "#000000",
-    fontSize: "0.85rem",
+    marginBottom: "6px",
+    fontWeight: "700",
+    color: "#475569",
+    fontSize: "0.75rem",
     textTransform: "uppercase",
-    letterSpacing: "0.3px",
+    letterSpacing: "0.35px",
+    lineHeight: "1.2",
   },
   requiredStar: {
     color: "#dc2626",
     marginLeft: "4px",
   },
   input: {
-    padding: "12px 14px",
-    border: "1.5px solid #e2e8f0",
+    height: "42px",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "0 12px",
+    border: "1.5px solid #cbd5e1",
     borderRadius: "10px",
-    fontSize: "0.9rem",
+    fontSize: "0.875rem",
     transition: "all 0.2s ease",
     backgroundColor: "white",
     fontFamily: "inherit",
     outline: "none",
-    color: "#000000",
+    color: "#0f172a",
     "&:focus": {
-      borderColor: "#1a4a6f",
-      boxShadow: "0 0 0 3px rgba(26, 74, 111, 0.1)",
+      borderColor: "#6d28d9",
+      boxShadow: "0 0 0 3px rgba(109, 40, 217, 0.12)",
     },
   },
   inputReadonly: {
-    padding: "12px 14px",
-    border: "1.5px solid #e2e8f0",
+    height: "42px",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "0 12px",
+    border: "1.5px solid #ddd6fe",
     borderRadius: "10px",
-    fontSize: "0.9rem",
-    backgroundColor: "#f1f5f9",
+    fontSize: "0.875rem",
+    backgroundColor: "#f5f3ff",
     fontFamily: "monospace",
-    fontWeight: "600",
-    color: "#000000",
+    fontWeight: "700",
+    color: "#581c87",
   },
   inputError: {
     borderColor: "#dc2626",
@@ -4700,27 +4728,37 @@ const styles = {
   formGroupCompact: {
     display: "flex",
     flexDirection: "column",
+    minWidth: 0,
   },
   labelCompact: {
     marginBottom: "6px",
-    fontWeight: "500",
-    color: "#000000",
-    fontSize: "0.9rem",
+    fontWeight: "700",
+    color: "#475569",
+    fontSize: "0.75rem",
     textTransform: "uppercase",
-    letterSpacing: "0.3px",
+    letterSpacing: "0.35px",
+    lineHeight: "1.2",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    display: "block",
   },
   inputCompact: {
-    padding: "10px 12px",
-    border: "1.5px solid #e2e8f0",
+    height: "40px",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "0 12px",
+    border: "1.5px solid #cbd5e1",
     borderRadius: "8px",
-    fontSize: "0.85rem",
+    fontSize: "0.875rem",
     transition: "all 0.2s ease",
     backgroundColor: "white",
     fontFamily: "inherit",
     outline: "none",
+    color: "#0f172a",
     "&:focus": {
-      borderColor: "#1a4a6f",
-      boxShadow: "0 0 0 2px rgba(26, 74, 111, 0.1)",
+      borderColor: "#6d28d9",
+      boxShadow: "0 0 0 2px rgba(109, 40, 217, 0.12)",
     },
   },
   inputCompactError: {
@@ -4734,13 +4772,13 @@ const styles = {
   },
   summaryBar: {
     marginTop: "20px",
-    padding: "20px 24px",
-    backgroundColor: "#0f2b3d",
+    padding: "18px 24px",
+    background: "linear-gradient(135deg, #581c87 0%, #6d28d9 100%)",
     borderRadius: "16px",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    boxShadow: "0 6px 20px rgba(15, 43, 61, 0.12)",
+    boxShadow: "0 6px 20px rgba(88, 28, 135, 0.22)",
   },
   summaryItem: {
     display: "flex",
@@ -4749,8 +4787,8 @@ const styles = {
   },
   summaryLabel: {
     fontSize: "0.75rem",
-    fontWeight: "600",
-    color: "#94a3b8",
+    fontWeight: "700",
+    color: "#e9d5ff",
     textTransform: "uppercase",
     letterSpacing: "0.5px",
   },
@@ -4760,7 +4798,7 @@ const styles = {
     color: "#ffffff",
   },
   summaryDivider: {
-    color: "#334155",
+    color: "rgba(255, 255, 255, 0.28)",
     fontSize: "1.5rem",
     fontWeight: "300",
   },
@@ -4778,25 +4816,25 @@ const styles = {
   },
   previewButton: {
     padding: "12px 24px",
-    backgroundColor: "#1a4a6f",
-    color: "white",
-    border: "none",
+    backgroundColor: "#f5f3ff",
+    color: "#581c87",
+    border: "1.5px solid #c4b5fd",
     borderRadius: "12px",
     fontSize: "0.9rem",
-    fontWeight: "600",
+    fontWeight: "700",
     cursor: "pointer",
     transition: "all 0.2s ease",
     display: "inline-flex",
     alignItems: "center",
     fontFamily: "inherit",
     "&:hover": {
-      backgroundColor: "#0f2b3d",
+      backgroundColor: "#ede9fe",
       transform: "translateY(-1px)",
     },
   },
   primaryButton: {
     padding: "12px 28px",
-    background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+    background: "linear-gradient(135deg, #7c3aed 0%, #581c87 100%)",
     color: "white",
     border: "none",
     borderRadius: "12px",
@@ -4807,10 +4845,10 @@ const styles = {
     display: "inline-flex",
     alignItems: "center",
     fontFamily: "inherit",
-    boxShadow: "0 2px 8px rgba(16, 185, 129, 0.3)",
+    boxShadow: "0 4px 14px rgba(88, 28, 135, 0.35)",
     "&:hover": {
       transform: "translateY(-1px)",
-      boxShadow: "0 4px 12px rgba(16, 185, 129, 0.4)",
+      boxShadow: "0 6px 18px rgba(88, 28, 135, 0.45)",
     },
   },
   secondaryButton: {
@@ -4833,12 +4871,12 @@ const styles = {
   },
   searchButton: {
     padding: "12px 24px",
-    backgroundColor: "#1a4a6f",
+    background: "linear-gradient(135deg, #7c3aed 0%, #581c87 100%)",
     color: "white",
     border: "none",
     borderRadius: "12px",
     fontSize: "0.9rem",
-    fontWeight: "600",
+    fontWeight: "700",
     cursor: "pointer",
     transition: "all 0.2s ease",
   },
@@ -4855,8 +4893,8 @@ const styles = {
   },
   designSummaryCard: {
     padding: "16px",
-    backgroundColor: "#f8fafc",
-    border: "1px solid #e2e8f0",
+    backgroundColor: "#f5f3ff",
+    border: "1.5px solid #ddd6fe",
     borderRadius: "16px",
   },
   designSummaryHeader: {
@@ -4870,8 +4908,8 @@ const styles = {
   bomPill: {
     padding: "8px 16px",
     backgroundColor: "white",
-    color: "#1a4a6f",
-    border: "1.5px solid #cbd5e1",
+    color: "#581c87",
+    border: "1.5px solid #ddd6fe",
     borderRadius: "40px",
     fontSize: "0.85rem",
     fontWeight: "600",
@@ -4879,14 +4917,15 @@ const styles = {
     transition: "all 0.2s ease",
   },
   bomPillActive: {
-    backgroundColor: "#1a4a6f",
+    background: "linear-gradient(135deg, #7c3aed 0%, #581c87 100%)",
     color: "white",
-    borderColor: "#1a4a6f",
+    borderColor: "#581c87",
   },
   matrixFormGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
     gap: "12px",
+    alignItems: "end",
     marginBottom: "16px",
   },
   matrixTable: {
@@ -4895,21 +4934,23 @@ const styles = {
     fontSize: "0.85rem",
   },
   matrixTableHeaderRow: {
-    backgroundColor: "#f1f5f9",
-    borderBottom: "2px solid #e2e8f0",
+    background: "linear-gradient(135deg, #581c87 0%, #6d28d9 100%)",
+    color: "#ffffff",
+    borderBottom: "2px solid #4c1d95",
   },
   matrixTableRow: {
-    borderBottom: "1px solid #e2e8f0",
+    borderBottom: "1px solid #ddd6fe",
   },
   addButtonInline: {
-    padding: "10px 20px",
-    backgroundColor: "#10b981",
+    padding: "11px 24px",
+    background: "linear-gradient(135deg, #7c3aed 0%, #581c87 100%)",
     color: "white",
     border: "none",
     borderRadius: "10px",
     fontSize: "0.85rem",
     fontWeight: "700",
     cursor: "pointer",
+    boxShadow: "0 4px 12px rgba(88, 28, 135, 0.3)",
     transition: "all 0.2s ease",
   },
   itemCardReview: {
@@ -4935,7 +4976,7 @@ const styles = {
     top: 0,
     bottom: 0,
     width: "4px",
-    backgroundColor: "#1a4a6f",
+    backgroundColor: "#6d28d9",
     borderRadius: "12px 0 0 12px",
   },
   itemCardReviewLeft: {
@@ -4948,54 +4989,57 @@ const styles = {
   },
   itemCardReviewTitle: {
     fontSize: "0.95rem",
-    fontWeight: "600",
-    color: "#0f2b3d",
+    fontWeight: "700",
+    color: "#0f172a",
     lineHeight: "1.3",
     wordBreak: "break-word",
   },
   itemCardReviewMeta: {
     display: "flex",
     flexWrap: "wrap",
-    gap: "6px",
+    gap: "5px",
     alignItems: "center",
   },
   metaBadgeLot: {
-    fontSize: "0.75rem",
-    padding: "3px 8px",
-    backgroundColor: "#e0f2fe",
-    color: "#0369a1",
+    fontSize: "0.72rem",
+    padding: "2px 7px",
+    backgroundColor: "#eef2ff",
+    color: "#4338ca",
     borderRadius: "6px",
-    fontWeight: "500",
+    fontWeight: "600",
     lineHeight: "1.2",
     display: "inline-flex",
     alignItems: "center",
+    whiteSpace: "nowrap",
   },
   metaBadgeDept: {
-    fontSize: "0.75rem",
-    padding: "3px 8px",
-    backgroundColor: "#f3e8ff",
-    color: "#6b21a8",
+    fontSize: "0.72rem",
+    padding: "2px 7px",
+    backgroundColor: "#f5f3ff",
+    color: "#581c87",
     borderRadius: "6px",
-    fontWeight: "500",
+    fontWeight: "600",
     lineHeight: "1.2",
     display: "inline-flex",
     alignItems: "center",
+    whiteSpace: "nowrap",
   },
   metaBadgePurpose: {
-    fontSize: "0.75rem",
-    padding: "3px 8px",
-    backgroundColor: "#fef3c7",
-    color: "#92400e",
+    fontSize: "0.72rem",
+    padding: "2px 7px",
+    backgroundColor: "#f1f5f9",
+    color: "#334155",
     borderRadius: "6px",
-    fontWeight: "500",
+    fontWeight: "600",
     lineHeight: "1.2",
     display: "inline-flex",
     alignItems: "center",
+    whiteSpace: "nowrap",
   },
   itemCardReviewRight: {
     display: "flex",
     alignItems: "center",
-    gap: "12px",
+    gap: "10px",
     flexShrink: 0,
   },
   itemCardReviewQtyBadge: {
@@ -5004,22 +5048,22 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     padding: "6px 12px",
-    backgroundColor: "#ecfdf5",
-    border: "1px solid #a7f3d0",
+    backgroundColor: "#f5f3ff",
+    border: "1.5px solid #ddd6fe",
     borderRadius: "8px",
     minWidth: "65px",
     flexShrink: 0,
   },
   itemCardReviewQtyValue: {
     fontSize: "1rem",
-    fontWeight: "700",
-    color: "#065f46",
+    fontWeight: "800",
+    color: "#581c87",
     lineHeight: "1.1",
   },
   itemCardReviewQtyUom: {
     fontSize: "0.65rem",
-    fontWeight: "600",
-    color: "#047857",
+    fontWeight: "700",
+    color: "#6d28d9",
     textTransform: "uppercase",
     marginTop: "2px",
   },
@@ -5071,17 +5115,17 @@ const styles = {
   },
   modeTabActive: {
     backgroundColor: "white",
-    color: "#1a4a6f",
-    boxShadow: "0 4px 10px rgba(0, 0, 0, 0.05)",
+    color: "#581c87",
+    boxShadow: "0 4px 10px rgba(88, 28, 135, 0.1)",
   },
   wizardIndicatorContainer: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#f8fafc",
+    backgroundColor: "#f5f3ff",
     padding: "20px 32px",
     borderRadius: "16px",
-    border: "1.5px solid #e2e8f0",
+    border: "1.5px solid #ddd6fe",
     marginBottom: "28px",
     gap: "12px",
   },
@@ -5095,12 +5139,12 @@ const styles = {
     transition: "all 0.2s ease",
   },
   wizardStepNodeActive: {
-    backgroundColor: "rgba(26, 74, 111, 0.08)",
-    color: "#1a4a6f",
+    backgroundColor: "rgba(109, 40, 217, 0.1)",
+    color: "#581c87",
     fontWeight: "700",
   },
   wizardStepNodeCompleted: {
-    color: "#10b981",
+    color: "#6d28d9",
   },
   wizardStepNodeNum: {
     width: "28px",
@@ -5115,10 +5159,10 @@ const styles = {
     fontWeight: "700",
   },
   wizardStepNodeNumActive: {
-    backgroundColor: "#1a4a6f",
+    backgroundColor: "#581c87",
   },
   wizardStepNodeNumCompleted: {
-    backgroundColor: "#10b981",
+    backgroundColor: "#7c3aed",
   },
   wizardStepNodeLabel: {
     fontSize: "0.95rem",
@@ -5126,10 +5170,10 @@ const styles = {
   wizardStepLine: {
     flex: 1,
     height: "2.5px",
-    backgroundColor: "#e2e8f0",
+    backgroundColor: "#ddd6fe",
   },
   wizardStepLineCompleted: {
-    backgroundColor: "#10b981",
+    backgroundColor: "#7c3aed",
   },
   wizardCenteredStepContainer: {
     display: "flex",

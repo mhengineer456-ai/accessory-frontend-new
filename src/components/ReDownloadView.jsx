@@ -1,9 +1,11 @@
 import { getBackendUrl } from '../utils/api';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Download, Search, FileText, Truck, Calendar, User,
   ChevronRight, RefreshCw, AlertCircle, Scissors, Layers, Tag
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { generatePurchaseOrderPDF, downloadPdfBlob, toDataURL_QR, buildPoQrUrls } from './GeneratePOView';
 import { generateRgpPDF, generateQRCode } from './rgp';
 import { generateIssuePdf as generateZipIssuePdf } from './pogenerate';
@@ -25,6 +27,37 @@ const formatDateSafe = (dateVal) => {
   }
 };
 
+const normalizeArchiveDateKey = (raw) => {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  }
+  const parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return '';
+};
+
+const getArchivePoDate = (po) =>
+  po?.Issue_Date || po?.Date_of_Issue || po?.Saved_At || po?.Timestamp || '';
+
+const formatArchiveMonthLabel = (ym) => {
+  if (!ym || ym.length < 7) return ym || '';
+  const [y, m] = ym.split('-');
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const idx = parseInt(m, 10) - 1;
+  return `${names[idx] || m} ${y}`;
+};
+
 export default function ReDownloadView({ currencySymbol = 'R', currentUser = null, initialTab = null, onNavigate = null }) {
   const getInitialSubTab = () => {
     try {
@@ -33,7 +66,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
       if (tabParam && ['combined', 'po', 'rgp', 'zip', 'dori'].includes(tabParam.toLowerCase())) {
         return tabParam.toLowerCase();
       }
-    } catch (_) {}
+    } catch (_) { }
     if (initialTab && ['combined', 'po', 'rgp', 'zip', 'dori'].includes(initialTab.toLowerCase())) {
       return initialTab.toLowerCase();
     }
@@ -50,10 +83,12 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
       if (tabParam && ['combined', 'po', 'rgp', 'zip', 'dori'].includes(tabParam.toLowerCase())) {
         setActiveSubTab(tabParam.toLowerCase());
       }
-    } catch (_) {}
+    } catch (_) { }
   }, []);
   const [poList, setPoList] = useState([]);
   const [zipPoList, setZipPoList] = useState([]);
+  const [syncingOldZip, setSyncingOldZip] = useState(false);
+  const [oldZipSyncMsg, setOldZipSyncMsg] = useState('');
   const [doriPoList, setDoriPoList] = useState([]);
   const [doriSourceFilter, setDoriSourceFilter] = useState('all'); // 'all' | 'current' | 'old'
   const [syncingOldDori, setSyncingOldDori] = useState(false);
@@ -102,18 +137,32 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     setLoading(true);
     setError('');
     try {
-      // 1. Fetch Zip PO cutting headers
+      // 1. Fetch Old Zip POs from old_zip DB table
       try {
-        const zipRes = await fetch(`${getBackendUrl()}/api/cutting-headers`);
-        if (zipRes.ok) {
-          const zipData = await zipRes.json();
-          if (Array.isArray(zipData)) {
-            zipData.sort((a, b) => (b.Lot_Number || '').localeCompare(a.Lot_Number || ''));
-            setZipPoList(zipData);
-          }
+        const oldZipRes = await fetch(`${getBackendUrl()}/api/old-zip`);
+
+        const combinedZip = [];
+        if (oldZipRes.ok) {
+          const oldZipData = await oldZipRes.json();
+          const oldRows = Array.isArray(oldZipData?.records) ? oldZipData.records : [];
+          oldRows.forEach((z, idx) => {
+            combinedZip.push({
+              ...z,
+              source: 'old_zip',
+              _uid: `old_zip_${z.record_key || z.Lot_Number || ''}_${z.id || idx}`
+            });
+          });
         }
+
+        combinedZip.sort((a, b) => {
+          const da = String(a.Issue_Date || a.Date_of_Issue || a.Saved_At || a.Timestamp || '');
+          const db = String(b.Issue_Date || b.Date_of_Issue || b.Saved_At || b.Timestamp || '');
+          if (db !== da) return db.localeCompare(da);
+          return String(b.Lot_Number || '').localeCompare(String(a.Lot_Number || ''));
+        });
+        setZipPoList(combinedZip);
       } catch (e) {
-        console.warn("Could not load cutting headers:", e);
+        console.warn("Could not load old zip:", e);
       }
 
       // 2. Fetch Dori PO orders (current DB + old_doori DB table)
@@ -166,6 +215,26 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     }
   };
 
+  // Trigger backend sync from zip_google_sheet -> old_zip table, then reload from DB
+  const handleSyncOldZip = async () => {
+    setSyncingOldZip(true);
+    setOldZipSyncMsg('');
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/old-zip/sync`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Sync failed');
+      }
+      setOldZipSyncMsg(`Synced: +${data.insertedCount || 0} new, ${data.updatedCount || 0} updated`);
+      await fetchDocuments();
+      setTimeout(() => setOldZipSyncMsg(''), 5000);
+    } catch (err) {
+      alert('Failed to sync Old Zip from Google Sheet: ' + (err.message || err));
+    } finally {
+      setSyncingOldZip(false);
+    }
+  };
+
   // Trigger backend sync from dori_google_sheet -> old_doori table (checks updated_at/hash), then reload from DB
   const handleSyncOldDori = async () => {
     setSyncingOldDori(true);
@@ -192,9 +261,38 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     }
   }, [activeSubTab]);
 
-  // Reset selected document when active tab changes
+  // Zip & Dori Archive Year / Month / Date Filter State (Auto-Applies Live)
+  const [draftYears, setDraftYears] = useState([]);
+  const [draftMonths, setDraftMonths] = useState([]);
+  const [draftFromDate, setDraftFromDate] = useState('');
+  const [draftToDate, setDraftToDate] = useState('');
+  const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
+  const [isMonthDropdownOpen, setIsMonthDropdownOpen] = useState(false);
+  const yearDropdownRef = useRef(null);
+  const monthDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (yearDropdownRef.current && !yearDropdownRef.current.contains(e.target)) {
+        setIsYearDropdownOpen(false);
+      }
+      if (monthDropdownRef.current && !monthDropdownRef.current.contains(e.target)) {
+        setIsMonthDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  // Reset selected document & archive filters when active tab changes
   useEffect(() => {
     setSelectedDocId(null);
+    setDraftYears([]);
+    setDraftMonths([]);
+    setDraftFromDate('');
+    setDraftToDate('');
+    setIsYearDropdownOpen(false);
+    setIsMonthDropdownOpen(false);
   }, [activeSubTab]);
 
   // Filter lists based on search query
@@ -208,22 +306,63 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     );
   }, [poList, searchQuery]);
 
+  const availableArchiveYears = useMemo(() => {
+    const list = activeSubTab === 'zip' ? zipPoList : activeSubTab === 'dori' ? doriPoList : [];
+    const set = new Set();
+    list.forEach(po => {
+      const dk = normalizeArchiveDateKey(getArchivePoDate(po));
+      if (dk) set.add(dk.slice(0, 4));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [activeSubTab, zipPoList, doriPoList]);
+
+  const availableArchiveMonths = useMemo(() => {
+    const list = activeSubTab === 'zip' ? zipPoList : activeSubTab === 'dori' ? doriPoList : [];
+    const set = new Set();
+    list.forEach(po => {
+      const dk = normalizeArchiveDateKey(getArchivePoDate(po));
+      if (!dk) return;
+      if (draftYears.length > 0 && !draftYears.includes(dk.slice(0, 4))) return;
+      set.add(dk.slice(0, 7));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [activeSubTab, zipPoList, doriPoList, draftYears]);
+
+  const toggleDraftYear = (yr) => {
+    setDraftYears(prev => prev.includes(yr) ? prev.filter(y => y !== yr) : [...prev, yr]);
+  };
+
+  const toggleDraftMonth = (ym) => {
+    setDraftMonths(prev => prev.includes(ym) ? prev.filter(m => m !== ym) : [...prev, ym]);
+  };
+
+  const handleResetArchiveFilters = () => {
+    setSearchQuery('');
+    setDraftYears([]);
+    setDraftMonths([]);
+    setDraftFromDate('');
+    setDraftToDate('');
+    setIsYearDropdownOpen(false);
+    setIsMonthDropdownOpen(false);
+  };
+
+  const matchesArchiveDateFilters = (po) => {
+    if (draftYears.length === 0 && draftMonths.length === 0 && !draftFromDate && !draftToDate) {
+      return true;
+    }
+    const dk = normalizeArchiveDateKey(getArchivePoDate(po));
+    if (!dk) return false;
+    if (draftYears.length > 0 && !draftYears.includes(dk.slice(0, 4))) return false;
+    if (draftMonths.length > 0 && !draftMonths.includes(dk.slice(0, 7))) return false;
+    if (draftFromDate && dk < draftFromDate) return false;
+    if (draftToDate && dk > draftToDate) return false;
+    return true;
+  };
+
   const filteredZipPOs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return zipPoList;
-    return zipPoList.filter(po =>
-      (po.Lot_Number || '').toLowerCase().includes(q) ||
-      (po.Supervisor || '').toLowerCase().includes(q) ||
-      (po.Style || '').toLowerCase().includes(q) ||
-      (po.Garment_Type || '').toLowerCase().includes(q)
-    );
-  }, [zipPoList, searchQuery]);
-
-  const filteredDoriPOs = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return doriPoList.filter(po => {
-      if (doriSourceFilter === 'current' && po.source === 'old_doori') return false;
-      if (doriSourceFilter === 'old' && po.source !== 'old_doori') return false;
+    return zipPoList.filter(po => {
+      if (!matchesArchiveDateFilters(po)) return false;
       if (!q) return true;
       return (
         (po.Lot_Number || '').toLowerCase().includes(q) ||
@@ -233,7 +372,24 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         (po.Supplier_Name || '').toLowerCase().includes(q)
       );
     });
-  }, [doriPoList, searchQuery, doriSourceFilter]);
+  }, [zipPoList, searchQuery, draftYears, draftMonths, draftFromDate, draftToDate]);
+
+  const filteredDoriPOs = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return doriPoList.filter(po => {
+      if (doriSourceFilter === 'current' && po.source === 'old_doori') return false;
+      if (doriSourceFilter === 'old' && po.source !== 'old_doori') return false;
+      if (!matchesArchiveDateFilters(po)) return false;
+      if (!q) return true;
+      return (
+        (po.Lot_Number || '').toLowerCase().includes(q) ||
+        (po.Supervisor || '').toLowerCase().includes(q) ||
+        (po.Style || '').toLowerCase().includes(q) ||
+        (po.Garment_Type || '').toLowerCase().includes(q) ||
+        (po.Supplier_Name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [doriPoList, searchQuery, doriSourceFilter, draftYears, draftMonths, draftFromDate, draftToDate]);
 
   const filteredRGPs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -251,19 +407,19 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
     if (activeSubTab === 'po') {
       return poList.find(po => po.poNumber === selectedDocId) || poList[0] || null;
     } else if (activeSubTab === 'zip') {
-      return zipPoList.find(po => po.Lot_Number === selectedDocId) || zipPoList[0] || null;
+      return zipPoList.find(po => (po._uid || po.Lot_Number) === selectedDocId) || filteredZipPOs[0] || zipPoList[0] || null;
     } else if (activeSubTab === 'dori') {
       return doriPoList.find(po => (po._uid || po.Lot_Number) === selectedDocId) || filteredDoriPOs[0] || doriPoList[0] || null;
     } else {
       return rgpList.find(rgp => rgp.rgpNo === selectedDocId) || rgpList[0] || null;
     }
-  }, [activeSubTab, poList, zipPoList, doriPoList, filteredDoriPOs, rgpList, selectedDocId]);
+  }, [activeSubTab, poList, zipPoList, filteredZipPOs, doriPoList, filteredDoriPOs, rgpList, selectedDocId]);
 
   // Select first item by default
   useEffect(() => {
     if (selectedDoc && !selectedDocId) {
       if (activeSubTab === 'po') setSelectedDocId(selectedDoc.poNumber);
-      else if (activeSubTab === 'zip') setSelectedDocId(selectedDoc.Lot_Number);
+      else if (activeSubTab === 'zip') setSelectedDocId(selectedDoc._uid || selectedDoc.Lot_Number);
       else if (activeSubTab === 'dori') setSelectedDocId(selectedDoc._uid || selectedDoc.Lot_Number);
       else setSelectedDocId(selectedDoc.rgpNo);
     }
@@ -317,6 +473,8 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
       } else if (type === 'zip' && po.zip_payload) {
         const payload = typeof po.zip_payload === 'string' ? JSON.parse(po.zip_payload) : po.zip_payload;
         selections = payload.zipSelections || {};
+      } else if (type === 'zip' && po.Zip_Selections) {
+        selections = typeof po.Zip_Selections === 'string' ? JSON.parse(po.Zip_Selections) : po.Zip_Selections;
       }
     } catch (_) { }
 
@@ -551,19 +709,37 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
       if (po.zip_payload) {
         options = JSON.parse(po.zip_payload);
       } else {
-        // Build fallback configuration options
+        // Build fallback configuration options (also supports old_zip table columns)
         const zipSelections = {};
-        matrix.rows.forEach(r => {
-          zipSelections[r.color] = r.color.toLowerCase() === 'black' ? 'Black' : 'Coloured';
-        });
+        if (po.Zip_Selections) {
+          try {
+            const parsedSel = typeof po.Zip_Selections === 'string' ? JSON.parse(po.Zip_Selections) : po.Zip_Selections;
+            if (parsedSel && typeof parsedSel === 'object') Object.assign(zipSelections, parsedSel);
+          } catch (_) { }
+        }
+        if (Object.keys(zipSelections).length === 0) {
+          matrix.rows.forEach(r => {
+            zipSelections[r.color] = r.color.toLowerCase() === 'black' ? 'Black' : 'Coloured';
+          });
+        }
+
+        let placements = po.Sticker ? [po.Sticker] : ['DEFAULT'];
+        let placementQuantities = { [po.Sticker || 'DEFAULT']: 1 };
+        let placementZipTypes = { [po.Sticker || 'DEFAULT']: 'DEFAULT' };
+        try {
+          if (po.Selected_Placements) placements = JSON.parse(po.Selected_Placements);
+          if (po.Placement_Quantities) placementQuantities = JSON.parse(po.Placement_Quantities);
+          if (po.Placement_Zip_Types) placementZipTypes = JSON.parse(po.Placement_Zip_Types);
+        } catch (_) { }
+
         options = {
-          issueDate: po.Date_of_Issue || po.Saved_At || new Date().toLocaleDateString('en-GB'),
+          issueDate: po.Date_of_Issue || po.Issue_Date || po.Saved_At || po.Timestamp || new Date().toLocaleDateString('en-GB'),
           supervisor: po.Supervisor || 'Supervisor',
           priority: po.Priority || 'Normal',
           zipSelections,
-          selectedPlacements: po.Sticker ? [po.Sticker] : ['DEFAULT'],
-          placementQuantities: { [po.Sticker || 'DEFAULT']: 1 },
-          placementZipTypes: { [po.Sticker || 'DEFAULT']: 'DEFAULT' },
+          selectedPlacements: placements,
+          placementQuantities,
+          placementZipTypes,
           zipQualityData,
           blockedShades: new Set()
         };
@@ -694,22 +870,33 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
 
   return (
     <div style={{ padding: '0 0 40px 0', fontFamily: 'var(--font-family-body, sans-serif)' }}>
-      {/* Header Info */}
-      <div className="Header" style={{ marginBottom: '24px' }}>
-        <h2 className="Title" style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '24px', fontWeight: '800' }}>
-          <Download size={28} style={{ color: 'var(--accent-color)' }} />
-          Re-Download Documents Center
+      {/* Header Info Box */}
+      <div style={{
+        background: 'var(--surface, #ffffff)',
+        border: '1px solid var(--border-color, #e2e8f0)',
+        borderRadius: '14px',
+        padding: '16px 20px',
+        marginBottom: '20px',
+        boxShadow: '0 2px 10px rgba(0, 0, 0, 0.03)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+        textAlign: 'center'
+      }}>
+        <h2 className="Title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', fontSize: '22px', fontWeight: '800', margin: 0 }}>
+          <Download size={26} style={{ color: 'var(--accent-color)' }} />
+          Re-Download And Reports
         </h2>
-        <p className="SubTitle" style={{ color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
-          Browse history logs, view summaries, and download physical print copies of standard Purchase Orders (POs), Zip/Dori Trim POs, and Gate Passes (RGPs).
-        </p>
       </div>
 
       {/* Styled Segmented Sub-Tab Switcher */}
       <div style={{
-        maxWidth: '820px',
-        marginBottom: '28px',
+        maxWidth: '980px',
+        marginBottom: '24px',
         display: 'flex',
+        flexWrap: 'wrap',
         background: 'var(--bg-primary, #f8fafc)',
         border: '1px solid var(--border-color, #e2e8f0)',
         borderRadius: '12px',
@@ -717,11 +904,11 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         gap: '4px'
       }}>
         {[
-          { id: 'combined', label: '🌐 All Combined Hub', icon: <Layers size={16} /> },
-          { id: 'po', label: '📄 Old PO (Standard)', icon: <FileText size={16} /> },
-          { id: 'rgp', label: '🚚 Old RGP (Fabric Gate Pass)', icon: <Truck size={16} /> },
-          { id: 'zip', label: '⚡ Zip PO Archive', icon: <Layers size={16} /> },
-          { id: 'dori', label: '✂️ Dori PO Archive', icon: <Scissors size={16} /> }
+          { id: 'combined', line1: '🌐 All', line2: 'Combined Hub', icon: <Layers size={16} /> },
+          { id: 'po', line1: '📄 Old PO', line2: '(Standard)', icon: <FileText size={16} /> },
+          { id: 'rgp', line1: '🚚 Old RGP', line2: '(Fabric Gate Pass)', icon: <Truck size={16} /> },
+          { id: 'zip', line1: '⚡ Zip PO', line2: 'Archive', icon: <Layers size={16} /> },
+          { id: 'dori', line1: '✂️ Dori PO', line2: 'Archive', icon: <Scissors size={16} /> }
         ].map(tab => {
           const isActive = activeSubTab === tab.id;
           return (
@@ -729,14 +916,14 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
               key={tab.id}
               onClick={() => setActiveSubTab(tab.id)}
               style={{
-                flex: 1,
+                flex: '1 1 160px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px',
-                padding: '10px 16px',
+                padding: '10px 14px',
                 borderRadius: '8px',
-                fontSize: '14px',
+                fontSize: '13.5px',
                 fontWeight: '700',
                 cursor: 'pointer',
                 transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -758,8 +945,11 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                 }
               }}
             >
-              {tab.icon}
-              {tab.label}
+              <span style={{ flexShrink: 0, display: 'inline-flex' }}>{tab.icon}</span>
+              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
+                <span>{tab.line1}</span>
+                <span>{tab.line2}</span>
+              </span>
             </button>
           );
         })}
@@ -798,512 +988,997 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
             </div>
           )}
 
+          {/* Zip & Dori Archive Filter & Report Bar */}
+          {!loading && !error && (activeSubTab === 'zip' || activeSubTab === 'dori') && (() => {
+            const activeFilteredList = activeSubTab === 'zip' ? filteredZipPOs : filteredDoriPOs;
+            const archiveTitle = activeSubTab === 'zip' ? 'Zip PO Archive' : 'Dori PO Archive';
+            const filePrefix = activeSubTab === 'zip' ? 'Zip_PO_Report' : 'Dori_PO_Report';
+
+            const buildArchiveReportRows = () => {
+              const rows = [];
+              activeFilteredList.forEach(po => {
+                const dateStr = normalizeArchiveDateKey(getArchivePoDate(po)) || String(getArchivePoDate(po) || '—');
+                const lotNo = po.Lot_Number || '—';
+                const style = po.Style || '—';
+                const garment = po.Garment_Type || '—';
+                const supervisor = po.Supervisor || '—';
+                const supplier = po.Supplier_Name || '—';
+                const qty = Number(po.Total_Pieces || po.Cutting_Qty || 0);
+
+                if (po.Color_Breakdown) {
+                  const parts = String(po.Color_Breakdown).split(';').map(p => p.trim()).filter(Boolean);
+                  if (parts.length > 0) {
+                    parts.forEach(part => {
+                      const m = part.match(/^\s*([^:]+):\s*(\d+)\s*pcs/i);
+                      rows.push({
+                        lotNo,
+                        dateStr,
+                        style,
+                        garment,
+                        supervisor,
+                        supplier,
+                        description: m ? m[1].trim() : part,
+                        qty: m ? Number(m[2]) : qty,
+                        uom: 'PCS'
+                      });
+                    });
+                    return;
+                  }
+                }
+
+                rows.push({
+                  lotNo,
+                  dateStr,
+                  style,
+                  garment,
+                  supervisor,
+                  supplier,
+                  description: po.Selected_Placements || (activeSubTab === 'zip' ? 'Zipper Trim' : 'Drawstring (Dori)'),
+                  qty,
+                  uom: 'PCS'
+                });
+              });
+              return rows;
+            };
+
+            const getFilterSummaryText = () => {
+              const parts = [];
+              if (draftYears.length > 0) parts.push(`Years: ${draftYears.join(', ')}`);
+              if (draftMonths.length > 0) parts.push(`Months: ${draftMonths.map(formatArchiveMonthLabel).join(', ')}`);
+              if (draftFromDate) parts.push(`From: ${draftFromDate}`);
+              if (draftToDate) parts.push(`To: ${draftToDate}`);
+              if (searchQuery.trim()) parts.push(`Search: "${searchQuery.trim()}"`);
+              return parts.length > 0 ? parts.join(' | ') : 'All Records';
+            };
+
+            const handleDownloadArchiveExcel = () => {
+              if (activeFilteredList.length === 0) return;
+              const reportRows = buildArchiveReportRows();
+              const filterSummary = getFilterSummaryText();
+              const totalQty = reportRows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+              const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+              const rowsHtml = reportRows.map((r, idx) => {
+                const bg = idx % 2 === 0 ? '#FCE4D6' : '#FFFFFF';
+                return `
+                  <tr style="background-color: ${bg};">
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px; text-align: center;">${idx + 1}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px; font-weight: bold;">${esc(r.lotNo)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px; text-align: center;">${esc(r.dateStr)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px;">${esc(r.garment)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px;">${esc(r.style)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px;">${esc(r.description)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px; text-align: right; font-weight: bold;">${r.qty} ${esc(r.uom)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px;">${esc(r.supervisor)}</td>
+                    <td style="border: 1px solid #F4B084; padding: 6px 8px;">${esc(r.supplier)}</td>
+                  </tr>
+                `;
+              }).join('');
+
+              const html = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head><meta charset="utf-8" /></head>
+                <body>
+                  <table style="border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt;">
+                    <tr>
+                      <td colspan="9" style="background-color: #ED7D31; color: #FFFFFF; font-weight: bold; font-size: 14pt; padding: 10px 12px; border: 1px solid #C55A11;">
+                        ${esc(archiveTitle)} Report &mdash; ${activeFilteredList.length} Lots (${reportRows.length} Rows)
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colspan="9" style="background-color: #FFF2CC; color: #333333; font-size: 10pt; padding: 6px 12px; border: 1px solid #F4B084;">
+                        <strong>Applied Filters:</strong> ${esc(filterSummary)} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Total Qty:</strong> ${totalQty.toLocaleString()} PCS &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Generated:</strong> ${esc(new Date().toLocaleString('en-IN'))}
+                      </td>
+                    </tr>
+                    <tr style="background-color: #F4B084; color: #000000; font-weight: bold;">
+                      <th style="border: 1px solid #C55A11; padding: 8px;">#</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Lot No</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Date</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Garment</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Style</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Description / Colour</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Quantity</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Supervisor</th>
+                      <th style="border: 1px solid #C55A11; padding: 8px;">Supplier</th>
+                    </tr>
+                    ${rowsHtml}
+                  </table>
+                </body>
+                </html>
+              `;
+
+              const blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `${filePrefix}_${new Date().toISOString().slice(0, 10)}.xls`;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+            };
+
+            const handleDownloadArchivePdf = () => {
+              if (activeFilteredList.length === 0) return;
+              const reportRows = buildArchiveReportRows();
+              const filterSummary = getFilterSummaryText();
+              const totalQty = reportRows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+
+              const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(14);
+              doc.setTextColor(15, 23, 42);
+              doc.text(`${archiveTitle} Report`, 25, 30);
+
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8.5);
+              doc.setTextColor(71, 85, 105);
+              doc.text(
+                `Lots: ${activeFilteredList.length} (${reportRows.length} Items)  |  Total Qty: ${totalQty.toLocaleString()} PCS  |  Filter: ${filterSummary}  |  Generated: ${new Date().toLocaleString('en-IN')}`,
+                25,
+                45,
+                { maxWidth: doc.internal.pageSize.getWidth() - 50 }
+              );
+
+              autoTable(doc, {
+                head: [['#', 'Lot No', 'Date', 'Garment', 'Style', 'Description / Colour', 'Quantity', 'Supervisor', 'Supplier']],
+                body: reportRows.map((r, idx) => [
+                  idx + 1,
+                  r.lotNo,
+                  r.dateStr,
+                  r.garment,
+                  r.style,
+                  r.description,
+                  `${r.qty} ${r.uom}`,
+                  r.supervisor,
+                  r.supplier
+                ]),
+                startY: 58,
+                theme: 'grid',
+                styles: { fontSize: 8, cellPadding: 4, textColor: [15, 23, 42], lineColor: [244, 176, 132], lineWidth: 0.5 },
+                headStyles: { fillColor: [237, 125, 49], textColor: [255, 255, 255], fontStyle: 'bold' },
+                alternateRowStyles: { fillColor: [252, 228, 214] },
+                margin: { left: 25, right: 25, bottom: 25 }
+              });
+
+              doc.save(`${filePrefix}_${new Date().toISOString().slice(0, 10)}.pdf`);
+            };
+
+            return (
+              <div style={{
+                background: '#ffffff',
+                border: '1px solid var(--border-color, #e2e8f0)',
+                borderRadius: '14px',
+                padding: '12px 16px',
+                marginBottom: '18px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'flex-end',
+                justifyContent: 'space-between',
+                gap: '12px',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.02)'
+              }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '10px' }}>
+                  {/* Year Multi-Select */}
+                  <div ref={yearDropdownRef} style={{ display: 'flex', flexDirection: 'column', gap: '4px', position: 'relative' }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                      Year (Multi-Select)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => { setIsYearDropdownOpen(p => !p); setIsMonthDropdownOpen(false); }}
+                      style={{
+                        minWidth: '145px',
+                        height: '36px',
+                        padding: '0 10px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#ffffff',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        color: '#0f172a',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {draftYears.length === 0
+                          ? 'All Years'
+                          : draftYears.length <= 2
+                            ? draftYears.join(', ')
+                            : `${draftYears.length} Years`}
+                      </span>
+                      <span style={{ fontSize: '10px', color: '#64748b' }}>▼</span>
+                    </button>
+                    {isYearDropdownOpen && (
+                      <div style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        marginTop: '4px',
+                        width: '190px',
+                        background: '#ffffff',
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: '10px',
+                        boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                        zIndex: 1000,
+                        overflow: 'hidden'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                          <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#0284c7', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
+                            All Years (Clear)
+                          </button>
+                          <button type="button" onClick={() => setIsYearDropdownOpen(false)} style={{ border: 'none', background: '#0284c7', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
+                            Done
+                          </button>
+                        </div>
+                        <div style={{ maxHeight: '220px', overflowY: 'auto', padding: '6px' }}>
+                          {availableArchiveYears.map(yr => {
+                            const checked = draftYears.includes(yr);
+                            return (
+                              <label key={yr} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#eff6ff' : 'transparent', color: checked ? '#1d4ed8' : '#0f172a' }}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleDraftYear(yr)} style={{ accentColor: '#0284c7', cursor: 'pointer' }} />
+                                <span>{yr}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Month Multi-Select */}
+                  <div ref={monthDropdownRef} style={{ display: 'flex', flexDirection: 'column', gap: '4px', position: 'relative' }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                      Month Wise (Multi-Select)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => { setIsMonthDropdownOpen(p => !p); setIsYearDropdownOpen(false); }}
+                      style={{
+                        minWidth: '175px',
+                        maxWidth: '240px',
+                        height: '36px',
+                        padding: '0 10px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#ffffff',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        color: '#0f172a',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {draftMonths.length === 0
+                          ? 'All Months'
+                          : draftMonths.length <= 2
+                            ? draftMonths.map(formatArchiveMonthLabel).join(', ')
+                            : `${draftMonths.length} Months Selected`}
+                      </span>
+                      <span style={{ fontSize: '10px', color: '#64748b' }}>▼</span>
+                    </button>
+                    {isMonthDropdownOpen && (
+                      <div style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        marginTop: '4px',
+                        width: '220px',
+                        background: '#ffffff',
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: '10px',
+                        boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                        zIndex: 1000,
+                        overflow: 'hidden'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                          <button type="button" onClick={() => setDraftMonths([])} style={{ border: 'none', background: 'none', color: '#0284c7', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
+                            All Months (Clear)
+                          </button>
+                          <button type="button" onClick={() => setIsMonthDropdownOpen(false)} style={{ border: 'none', background: '#0284c7', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
+                            Done
+                          </button>
+                        </div>
+                        <div style={{ maxHeight: '240px', overflowY: 'auto', padding: '6px' }}>
+                          {availableArchiveMonths.map(m => {
+                            const checked = draftMonths.includes(m);
+                            return (
+                              <label key={m} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#eff6ff' : 'transparent', color: checked ? '#1d4ed8' : '#0f172a' }}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleDraftMonth(m)} style={{ accentColor: '#0284c7', cursor: 'pointer' }} />
+                                <span>{formatArchiveMonthLabel(m)}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* From Date */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>From Date</label>
+                    <input
+                      type="date"
+                      value={draftFromDate}
+                      onChange={e => setDraftFromDate(e.target.value)}
+                      style={{ height: '36px', padding: '0 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', background: '#fff', color: '#0f172a' }}
+                    />
+                  </div>
+
+                  {/* To Date */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>To Date</label>
+                    <input
+                      type="date"
+                      value={draftToDate}
+                      onChange={e => setDraftToDate(e.target.value)}
+                      style={{ height: '36px', padding: '0 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', background: '#fff', color: '#0f172a' }}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleResetArchiveFilters}
+                    style={{ height: '36px', padding: '0 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer' }}
+                  >
+                    Reset
+                  </button>
+                </div>
+
+                {/* Excel & PDF Download Buttons */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={handleDownloadArchiveExcel}
+                    disabled={activeFilteredList.length === 0}
+                    style={{
+                      height: '36px',
+                      padding: '0 14px',
+                      borderRadius: '8px',
+                      border: '1.5px solid #ea580c',
+                      background: '#fff7ed',
+                      color: '#c2410c',
+                      fontSize: '12.5px',
+                      fontWeight: '700',
+                      cursor: activeFilteredList.length === 0 ? 'not-allowed' : 'pointer',
+                      opacity: activeFilteredList.length === 0 ? 0.6 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <span>📊</span>
+                    <span>Download Excel ({activeFilteredList.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadArchivePdf}
+                    disabled={activeFilteredList.length === 0}
+                    style={{
+                      height: '36px',
+                      padding: '0 14px',
+                      borderRadius: '8px',
+                      border: '1.5px solid #dc2626',
+                      background: '#fef2f2',
+                      color: '#b91c1c',
+                      fontSize: '12.5px',
+                      fontWeight: '700',
+                      cursor: activeFilteredList.length === 0 ? 'not-allowed' : 'pointer',
+                      opacity: activeFilteredList.length === 0 ? 0.6 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <span>📄</span>
+                    <span>PDF Report</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Main Split Layout */}
           {!loading && !error && (
             <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: '24px', alignItems: 'start' }}>
 
-          {/* LEFT COLUMN: Search & List Panel */}
-          <div className="panel" style={{ padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 4px 20px rgba(0,0,0,0.01)' }}>
-            <div style={{ position: 'relative', marginBottom: '16px' }}>
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input
-                type="text"
-                placeholder={
-                  activeSubTab === 'po' ? "Search PO No, Vendor or design..." :
-                    activeSubTab === 'zip' ? "Search Lot No, Supervisor or style..." :
-                      activeSubTab === 'dori' ? "Search Lot No, Supervisor or style..." :
-                        "Search RGP No, Vendor or type..."
-                }
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px 10px 36px',
-                  borderRadius: '10px',
-                  border: '1.5px solid var(--border-color, #e2e8f0)',
-                  background: 'var(--bg-primary, #f8fafc)',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
-              />
-            </div>
+              {/* LEFT COLUMN: Search & List Panel */}
+              <div className="panel" style={{ padding: '20px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 4px 20px rgba(0,0,0,0.01)' }}>
+                <div style={{ position: 'relative', marginBottom: '16px' }}>
+                  <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <input
+                    type="text"
+                    placeholder={
+                      activeSubTab === 'po' ? "Search PO No, Vendor or design..." :
+                        activeSubTab === 'zip' ? "Search Lot No, Supervisor or style..." :
+                          activeSubTab === 'dori' ? "Search Lot No, Supervisor or style..." :
+                            "Search RGP No, Vendor or type..."
+                    }
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px 10px 36px',
+                      borderRadius: '10px',
+                      border: '1.5px solid var(--border-color, #e2e8f0)',
+                      background: 'var(--bg-primary, #f8fafc)',
+                      fontSize: '14px',
+                      outline: 'none'
+                    }}
+                  />
+                </div>
 
-            {activeSubTab === 'dori' && (
-              <div style={{ marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                    {[
-                      { id: 'all', label: `All (${doriPoList.length})` },
-                      { id: 'current', label: `Current (${doriPoList.filter(p => p.source !== 'old_doori').length})` },
-                      { id: 'old', label: `Old Dori (${doriPoList.filter(p => p.source === 'old_doori').length})` }
-                    ].map(f => (
+                {activeSubTab === 'zip' && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        background: 'var(--accent-color, #0284c7)',
+                        color: '#fff',
+                        fontSize: '11.5px',
+                        fontWeight: '700'
+                      }}>
+                        Old Zip ({zipPoList.length})
+                      </span>
                       <button
-                        key={f.id}
                         type="button"
-                        onClick={() => { setDoriSourceFilter(f.id); setSelectedDocId(null); }}
+                        onClick={handleSyncOldZip}
+                        disabled={syncingOldZip}
+                        title="Check Google Sheet updated_at and sync new/updated Old Zip records to database"
                         style={{
-                          padding: '5px 9px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '5px 10px',
                           borderRadius: '8px',
-                          border: '1px solid',
-                          borderColor: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--border-color, #e2e8f0)',
-                          background: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--bg-primary, #f8fafc)',
-                          color: doriSourceFilter === f.id ? '#fff' : 'var(--text-main)',
+                          border: '1px solid #0284c7',
+                          background: '#f0f9ff',
+                          color: '#0369a1',
                           fontSize: '11.5px',
                           fontWeight: '700',
-                          cursor: 'pointer'
+                          cursor: syncingOldZip ? 'wait' : 'pointer'
                         }}
                       >
-                        {f.label}
+                        <RefreshCw size={12} className={syncingOldZip ? 'spin-animation' : ''} />
+                        <span>{syncingOldZip ? 'Syncing...' : 'Sync Sheet'}</span>
                       </button>
-                    ))}
+                    </div>
+                    {oldZipSyncMsg && (
+                      <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '600', color: '#059669' }}>
+                        {oldZipSyncMsg}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleSyncOldDori}
-                    disabled={syncingOldDori}
-                    title="Check Google Sheet updated_at and sync new/updated Old Dori records to database"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid #0284c7',
-                      background: '#f0f9ff',
-                      color: '#0369a1',
-                      fontSize: '11.5px',
-                      fontWeight: '700',
-                      cursor: syncingOldDori ? 'wait' : 'pointer'
-                    }}
-                  >
-                    <RefreshCw size={12} className={syncingOldDori ? 'spin-animation' : ''} />
-                    <span>{syncingOldDori ? 'Syncing...' : 'Sync Sheet'}</span>
-                  </button>
+                )}
+
+                {activeSubTab === 'dori' && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {[
+                          { id: 'all', label: `All (${doriPoList.length})` },
+                          { id: 'current', label: `Current (${doriPoList.filter(p => p.source !== 'old_doori').length})` },
+                          { id: 'old', label: `Old Dori (${doriPoList.filter(p => p.source === 'old_doori').length})` }
+                        ].map(f => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => { setDoriSourceFilter(f.id); setSelectedDocId(null); }}
+                            style={{
+                              padding: '5px 9px',
+                              borderRadius: '8px',
+                              border: '1px solid',
+                              borderColor: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--border-color, #e2e8f0)',
+                              background: doriSourceFilter === f.id ? 'var(--accent-color, #0284c7)' : 'var(--bg-primary, #f8fafc)',
+                              color: doriSourceFilter === f.id ? '#fff' : 'var(--text-main)',
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSyncOldDori}
+                        disabled={syncingOldDori}
+                        title="Check Google Sheet updated_at and sync new/updated Old Dori records to database"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '5px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #0284c7',
+                          background: '#f0f9ff',
+                          color: '#0369a1',
+                          fontSize: '11.5px',
+                          fontWeight: '700',
+                          cursor: syncingOldDori ? 'wait' : 'pointer'
+                        }}
+                      >
+                        <RefreshCw size={12} className={syncingOldDori ? 'spin-animation' : ''} />
+                        <span>{syncingOldDori ? 'Syncing...' : 'Sync Sheet'}</span>
+                      </button>
+                    </div>
+                    {oldDoriSyncMsg && (
+                      <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '600', color: '#059669' }}>
+                        {oldDoriSyncMsg}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Scrollable list */}
+                <div style={{ maxHeight: '550px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
+                  {activeSubTab === 'po' && (
+                    filteredPOs.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Purchase Orders found.</div>
+                    ) : (
+                      filteredPOs.map(po => (
+                        <div
+                          key={po.poNumber}
+                          onClick={() => setSelectedDocId(po.poNumber)}
+                          style={{
+                            padding: '12px 16px',
+                            borderRadius: '12px',
+                            border: '1.5px solid',
+                            borderColor: selectedDocId === po.poNumber ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
+                            background: selectedDocId === po.poNumber ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === po.poNumber ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
+                              {po.poNumber}
+                            </div>
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
+                              {po.vendorName}
+                            </div>
+                          </div>
+                          <ChevronRight size={16} style={{ color: selectedDocId === po.poNumber ? 'var(--accent-color)' : 'var(--text-light)' }} />
+                        </div>
+                      ))
+                    )
+                  )}
+
+                  {activeSubTab === 'zip' && (
+                    filteredZipPOs.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Zip Purchase Orders found.</div>
+                    ) : (
+                      filteredZipPOs.map(po => {
+                        const uid = po._uid || po.Lot_Number;
+                        const isSelected = selectedDocId === uid;
+                        return (
+                          <div
+                            key={uid}
+                            onClick={() => setSelectedDocId(uid)}
+                            style={{
+                              padding: '12px 16px',
+                              borderRadius: '12px',
+                              border: '1.5px solid',
+                              borderColor: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
+                              background: isSelected ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
+                              cursor: 'pointer',
+                              transition: 'all 0.2s',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between'
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: '700', fontSize: '14px', color: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
+                                  Lot No: {po.Lot_Number}
+                                </span>
+                                {po.source === 'old_zip' && (
+                                  <span style={{
+                                    fontSize: '10px',
+                                    fontWeight: '800',
+                                    padding: '1px 6px',
+                                    borderRadius: '6px',
+                                    background: '#dbeafe',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe'
+                                  }}>
+                                    OLD ZIP
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
+                                {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''} {(po.Issue_Date || po.Date_of_Issue) ? `• ${po.Issue_Date || po.Date_of_Issue}` : ''}
+                              </div>
+                            </div>
+                            <ChevronRight size={16} style={{ color: isSelected ? 'var(--accent-color)' : 'var(--text-light)', flexShrink: 0 }} />
+                          </div>
+                        );
+                      })
+                    )
+                  )}
+
+                  {activeSubTab === 'dori' && (
+                    filteredDoriPOs.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Dori Purchase Orders found.</div>
+                    ) : (
+                      filteredDoriPOs.map(po => {
+                        const uid = po._uid || po.Lot_Number;
+                        const isSelected = selectedDocId === uid;
+                        return (
+                          <div
+                            key={uid}
+                            onClick={() => setSelectedDocId(uid)}
+                            style={{
+                              padding: '12px 16px',
+                              borderRadius: '12px',
+                              border: '1.5px solid',
+                              borderColor: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
+                              background: isSelected ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
+                              cursor: 'pointer',
+                              transition: 'all 0.2s',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between'
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: '700', fontSize: '14px', color: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
+                                  Lot No: {po.Lot_Number}
+                                </span>
+                                {po.source === 'old_doori' && (
+                                  <span style={{
+                                    fontSize: '10px',
+                                    fontWeight: '800',
+                                    padding: '1px 6px',
+                                    borderRadius: '6px',
+                                    background: '#fef3c7',
+                                    color: '#b45309',
+                                    border: '1px solid #fde68a'
+                                  }}>
+                                    OLD DORI
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
+                                {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''} {po.Issue_Date ? `• ${po.Issue_Date}` : ''}
+                              </div>
+                            </div>
+                            <ChevronRight size={16} style={{ color: isSelected ? 'var(--accent-color)' : 'var(--text-light)', flexShrink: 0 }} />
+                          </div>
+                        );
+                      })
+                    )
+                  )}
+
+                  {activeSubTab === 'rgp' && (
+                    filteredRGPs.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Returnable Gate Passes found.</div>
+                    ) : (
+                      filteredRGPs.map(rgp => (
+                        <div
+                          key={rgp.rgpNo}
+                          onClick={() => setSelectedDocId(rgp.rgpNo)}
+                          style={{
+                            padding: '12px 16px',
+                            borderRadius: '12px',
+                            border: '1.5px solid',
+                            borderColor: selectedDocId === rgp.rgpNo ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
+                            background: selectedDocId === rgp.rgpNo ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === rgp.rgpNo ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
+                              {rgp.rgpNo}
+                            </div>
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
+                              {rgp.vendor} ({rgp.rgpType})
+                            </div>
+                          </div>
+                          <ChevronRight size={16} style={{ color: selectedDocId === rgp.rgpNo ? 'var(--accent-color)' : 'var(--text-light)' }} />
+                        </div>
+                      ))
+                    )
+                  )}
                 </div>
-                {oldDoriSyncMsg && (
-                  <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '600', color: '#059669' }}>
-                    {oldDoriSyncMsg}
+              </div>
+
+              {/* RIGHT COLUMN: Document Detail & Re-download panel */}
+              <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 4px 20px rgba(0,0,0,0.01)', minHeight: '500px' }}>
+                {selectedDoc ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+
+                    {/* Upper Metadata area */}
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
+                        <div>
+                          <h3 style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)' }}>
+                            {activeSubTab === 'po' ? selectedDoc.poNumber :
+                              activeSubTab === 'zip' || activeSubTab === 'dori' ? `Lot: ${selectedDoc.Lot_Number}` :
+                                selectedDoc.rgpNo}
+                          </h3>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginTop: '6px', fontSize: '13px', color: 'var(--text-muted)' }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <Calendar size={14} />
+                              {activeSubTab === 'po' ? selectedDoc.date :
+                                activeSubTab === 'zip' ? (selectedDoc.Date_of_Issue || selectedDoc.Saved_At) :
+                                  activeSubTab === 'dori' ? (selectedDoc.Issue_Date || selectedDoc.Timestamp) :
+                                    selectedDoc.date}
+                            </span>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <User size={14} />
+                              Supervisor: {activeSubTab === 'po' ? (selectedDoc.supervisorName || selectedDoc.supervisor || selectedDoc.Supervisor || selectedDoc.approvedBy || selectedDoc.preparedBy || 'N/A') :
+                                activeSubTab === 'zip' || activeSubTab === 'dori' ? (selectedDoc.Supervisor || 'N/A') :
+                                  (selectedDoc.preparedBy || 'N/A')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div style={{
+                          padding: '6px 14px',
+                          borderRadius: '30px',
+                          fontSize: '12px',
+                          fontWeight: '700',
+                          background: 'rgba(16, 185, 129, 0.08)',
+                          color: 'var(--success, #10b981)',
+                          border: '1.5px solid var(--success, #10b981)'
+                        }}>
+                          {activeSubTab === 'po' ? (selectedDoc.status || 'Issued') :
+                            activeSubTab === 'zip' || activeSubTab === 'dori' ? 'Approved' : 'Outward'}
+                        </div>
+                      </div>
+
+                      {/* Attributes Dashboard Grid */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                        <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>Article Style</div>
+                          <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)' }}>
+                            {activeSubTab === 'po' ? selectedDoc.designName :
+                              activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Style :
+                                selectedDoc.purpose}
+                          </div>
+                        </div>
+                        <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>
+                            {activeSubTab === 'rgp' ? 'Gate Pass Type' : 'Garment Category'}
+                          </div>
+                          <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)', textTransform: 'uppercase' }}>
+                            {activeSubTab === 'po' ? selectedDoc.designCategory :
+                              activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Garment_Type :
+                                selectedDoc.rgpType}
+                          </div>
+                        </div>
+                        <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>
+                            {activeSubTab === 'po' ? 'Grand Total' :
+                              activeSubTab === 'zip' ? 'Cutting Qty' :
+                                activeSubTab === 'dori' ? 'Total Pieces' : 'Items Count'}
+                          </div>
+                          <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)' }}>
+                            {activeSubTab === 'po' && `${currencySymbol} ${selectedDoc.total ? selectedDoc.total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00'}`}
+                            {activeSubTab === 'zip' && `${selectedDoc.Cutting_Qty || selectedDoc.Stitching_Issue_Qty || 0} Pcs`}
+                            {activeSubTab === 'dori' && `${selectedDoc.Total_Pieces || 0} Pcs`}
+                            {activeSubTab === 'rgp' && `${Array.isArray(selectedDoc.entries) ? selectedDoc.entries.length : 1} Line(s)`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Summary of Items list */}
+                      <h4 style={{ fontSize: '14px', fontWeight: '800', marginBottom: '10px', color: 'var(--text-main)' }}>Document Material Items</h4>
+                      <div style={{ border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', marginBottom: '24px' }}>
+                        <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                          <thead>
+                            <tr style={{ background: 'var(--bg-primary)', borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
+                              <th style={{ padding: '10px 14px' }}>#</th>
+                              <th style={{ padding: '10px 14px' }}>Description</th>
+                              <th style={{ padding: '10px 14px', textAlign: 'right' }}>Qty</th>
+                              <th style={{ padding: '10px 14px', textAlign: 'center' }}>UOM</th>
+                              {activeSubTab === 'po' && <th style={{ padding: '10px 14px', textAlign: 'right' }}>Rate</th>}
+                              {activeSubTab === 'po' && <th style={{ padding: '10px 14px', textAlign: 'right' }}>Amount</th>}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeSubTab === 'po' && (
+                              Array.isArray(selectedDoc.items) && selectedDoc.items.map((it, idx) => (
+                                <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                  <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                    {it.name} {it.description ? <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400' }}>({it.description})</span> : ''}
+                                  </td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>{it.qty}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'center', textTransform: 'uppercase' }}>{it.unit || 'PCS'}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>{currencySymbol} {it.price ? it.price.toFixed(2) : '0.00'}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: '600' }}>{currencySymbol} {(it.qty * it.price).toFixed(2)}</td>
+                                </tr>
+                              ))
+                            )}
+
+                            {activeSubTab === 'zip' && (
+                              activeMatrix && activeMatrix.rows ? (
+                                activeMatrix.rows.map((row, idx) => (
+                                  <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                    <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                    <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                      Zipper Trim - {row.color}
+                                      <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
+                                        Placement: {selectedDoc.Sticker || 'DEFAULT'} • Fabric: {selectedDoc.Fabric || 'N/A'}
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'right' }}>{row.totalPcs || 0}</td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
+                                  </tr>
+                                ))
+                              ) : (
+                                <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>1</td>
+                                  <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                    Zipper Trims (Lot Ref Matrix)
+                                    <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
+                                      Placement: {selectedDoc.Sticker || 'DEFAULT'} • Fabric: {selectedDoc.Fabric}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>{selectedDoc.Cutting_Qty || 0}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
+                                </tr>
+                              )
+                            )}
+
+                            {activeSubTab === 'dori' && (
+                              activeMatrix && activeMatrix.rows ? (
+                                activeMatrix.rows.map((row, idx) => {
+                                  let doriSelType = '';
+                                  try {
+                                    const sel = typeof selectedDoc.Dori_Selections === 'string'
+                                      ? JSON.parse(selectedDoc.Dori_Selections)
+                                      : selectedDoc.Dori_Selections;
+                                    if (sel && typeof sel === 'object' && sel[row.color]) {
+                                      doriSelType = sel[row.color];
+                                    }
+                                  } catch (_) { }
+                                  return (
+                                    <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                      <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                      <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                        {row.color}
+                                        {(doriSelType || selectedDoc.Fabric) && (
+                                          <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
+                                            {[doriSelType, selectedDoc.Fabric].filter(Boolean).join(' • ')}
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td style={{ padding: '10px 14px', textAlign: 'right' }}>{row.totalPcs || 0}</td>
+                                      <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
+                                    </tr>
+                                  );
+                                })
+                              ) : (
+                                <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>1</td>
+                                  <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                    {selectedDoc.Style || selectedDoc.Garment_Type || '—'}
+                                    {selectedDoc.Fabric && (
+                                      <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
+                                        {selectedDoc.Fabric}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>{selectedDoc.Total_Pieces || 0}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
+                                </tr>
+                              )
+                            )}
+
+                            {activeSubTab === 'rgp' && (
+                              Array.isArray(selectedDoc.entries) && selectedDoc.entries.map((it, idx) => (
+                                <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                  <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                  <td style={{ padding: '10px 14px', fontWeight: '600' }}>
+                                    {it.itemDesc || `Lot No Reference: ${it.lotNo}`}
+                                    {it.lotNo && it.itemDesc ? <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400' }}> (Lot: {it.lotNo})</span> : ''}
+                                  </td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>{it.qty1}</td>
+                                  <td style={{ padding: '10px 14px', textAlign: 'center', textTransform: 'uppercase' }}>{it.uom || 'PCS'}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Compile and Download Button */}
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        if (activeSubTab === 'po') handleDownloadPO(selectedDoc);
+                        else if (activeSubTab === 'zip') handleDownloadZipPO(selectedDoc);
+                        else if (activeSubTab === 'dori') handleDownloadDoriPO(selectedDoc);
+                        else handleDownloadRGP(selectedDoc);
+                      }}
+                      disabled={downloadingId === (
+                        activeSubTab === 'po' ? selectedDoc.poNumber :
+                          activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Lot_Number :
+                            selectedDoc.rgpNo
+                      )}
+                      style={{
+                        width: '100%',
+                        padding: '14px',
+                        borderRadius: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        fontSize: '15px',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {downloadingId === (
+                        activeSubTab === 'po' ? selectedDoc.poNumber :
+                          activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Lot_Number :
+                            selectedDoc.rgpNo
+                      ) ? (
+                        <>
+                          <RefreshCw className="spin-animation" size={18} />
+                          <span>Generating PDF Document...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download size={18} />
+                          <span>Re-Download Document PDF</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: '12px' }}>
+                    <FileText size={48} style={{ opacity: 0.3 }} />
+                    <span>Select a document from the list to view details and re-download.</span>
                   </div>
                 )}
               </div>
-            )}
-
-            {/* Scrollable list */}
-            <div style={{ maxHeight: '550px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
-              {activeSubTab === 'po' && (
-                filteredPOs.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Purchase Orders found.</div>
-                ) : (
-                  filteredPOs.map(po => (
-                    <div
-                      key={po.poNumber}
-                      onClick={() => setSelectedDocId(po.poNumber)}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid',
-                        borderColor: selectedDocId === po.poNumber ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
-                        background: selectedDocId === po.poNumber ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === po.poNumber ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
-                          {po.poNumber}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
-                          {po.vendorName}
-                        </div>
-                      </div>
-                      <ChevronRight size={16} style={{ color: selectedDocId === po.poNumber ? 'var(--accent-color)' : 'var(--text-light)' }} />
-                    </div>
-                  ))
-                )
-              )}
-
-              {activeSubTab === 'zip' && (
-                filteredZipPOs.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Zip Purchase Orders found.</div>
-                ) : (
-                  filteredZipPOs.map(po => (
-                    <div
-                      key={po.Lot_Number}
-                      onClick={() => setSelectedDocId(po.Lot_Number)}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid',
-                        borderColor: selectedDocId === po.Lot_Number ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
-                        background: selectedDocId === po.Lot_Number ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === po.Lot_Number ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
-                          Lot No: {po.Lot_Number}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
-                          {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''}
-                        </div>
-                      </div>
-                      <ChevronRight size={16} style={{ color: selectedDocId === po.Lot_Number ? 'var(--accent-color)' : 'var(--text-light)' }} />
-                    </div>
-                  ))
-                )
-              )}
-
-              {activeSubTab === 'dori' && (
-                filteredDoriPOs.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Dori Purchase Orders found.</div>
-                ) : (
-                  filteredDoriPOs.map(po => {
-                    const uid = po._uid || po.Lot_Number;
-                    const isSelected = selectedDocId === uid;
-                    return (
-                      <div
-                        key={uid}
-                        onClick={() => setSelectedDocId(uid)}
-                        style={{
-                          padding: '12px 16px',
-                          borderRadius: '12px',
-                          border: '1.5px solid',
-                          borderColor: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
-                          background: isSelected ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <span style={{ fontWeight: '700', fontSize: '14px', color: isSelected ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
-                              Lot No: {po.Lot_Number}
-                            </span>
-                            {po.source === 'old_doori' && (
-                              <span style={{
-                                fontSize: '10px',
-                                fontWeight: '800',
-                                padding: '1px 6px',
-                                borderRadius: '6px',
-                                background: '#fef3c7',
-                                color: '#b45309',
-                                border: '1px solid #fde68a'
-                              }}>
-                                OLD DORI
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
-                            {po.Garment_Type} {po.Supervisor ? `• ${po.Supervisor}` : ''} {po.Issue_Date ? `• ${po.Issue_Date}` : ''}
-                          </div>
-                        </div>
-                        <ChevronRight size={16} style={{ color: isSelected ? 'var(--accent-color)' : 'var(--text-light)', flexShrink: 0 }} />
-                      </div>
-                    );
-                  })
-                )
-              )}
-
-              {activeSubTab === 'rgp' && (
-                filteredRGPs.length === 0 ? (
-                  <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>No Returnable Gate Passes found.</div>
-                ) : (
-                  filteredRGPs.map(rgp => (
-                    <div
-                      key={rgp.rgpNo}
-                      onClick={() => setSelectedDocId(rgp.rgpNo)}
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid',
-                        borderColor: selectedDocId === rgp.rgpNo ? 'var(--accent-color, #6366f1)' : 'var(--border-color, #e2e8f0)',
-                        background: selectedDocId === rgp.rgpNo ? 'var(--accent-light, rgba(99, 102, 241, 0.04))' : 'var(--bg-secondary, #ffffff)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: '700', fontSize: '14px', color: selectedDocId === rgp.rgpNo ? 'var(--accent-color, #6366f1)' : 'var(--text-main)' }}>
-                          {rgp.rgpNo}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
-                          {rgp.vendor} ({rgp.rgpType})
-                        </div>
-                      </div>
-                      <ChevronRight size={16} style={{ color: selectedDocId === rgp.rgpNo ? 'var(--accent-color)' : 'var(--text-light)' }} />
-                    </div>
-                  ))
-                )
-              )}
             </div>
-          </div>
-
-          {/* RIGHT COLUMN: Document Detail & Re-download panel */}
-          <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 4px 20px rgba(0,0,0,0.01)', minHeight: '500px' }}>
-            {selectedDoc ? (
-              <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
-
-                {/* Upper Metadata area */}
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
-                    <div>
-                      <h3 style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)' }}>
-                        {activeSubTab === 'po' ? selectedDoc.poNumber :
-                          activeSubTab === 'zip' || activeSubTab === 'dori' ? `Lot: ${selectedDoc.Lot_Number}` :
-                            selectedDoc.rgpNo}
-                      </h3>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginTop: '6px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Calendar size={14} />
-                          {activeSubTab === 'po' ? selectedDoc.date :
-                            activeSubTab === 'zip' ? (selectedDoc.Date_of_Issue || selectedDoc.Saved_At) :
-                              activeSubTab === 'dori' ? (selectedDoc.Issue_Date || selectedDoc.Timestamp) :
-                                selectedDoc.date}
-                        </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <User size={14} />
-                          Supervisor: {activeSubTab === 'po' ? (selectedDoc.supervisorName || selectedDoc.supervisor || selectedDoc.Supervisor || selectedDoc.approvedBy || selectedDoc.preparedBy || 'N/A') :
-                            activeSubTab === 'zip' || activeSubTab === 'dori' ? (selectedDoc.Supervisor || 'N/A') :
-                              (selectedDoc.preparedBy || 'N/A')}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div style={{
-                      padding: '6px 14px',
-                      borderRadius: '30px',
-                      fontSize: '12px',
-                      fontWeight: '700',
-                      background: 'rgba(16, 185, 129, 0.08)',
-                      color: 'var(--success, #10b981)',
-                      border: '1.5px solid var(--success, #10b981)'
-                    }}>
-                      {activeSubTab === 'po' ? (selectedDoc.status || 'Issued') :
-                        activeSubTab === 'zip' || activeSubTab === 'dori' ? 'Approved' : 'Outward'}
-                    </div>
-                  </div>
-
-                  {/* Attributes Dashboard Grid */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
-                    <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>Article Style</div>
-                      <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)' }}>
-                        {activeSubTab === 'po' ? selectedDoc.designName :
-                          activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Style :
-                            selectedDoc.purpose}
-                      </div>
-                    </div>
-                    <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>
-                        {activeSubTab === 'rgp' ? 'Gate Pass Type' : 'Garment Category'}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)', textTransform: 'uppercase' }}>
-                        {activeSubTab === 'po' ? selectedDoc.designCategory :
-                          activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Garment_Type :
-                            selectedDoc.rgpType}
-                      </div>
-                    </div>
-                    <div style={{ padding: '14px', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', textTransform: 'uppercase' }}>
-                        {activeSubTab === 'po' ? 'Grand Total' :
-                          activeSubTab === 'zip' ? 'Cutting Qty' :
-                            activeSubTab === 'dori' ? 'Total Pieces' : 'Items Count'}
-                      </div>
-                      <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: 'var(--text-main)' }}>
-                        {activeSubTab === 'po' && `${currencySymbol} ${selectedDoc.total ? selectedDoc.total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '0.00'}`}
-                        {activeSubTab === 'zip' && `${selectedDoc.Cutting_Qty || selectedDoc.Stitching_Issue_Qty || 0} Pcs`}
-                        {activeSubTab === 'dori' && `${selectedDoc.Total_Pieces || 0} Pcs`}
-                        {activeSubTab === 'rgp' && `${Array.isArray(selectedDoc.entries) ? selectedDoc.entries.length : 1} Line(s)`}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Summary of Items list */}
-                  <h4 style={{ fontSize: '14px', fontWeight: '800', marginBottom: '10px', color: 'var(--text-main)' }}>Document Material Items</h4>
-                  <div style={{ border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', marginBottom: '24px' }}>
-                    <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                      <thead>
-                        <tr style={{ background: 'var(--bg-primary)', borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                          <th style={{ padding: '10px 14px' }}>#</th>
-                          <th style={{ padding: '10px 14px' }}>Description</th>
-                          <th style={{ padding: '10px 14px', textAlign: 'right' }}>Qty</th>
-                          <th style={{ padding: '10px 14px', textAlign: 'center' }}>UOM</th>
-                          {activeSubTab === 'po' && <th style={{ padding: '10px 14px', textAlign: 'right' }}>Rate</th>}
-                          {activeSubTab === 'po' && <th style={{ padding: '10px 14px', textAlign: 'right' }}>Amount</th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeSubTab === 'po' && (
-                          Array.isArray(selectedDoc.items) && selectedDoc.items.map((it, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                              <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                {it.name} {it.description ? <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400' }}>({it.description})</span> : ''}
-                              </td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right' }}>{it.qty}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'center', textTransform: 'uppercase' }}>{it.unit || 'PCS'}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right' }}>{currencySymbol} {it.price ? it.price.toFixed(2) : '0.00'}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: '600' }}>{currencySymbol} {(it.qty * it.price).toFixed(2)}</td>
-                            </tr>
-                          ))
-                        )}
-
-                        {activeSubTab === 'zip' && (
-                          activeMatrix && activeMatrix.rows ? (
-                            activeMatrix.rows.map((row, idx) => (
-                              <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                                <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                  Zipper Trim - {row.color}
-                                  <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
-                                    Placement: {selectedDoc.Sticker || 'DEFAULT'} • Fabric: {selectedDoc.Fabric || 'N/A'}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '10px 14px', textAlign: 'right' }}>{row.totalPcs || 0}</td>
-                                <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>1</td>
-                              <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                Zipper Trims (Lot Ref Matrix)
-                                <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
-                                  Placement: {selectedDoc.Sticker || 'DEFAULT'} • Fabric: {selectedDoc.Fabric}
-                                </span>
-                              </td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right' }}>{selectedDoc.Cutting_Qty || 0}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
-                            </tr>
-                          )
-                        )}
-
-                        {activeSubTab === 'dori' && (
-                          activeMatrix && activeMatrix.rows ? (
-                            activeMatrix.rows.map((row, idx) => (
-                              <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                                <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                  Drawstring (Dori) - {row.color}
-                                  <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
-                                    Placements: {(() => {
-                                      try {
-                                        return selectedDoc.Selected_Placements ? JSON.parse(selectedDoc.Selected_Placements).join(', ') : 'DEFAULT';
-                                      } catch (_) {
-                                        return selectedDoc.Selected_Placements || 'DEFAULT';
-                                      }
-                                    })()}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '10px 14px', textAlign: 'right' }}>{row.totalPcs || 0}</td>
-                                <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>1</td>
-                              <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                Drawstrings (Dori Purcharge Orders Matrix)
-                                <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>
-                                  Placements: {(() => {
-                                    try {
-                                      return selectedDoc.Selected_Placements ? JSON.parse(selectedDoc.Selected_Placements).join(', ') : 'DEFAULT';
-                                    } catch (_) {
-                                      return selectedDoc.Selected_Placements || 'DEFAULT';
-                                    }
-                                  })()}
-                                </span>
-                              </td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right' }}>{selectedDoc.Total_Pieces || 0}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'center' }}>PCS</td>
-                            </tr>
-                          )
-                        )}
-
-                        {activeSubTab === 'rgp' && (
-                          Array.isArray(selectedDoc.entries) && selectedDoc.entries.map((it, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                              <td style={{ padding: '10px 14px', fontWeight: '600' }}>
-                                {it.itemDesc || `Lot No Reference: ${it.lotNo}`}
-                                {it.lotNo && it.itemDesc ? <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400' }}> (Lot: {it.lotNo})</span> : ''}
-                              </td>
-                              <td style={{ padding: '10px 14px', textAlign: 'right' }}>{it.qty1}</td>
-                              <td style={{ padding: '10px 14px', textAlign: 'center', textTransform: 'uppercase' }}>{it.uom || 'PCS'}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Compile and Download Button */}
-                <button
-                  className="btn btn-primary"
-                  onClick={() => {
-                    if (activeSubTab === 'po') handleDownloadPO(selectedDoc);
-                    else if (activeSubTab === 'zip') handleDownloadZipPO(selectedDoc);
-                    else if (activeSubTab === 'dori') handleDownloadDoriPO(selectedDoc);
-                    else handleDownloadRGP(selectedDoc);
-                  }}
-                  disabled={downloadingId === (
-                    activeSubTab === 'po' ? selectedDoc.poNumber :
-                      activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Lot_Number :
-                        selectedDoc.rgpNo
-                  )}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    borderRadius: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '10px',
-                    fontSize: '15px',
-                    fontWeight: '700',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {downloadingId === (
-                    activeSubTab === 'po' ? selectedDoc.poNumber :
-                      activeSubTab === 'zip' || activeSubTab === 'dori' ? selectedDoc.Lot_Number :
-                        selectedDoc.rgpNo
-                  ) ? (
-                    <>
-                      <RefreshCw className="spin-animation" size={18} />
-                      <span>Generating PDF Document...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download size={18} />
-                      <span>Re-Download Document PDF</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: '12px' }}>
-                <FileText size={48} style={{ opacity: 0.3 }} />
-                <span>Select a document from the list to view details and re-download.</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+          )}
         </>
       )}
 

@@ -1286,114 +1286,39 @@ export default function ExtraMaterialIssueView({
       }
     }
 
-    const voucherId = `EMI-WO-${Date.now().toString().slice(-6)}`;
-    const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-    const issuedPayloadItems = woItems.map(it => {
+    const confirmItems = woItems.map(it => {
       const mat = materials.find(m => String(m.id) === String(it.materialId));
-      const matCode = mat.itemCode || mat.item_code || mat.materialCode || mat.code || mat.id;
       const compName = (it.componentName || '').trim() || mat.category || 'Accessory';
       return {
-        materialId: mat.id,
-        materialCode: matCode,
-        itemCode: matCode,
-        materialName: mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name,
-        bomItemName: compName,
-        bomItemDetail: `Direct Extra Issue (Without BOM) - [${compName}]`,
-        totalRequired: parseFloat(it.extraQty),
-        unit: mat.unit || it.unit || 'Pcs',
-        multiplier: it.multiplier !== undefined && it.multiplier !== null && it.multiplier !== '' ? it.multiplier : 1,
-        multiplierOp: it.multiplierOp || 'multiply',
-        multiplierStr: String(it.multiplier || 1),
-        factor: computeEffectiveFactor(it.multiplier, it.multiplierOp).factor,
-        baseQty: it.baseQty,
-        reason: it.reason + (it.remarks ? ` - ${it.remarks}` : ''),
-        previouslyIssued: 0,
-        receiverDept: woReceiverDept.trim(),
-        receiverName: woReceiverName.trim()
+        item: {
+          bomItemName: compName,
+          unit: mat.unit || it.unit || 'Pcs'
+        },
+        mat: {
+          ...mat,
+          stock: parseFloat(mat.stock ?? mat.totalStock ?? 0)
+        },
+        extraQty: parseFloat(it.extraQty),
+        reason: it.reason + (it.remarks ? ` - ${it.remarks}` : '')
       };
     });
 
-    const extraRemarks = woItems.map(it => it.remarks || it.reason).filter(Boolean).join('; ');
-
-    if (onIssueMaterials) {
-      onIssueMaterials(
-        woLotId.trim(),
-        parseInt(woPieces, 10) || 100,
-        issuedPayloadItems,
-        false, // isReissue: false (Extra Material Issue)
-        personName.trim(),
-        woReceiverName.trim(),
-        woReceiverDept.trim(),
-        true, // isWithoutBom
-        voucherId, // customId
-        extraRemarks // remarks
-      );
-    }
-
-    saveExtraMaterialIssueToDb({
-      voucherId,
-      lotId: woLotId.trim(),
-      style: woLotStyle.trim() || 'Floor Issue',
-      brand: woBrand.trim() || 'Mohit Hosiery',
-      category: woCategory.trim() || 'Extra Material Issue',
-      season: 'Current',
-      pieces: parseInt(woPieces, 10) || 100,
-      personName: personName.trim(),
-      receiverName: woReceiverName.trim(),
-      receiverDept: woReceiverDept.trim(),
-      issueDate: issueDateStr,
-      status: 'Issued',
+    setConfirmIssueModal({
       isWithoutBom: true,
-      remarks: extraRemarks,
-      isReissue: false,
-      is_reissue: 0,
-      items: issuedPayloadItems.map(it => ({
-        ...it,
-        baseQty: 0,
-        issuePercentage: 100,
-        maxAllowedQty: 0,
-        excessQty: it.totalRequired,
-        exceedsLimit: false
-      }))
-    });
-
-    setPrintSlipData({
-      voucherId,
-      issueDate: issueDateStr,
-      lotId: woLotId.trim(),
-      design: {
+      isSingle: false,
+      items: confirmItems,
+      selectedDesign: {
         id: woLotId.trim(),
         style: woLotStyle.trim() || 'Floor Issue',
         brand: woBrand.trim() || 'Mohit Hosiery',
-        category: woCategory.trim() || 'Floor Requisition'
+        category: woCategory.trim() || 'Extra Material Issue'
       },
       pieces: parseInt(woPieces, 10) || 100,
       personName: personName.trim(),
       receiverName: woReceiverName.trim(),
       receiverDept: woReceiverDept.trim(),
-      items: issuedPayloadItems,
-      isWithoutBom: true
+      woItemsSnapshot: woItems.map(it => ({ ...it }))
     });
-
-    setFormSuccess(`Successfully issued ${issuedPayloadItems.length} extra material item(s) Without BOM for Lot #${woLotId.trim()}! Voucher: ${voucherId}`);
-
-    setWoItems([
-      {
-        id: Date.now(),
-        componentName: 'Label',
-        materialId: '',
-        baseQty: '',
-        multiplier: 1,
-        extraQty: '',
-        unit: 'Pcs',
-        reason: EXTRA_REASONS[0],
-        remarks: ''
-      }
-    ]);
-    setWoLotId('');
-    setWoReceiverName('');
-    setTimeout(() => setFormSuccess(''), 6000);
   };
 
   // ── Barcode Scanner State & Handlers ─────────────────────────────────────
@@ -2761,7 +2686,121 @@ export default function ExtraMaterialIssueView({
   // Execute Issue after User Confirms in Modal
   const handleExecuteConfirmedIssue = () => {
     if (!confirmIssueModal) return;
-    const { isSingle, singleIdx, items, selectedDesign: design, pieces: pcs, personName: pName, receiverName: rName, receiverDept: rDept } = confirmIssueModal;
+    const { isWithoutBom, woItemsSnapshot, isSingle, singleIdx, items, selectedDesign: design, pieces: pcs, personName: pName, receiverName: rName, receiverDept: rDept } = confirmIssueModal;
+
+    if (isWithoutBom) {
+      const voucherId = `EMI-WO-${Date.now().toString().slice(-6)}`;
+      const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      const snapshot = woItemsSnapshot || [];
+
+      const issuedPayloadItems = snapshot.map(it => {
+        const mat = materials.find(m => String(m.id) === String(it.materialId)) || {};
+        const matCode = mat.itemCode || mat.item_code || mat.materialCode || mat.code || mat.id;
+        const compName = (it.componentName || '').trim() || mat.category || 'Accessory';
+        return {
+          materialId: mat.id,
+          materialCode: matCode,
+          itemCode: matCode,
+          materialName: mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name,
+          bomItemName: compName,
+          bomItemDetail: `Direct Extra Issue (Without BOM) - [${compName}]`,
+          totalRequired: parseFloat(it.extraQty),
+          unit: mat.unit || it.unit || 'Pcs',
+          multiplier: it.multiplier !== undefined && it.multiplier !== null && it.multiplier !== '' ? it.multiplier : 1,
+          multiplierOp: it.multiplierOp || 'multiply',
+          multiplierStr: String(it.multiplier || 1),
+          factor: computeEffectiveFactor(it.multiplier, it.multiplierOp).factor,
+          baseQty: it.baseQty,
+          reason: it.reason + (it.remarks ? ` - ${it.remarks}` : ''),
+          previouslyIssued: 0,
+          receiverDept: rDept,
+          receiverName: rName
+        };
+      });
+
+      const extraRemarks = snapshot.map(it => it.remarks || it.reason).filter(Boolean).join('; ');
+
+      if (onIssueMaterials) {
+        onIssueMaterials(
+          design.id,
+          pcs,
+          issuedPayloadItems,
+          false,
+          pName,
+          rName,
+          rDept,
+          true,
+          voucherId,
+          extraRemarks
+        );
+      }
+
+      saveExtraMaterialIssueToDb({
+        voucherId,
+        lotId: design.id,
+        style: design.style || 'Floor Issue',
+        brand: design.brand || 'Mohit Hosiery',
+        category: design.category || 'Extra Material Issue',
+        season: 'Current',
+        pieces: pcs,
+        personName: pName,
+        receiverName: rName,
+        receiverDept: rDept,
+        issueDate: issueDateStr,
+        status: 'Issued',
+        isWithoutBom: true,
+        remarks: extraRemarks,
+        isReissue: false,
+        is_reissue: 0,
+        items: issuedPayloadItems.map(it => ({
+          ...it,
+          baseQty: 0,
+          issuePercentage: 100,
+          maxAllowedQty: 0,
+          excessQty: it.totalRequired,
+          exceedsLimit: false
+        }))
+      });
+
+      setPrintSlipData({
+        voucherId,
+        issueDate: issueDateStr,
+        lotId: design.id,
+        design: {
+          id: design.id,
+          style: design.style || 'Floor Issue',
+          brand: design.brand || 'Mohit Hosiery',
+          category: design.category || 'Floor Requisition'
+        },
+        pieces: pcs,
+        personName: pName,
+        receiverName: rName,
+        receiverDept: rDept,
+        items: issuedPayloadItems,
+        isWithoutBom: true
+      });
+
+      setFormSuccess(`Successfully issued ${issuedPayloadItems.length} extra material item(s) Without BOM for Lot #${design.id}! Voucher: ${voucherId}`);
+
+      setWoItems([
+        {
+          id: Date.now(),
+          componentName: 'Label',
+          materialId: '',
+          baseQty: '',
+          multiplier: 1,
+          extraQty: '',
+          unit: 'Pcs',
+          reason: EXTRA_REASONS[0],
+          remarks: ''
+        }
+      ]);
+      setWoLotId('');
+      setWoReceiverName('');
+      setConfirmIssueModal(null);
+      setTimeout(() => setFormSuccess(''), 6000);
+      return;
+    }
 
     const voucherId = `EMI-${Date.now().toString().slice(-6)}`;
     const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -9405,7 +9444,9 @@ export default function ExtraMaterialIssueView({
               }}>
                 <CheckCircle2 size={15} style={{ flexShrink: 0, color: '#16a34a' }} />
                 <span>
-                  All items are within standard allowable limits (&le; 1.0%). On confirmation, inventory stock will be deducted immediately, saved to database, and an issue receipt voucher will be generated.
+                  {confirmIssueModal.isWithoutBom
+                    ? 'Direct Extra Issue (Without BOM): On confirmation, inventory stock will be deducted immediately, saved to database, and the printable issue slip will open.'
+                    : 'All items are within standard allowable limits (≤ 1.0%). On confirmation, inventory stock will be deducted immediately, saved to database, and an issue receipt voucher will be generated.'}
                 </span>
               </div>
             </div>

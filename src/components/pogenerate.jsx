@@ -1628,17 +1628,21 @@ export const generateIssuePdf = async (matrix, {
 
         doc.rect(brandSupervisorX + dateItemW, fieldsY + (fieldH * 2), dateItemW, fieldH);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-        doc.text('SUPERVISOR : ', brandSupervisorX + dateItemW + 4, fieldsY + (fieldH * 2) + 12);
+        const supLabel = 'SUPERVISOR :';
+        doc.text(supLabel, brandSupervisorX + dateItemW + 4, fieldsY + (fieldH * 2) + 12);
+        const supValOffset = Math.max(68, doc.getTextWidth(supLabel) + 8);
         doc.setFont('helvetica', 'normal');
-        doc.text(cleanString(supervisor ?? '________'), brandSupervisorX + dateItemW + 65, fieldsY + (fieldH * 2) + 12);
+        doc.text(cleanString(supervisor ?? '________'), brandSupervisorX + dateItemW + supValOffset, fieldsY + (fieldH * 2) + 12);
 
         // Line 4: SUPPLIER
         const supplierY = fieldsY + (fieldH * 3);
         doc.rect(brandSupervisorX, supplierY, contentWidth, fieldH);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-        doc.text('SUPPLIER :', brandSupervisorX + 4, supplierY + 12);
+        const supplierLabel = 'SUPPLIER :';
+        doc.text(supplierLabel, brandSupervisorX + 4, supplierY + 12);
+        const supplierValOffset = Math.max(60, doc.getTextWidth(supplierLabel) + 8);
         doc.setFont('helvetica', 'normal');
-        doc.text(cleanString(supplier || matrix.supplier || '________'), brandSupervisorX + 55, supplierY + 12);
+        doc.text(cleanString(supplier || matrix.supplier || '________'), brandSupervisorX + supplierValOffset, supplierY + 12);
 
         const dividingLineY = fieldsY + (fieldH * 4) + 4;
         doc.setLineWidth(1.5);
@@ -1825,9 +1829,34 @@ export const generateIssuePdf = async (matrix, {
         doc.setFontSize(8);
         doc.text('• LEFT QR: Scan when material enters the gate - updates Gate Entry Person & Date', centerX, instructionsY + 12, { align: 'center' });
         doc.text('• RIGHT QR: Scan when material is received - updates Material Received status & Date', centerX, instructionsY + 24, { align: 'center' });
+
+        // Supplier Entry QR centered right above Previous Order / Pending Status boxes (same 85x85 size as upper scanners)
+        const supplierQRSize = 85;
+        const supplierQRX = CM + (contentWidth - supplierQRSize) / 2;
+        const supplierQRY = pendingBoxY - supplierQRSize - 8;
+
+        doc.setDrawColor(0);
+        doc.setTextColor(0);
+        doc.setLineWidth(line);
+        doc.rect(supplierQRX, supplierQRY, supplierQRSize, supplierQRSize);
+
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+        doc.text('SCAN FOR', supplierQRX + supplierQRSize / 2, supplierQRY + 10, { align: 'center' });
+        doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + 20, { align: 'center' });
+
+        if (qrCodes && qrCodes.supplierEntry.image) {
+            doc.addImage(qrCodes.supplierEntry.image, 'PNG', supplierQRX + 8, supplierQRY + 24, supplierQRSize - 16, supplierQRSize - 33);
+        } else {
+            doc.rect(supplierQRX + 8, supplierQRY + 24, supplierQRSize - 16, supplierQRSize - 33);
+            doc.setFontSize(6);
+            doc.text('QR CODE', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 5, { align: 'center' });
+            doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 15, { align: 'center' });
+        }
     };
 
-    const signatureSectionHeight = 120;
+    // Total reserved bottom height: 130 (signatures/instructions) + 55 (prev/pending) + 85 (supplier QR) + 8 (gap) + 10 (margin) = 288pt
+    const footerReservedBottom = 288;
+    const footerMaxContentY = H - footerReservedBottom;
 
     // Precalculate all rows and totals for the table
     const tableRows = [];
@@ -1891,6 +1920,7 @@ export const generateIssuePdf = async (matrix, {
             doc.addPage();
         }
 
+        const copyStartPage = doc.getNumberOfPages();
         const { CM, contentWidth, breakdownStartY } = drawHeader(copy.label);
 
         let finalContentY = breakdownStartY;
@@ -1915,13 +1945,13 @@ export const generateIssuePdf = async (matrix, {
                     formatPlainNumber(totalZipCost)
                 ]];
                 colStyles = {
-                    0: { cellWidth: 120, halign: 'left' },
-                    1: { cellWidth: 120, halign: 'left' },
-                    2: { cellWidth: 70, halign: 'center' },
-                    3: { cellWidth: 80, halign: 'center' },
+                    0: { cellWidth: 105, halign: 'left' },
+                    1: { cellWidth: 107, halign: 'left' },
+                    2: { cellWidth: 88, halign: 'center' },
+                    3: { cellWidth: 72, halign: 'center' },
                     4: { cellWidth: 60, halign: 'center' },
-                    5: { cellWidth: 50, halign: 'center' },
-                    6: { cellWidth: 50, halign: 'right' }
+                    5: { cellWidth: 52, halign: 'center' },
+                    6: { cellWidth: 63, halign: 'right' }
                 };
             } else {
                 // Without Rate Copy: Strictly excludes PRICE and TOTAL
@@ -1938,8 +1968,8 @@ export const generateIssuePdf = async (matrix, {
                     formatPlainNumber(grandTotalQuantity)
                 ]];
                 colStyles = {
-                    0: { cellWidth: 150, halign: 'left' },
-                    1: { cellWidth: 150, halign: 'left' },
+                    0: { cellWidth: 148, halign: 'left' },
+                    1: { cellWidth: 149, halign: 'left' },
                     2: { cellWidth: 85, halign: 'center' },
                     3: { cellWidth: 95, halign: 'center' },
                     4: { cellWidth: 70, halign: 'center' }
@@ -1953,7 +1983,7 @@ export const generateIssuePdf = async (matrix, {
                 startY: breakdownStartY,
                 theme: 'grid',
                 tableWidth: contentWidth,
-                margin: { top: breakdownStartY, left: CM, right: CM, bottom: 50 },
+                margin: { top: breakdownStartY, left: CM, right: CM, bottom: footerReservedBottom },
                 pageBreak: 'auto',
                 styles: {
                     font: 'helvetica',
@@ -1988,9 +2018,8 @@ export const generateIssuePdf = async (matrix, {
                 // Header (26pt) + items (N * 18pt) + space before line (6pt) + space below line (18pt) + bottom margin (16pt)
                 const summaryBoxHeight = 26 + (summaryData.length * rowHeight) + 6 + 18 + 16;
 
-                if (finalContentY + summaryBoxHeight > H - signatureSectionHeight - 20) {
+                if (finalContentY + summaryBoxHeight > footerMaxContentY) {
                     doc.addPage();
-                    drawHeader(copy.label);
                     finalContentY = breakdownStartY;
                 }
 
@@ -2035,31 +2064,9 @@ export const generateIssuePdf = async (matrix, {
                 doc.text(`${grandTotalQuantity.toLocaleString()}`, summaryBoxX + summaryBoxWidth - 20, grandTotalY, { align: 'right' });
 
                 finalContentY = summaryBoxY + summaryBoxHeight + 14;
-
-                // ADD SUPPLIER QR BELOW THE SUMMARY BOX
-                const supplierQRSize = 75;
-                const supplierQRX = CM + (contentWidth - supplierQRSize) / 2;
-                const supplierQRY = finalContentY + 6;
-
-                doc.setDrawColor(0);
-                doc.setTextColor(0);
-                doc.setLineWidth(line);
-                doc.rect(supplierQRX, supplierQRY, supplierQRSize, supplierQRSize);
-
-                doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
-                doc.text('SCAN FOR', supplierQRX + supplierQRSize / 2, supplierQRY + 10, { align: 'center' });
-                doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + 19, { align: 'center' });
-
-                if (qrCodes && qrCodes.supplierEntry.image) {
-                    doc.addImage(qrCodes.supplierEntry.image, 'PNG', supplierQRX + 8, supplierQRY + 23, supplierQRSize - 16, supplierQRSize - 31);
-                } else {
-                    doc.rect(supplierQRX + 8, supplierQRY + 23, supplierQRSize - 16, supplierQRSize - 31);
-                    doc.setFontSize(6);
-                    doc.text('QR CODE', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 5, { align: 'center' });
-                    doc.text('SUPPLIER ENTRY', supplierQRX + supplierQRSize / 2, supplierQRY + supplierQRSize / 2 + 15, { align: 'center' });
-                }
-
-                finalContentY = supplierQRY + supplierQRSize + 14;
+            } else if (finalContentY > footerMaxContentY) {
+                doc.addPage();
+                finalContentY = breakdownStartY;
             }
 
         } else {
@@ -2068,8 +2075,15 @@ export const generateIssuePdf = async (matrix, {
             finalContentY = breakdownStartY + 30;
         }
 
-        // Draw final footer with signatures and QR instructions for this copy
-        drawFooterWithSignatures();
+        // Draw header (for any overflow pages) and full footer (all scanners, previous details, pending status, signatures) on EVERY page of this copy
+        const copyEndPage = doc.getNumberOfPages();
+        for (let p = copyStartPage; p <= copyEndPage; p++) {
+            doc.setPage(p);
+            if (p > copyStartPage) {
+                drawHeader(copy.label);
+            }
+            drawFooterWithSignatures();
+        }
     });
 
     // Number all pages at the end: Page X of Y

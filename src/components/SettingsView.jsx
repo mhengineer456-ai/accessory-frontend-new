@@ -233,6 +233,73 @@ export default function SettingsView({
   const [accToDelete, setAccToDelete] = useState(null);
   const [designerToDelete, setDesignerToDelete] = useState(null);
 
+  // Manual Scan & Close PO (Missed QR Scan Recovery) State
+  const [manualScanType, setManualScanType] = useState('zip'); // 'zip' | 'dori' | 'po' | 'rgp'
+  const [manualScanRecords, setManualScanRecords] = useState([]);
+  const [loadingManualScan, setLoadingManualScan] = useState(false);
+  const [manualScanSearch, setManualScanSearch] = useState('');
+  const [manualScanFilter, setManualScanFilter] = useState('pending'); // 'pending' | 'all'
+  const [manualScanModal, setManualScanModal] = useState(null);
+  const [savingManualScan, setSavingManualScan] = useState(false);
+  const [manualScanMsg, setManualScanMsg] = useState('');
+
+  const fetchManualScanRecords = async (type = manualScanType) => {
+    try {
+      setLoadingManualScan(true);
+      setManualScanRecords([]);
+      const res = await fetch(`${getBackendUrl()}/api/manual-close-scan/list?type=${encodeURIComponent(type)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setManualScanRecords(Array.isArray(data?.records) ? data.records : []);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch manual scan records:', err);
+    } finally {
+      setLoadingManualScan(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchManualScanRecords(manualScanType);
+  }, [manualScanType]);
+
+  const handleManualScanSubmit = async (e) => {
+    e.preventDefault();
+    if (!manualScanModal) return;
+    const cleanName = String(manualScanModal.personName || '').trim();
+    if (!cleanName) {
+      alert('Please enter Person Name.');
+      return;
+    }
+    try {
+      setSavingManualScan(true);
+      const res = await fetch(`${getBackendUrl()}/api/manual-close-scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          docType: manualScanModal.docType,
+          recordId: manualScanModal.recordId,
+          lotOrPoNo: manualScanModal.refNo,
+          personName: cleanName,
+          supplierName: manualScanModal.supplierName || '',
+          scanStage: manualScanModal.scanStage
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to update scan');
+      }
+      setManualScanMsg(data.message || 'Scanning marked done!');
+      setManualScanModal(null);
+      await fetchManualScanRecords(manualScanType);
+      setTimeout(() => setManualScanMsg(''), 5000);
+    } catch (err) {
+      alert('Error: ' + (err.message || err));
+    } finally {
+      setSavingManualScan(false);
+    }
+  };
+
   // Handle Add Vendor function
   const handleAddVendor = (e) => {
     e.preventDefault();
@@ -2529,6 +2596,276 @@ export default function SettingsView({
                   </tbody>
                 </table>
               </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Manual Scan & Close PO (Zip PO, Dori PO, Generate PO, RGP) */}
+      <div className="panel" style={{ marginTop: '24px', border: '1.5px solid rgba(2, 132, 199, 0.25)' }}>
+        <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+              <CheckCircle size={18} style={{ color: '#0284c7' }} />
+              Manual Scan & Close PO (Missed QR Scan Recovery)
+            </h3>
+            <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+              If a QR scan was missed for Zip PO, Dori PO, Generate PO, or RGP, enter the person name here to mark scanning done and close it.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => fetchManualScanRecords(manualScanType)}
+            disabled={loadingManualScan}
+            style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
+          >
+            <RefreshCw size={13} className={loadingManualScan ? 'spin-animation' : ''} />
+            Refresh
+          </button>
+        </div>
+
+        {/* Type Tabs + Search + Pending/All Filter */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {[
+              { id: 'zip', label: '⚡ Zip PO' },
+              { id: 'dori', label: '✂️ Dori PO' },
+              { id: 'po', label: '📄 Generate PO' },
+              { id: 'rgp', label: '🚚 RGP PO' }
+            ].map(t => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => { setManualScanType(t.id); setManualScanSearch(''); }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1.5px solid',
+                  borderColor: manualScanType === t.id ? '#0284c7' : 'var(--border-color)',
+                  background: manualScanType === t.id ? '#0284c7' : 'var(--bg-secondary)',
+                  color: manualScanType === t.id ? '#fff' : 'var(--text-main)',
+                  fontSize: '12.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', minWidth: '210px' }}>
+              <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                placeholder="Search Lot #, PO #, RGP #, Supplier..."
+                value={manualScanSearch}
+                onChange={e => setManualScanSearch(e.target.value)}
+                style={{ width: '100%', padding: '7px 10px 7px 30px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px' }}
+              />
+            </div>
+            <select
+              value={manualScanFilter}
+              onChange={e => setManualScanFilter(e.target.value)}
+              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', fontWeight: '600' }}
+            >
+              <option value="pending">Pending Scans Only</option>
+              <option value="all">All Records</option>
+            </select>
+          </div>
+        </div>
+
+        {manualScanMsg && (
+          <div style={{ marginBottom: '10px', padding: '8px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #6ee7b7', color: '#065f46', fontSize: '12.5px', fontWeight: '700' }}>
+            ✅ {manualScanMsg}
+          </div>
+        )}
+
+        {/* Inline / Popup Form when a row is selected */}
+        {manualScanModal && (
+          <form onSubmit={handleManualScanSubmit} style={{
+            marginBottom: '14px',
+            padding: '14px 16px',
+            borderRadius: '10px',
+            background: '#f0f9ff',
+            border: '1.5px solid #38bdf8',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+            gap: '12px'
+          }}>
+            <div style={{ minWidth: '160px' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1', textTransform: 'uppercase' }}>Selected Document</div>
+              <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a' }}>{manualScanModal.refNo}</div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '180px' }}>
+              <label style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1', textTransform: 'uppercase' }}>Person Name *</label>
+              <input
+                type="text"
+                required
+                placeholder="Enter name (e.g. Ansh)"
+                value={manualScanModal.personName}
+                onChange={e => setManualScanModal(prev => ({ ...prev, personName: e.target.value }))}
+                style={{ padding: '7px 10px', borderRadius: '7px', border: '1.5px solid #7dd3fc', fontSize: '13px', background: '#fff' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '190px' }}>
+              <label style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1', textTransform: 'uppercase' }}>Scan / Close Stage</label>
+              <select
+                value={manualScanModal.scanStage}
+                onChange={e => setManualScanModal(prev => ({ ...prev, scanStage: e.target.value }))}
+                style={{ padding: '7px 10px', borderRadius: '7px', border: '1.5px solid #7dd3fc', fontSize: '13px', background: '#fff', fontWeight: '600' }}
+              >
+                {(manualScanModal.docType === 'zip' || manualScanModal.docType === 'dori') && (
+                  <>
+                    <option value="all">All Scans Done (Gate + Receive + Supplier)</option>
+                    <option value="gate_entry">Gate Entry Only</option>
+                    <option value="material_in">Material Received Only</option>
+                    <option value="supplier_entry">Supplier Entry Only</option>
+                  </>
+                )}
+                {manualScanModal.docType === 'po' && (
+                  <>
+                    <option value="Received">Received (Scanning Done)</option>
+                    <option value="Gate In">Gate In</option>
+                    <option value="Closed">Closed</option>
+                  </>
+                )}
+                {manualScanModal.docType === 'rgp' && (
+                  <>
+                    <option value="rgp_return">Returned / Gate In (Close RGP)</option>
+                    <option value="rgp_entry">Dispatched / Gate Out</option>
+                  </>
+                )}
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="submit"
+                disabled={savingManualScan}
+                style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#0284c7', color: '#fff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer' }}
+              >
+                {savingManualScan ? 'Saving...' : 'Mark Scan Done'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setManualScanModal(null)}
+                style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontWeight: '600', fontSize: '12.5px', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Records Table */}
+        {(() => {
+          const q = manualScanSearch.toLowerCase().trim();
+          const rows = manualScanRecords.filter(r => {
+            if (manualScanFilter === 'pending') {
+              if (manualScanType === 'zip' || manualScanType === 'dori') {
+                if (r.Gate_Entry_Person && r.Material_Received_By && r.Supplier_Entry_Person) return false;
+              } else if (manualScanType === 'po') {
+                const st = String(r.status || '').toLowerCase();
+                if (st === 'received' || st === 'closed' || st === 'cancelled') return false;
+              } else if (manualScanType === 'rgp') {
+                const st = String(r.status || '').toLowerCase();
+                if (st === 'returned' || st === 'closed' || st === 'cancelled') return false;
+              }
+            }
+            if (!q) return true;
+            const hay = [
+              r.Lot_Number, r.po_number, r.poNumber, r.rgpNo,
+              r.Supplier_Name, r.vendorName, r.vendor, r.Supervisor, r.Style, r.lotNo
+            ].filter(Boolean).join(' ').toLowerCase();
+            return hay.includes(q);
+          }).slice(0, 80);
+
+          return (
+            <div className="custom-table-container" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+              <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                <thead>
+                  <tr>
+                    <th>Ref / Lot / PO #</th>
+                    <th>Supplier / Vendor</th>
+                    <th>Date</th>
+                    <th>Current Scan Status</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingManualScan ? (
+                    <tr><td colSpan={5} style={{ textAlign: 'center', padding: '18px' }}>Loading records...</td></tr>
+                  ) : rows.length === 0 ? (
+                    <tr><td colSpan={5} style={{ textAlign: 'center', padding: '18px', color: 'var(--text-muted)' }}>No matching records found.</td></tr>
+                  ) : rows.map((r, idx) => {
+                    const refNo = manualScanType === 'po'
+                      ? (r.poNumber || `#${r.id}`)
+                      : manualScanType === 'rgp'
+                        ? (r.rgpNo || `#${r.id}`)
+                        : (r.Lot_Number || r.po_number || `#${r.id}`);
+                    const supplier = r.Supplier_Name || r.vendorName || r.vendor || '—';
+                    const dateVal = r.Issue_Date || r.orderDate || r.date || '—';
+
+                    return (
+                      <tr key={r.id || idx}>
+                        <td style={{ fontWeight: '800' }}>{refNo}</td>
+                        <td>{supplier}</td>
+                        <td>{String(dateVal).split('T')[0]}</td>
+                        <td>
+                          {(manualScanType === 'zip' || manualScanType === 'dori') ? (
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '11px' }}>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.Gate_Entry_Person ? '#dcfce7' : '#fef3c7', color: r.Gate_Entry_Person ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Gate: {r.Gate_Entry_Person || 'Pending'}
+                              </span>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.Material_Received_By ? '#dcfce7' : '#fef3c7', color: r.Material_Received_By ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Recv: {r.Material_Received_By || 'Pending'}
+                              </span>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.Supplier_Entry_Person ? '#dcfce7' : '#fef3c7', color: r.Supplier_Entry_Person ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Sup: {r.Supplier_Entry_Person || 'Pending'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span style={{ padding: '2px 8px', borderRadius: '6px', background: '#f1f5f9', fontWeight: '700', fontSize: '11.5px' }}>
+                              {r.status || 'Pending'}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            onClick={() => setManualScanModal({
+                              docType: manualScanType,
+                              recordId: r.id,
+                              refNo,
+                              personName: currentUser?.name || '',
+                              supplierName: supplier !== '—' ? supplier : '',
+                              scanStage: manualScanType === 'po' ? 'Received' : manualScanType === 'rgp' ? 'rgp_return' : 'all'
+                            })}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: '7px',
+                              border: 'none',
+                              background: '#0284c7',
+                              color: '#fff',
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Close / Scan Done
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           );
         })()}

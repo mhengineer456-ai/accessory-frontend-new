@@ -2252,10 +2252,10 @@ export default function DesignView({
                       transition: 'all 0.15s ease'
                     }}
                   >
-                    <span>📋 Step 1: Select Needed Components</span>
+                    <span>📋 BOM Components &amp; Material Mapping</span>
                     <span style={{
-                      backgroundColor: formBomStep === 1 ? '#1d4ed8' : '#e2e8f0',
-                      color: formBomStep === 1 ? '#ffffff' : '#475569',
+                      backgroundColor: '#1d4ed8',
+                      color: '#ffffff',
                       padding: '2px 8px',
                       borderRadius: '12px',
                       fontSize: '11px',
@@ -2263,31 +2263,10 @@ export default function DesignView({
                     }}>
                       {bomItems.filter(b => b.status === 'Yes').length} Required
                     </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormBomStep(2)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '8px 18px',
-                      borderRadius: '8px',
-                      fontSize: '13.5px',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      border: formBomStep === 2 ? '2px solid #059669' : '1px solid #cbd5e1',
-                      backgroundColor: formBomStep === 2 ? '#ecfdf5' : '#ffffff',
-                      color: formBomStep === 2 ? '#047857' : '#64748b',
-                      boxShadow: formBomStep === 2 ? '0 2px 4px rgba(5,150,105,0.15)' : 'none',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <span>🔗 Step 2: Inventory Material Mapping</span>
                     <span style={{
-                      backgroundColor: formBomStep === 2 ? '#047857' : '#e2e8f0',
-                      color: formBomStep === 2 ? '#ffffff' : '#475569',
+                      backgroundColor: '#ecfdf5',
+                      color: '#047857',
+                      border: '1px solid #a7f3d0',
                       padding: '2px 8px',
                       borderRadius: '12px',
                       fontSize: '11px',
@@ -2399,33 +2378,15 @@ export default function DesignView({
                     color: '#1e40af'
                   }}>
                     <div>
-                      <strong>Part 1: Component Decisions</strong> — Select which accessories/components are required for this garment, enter the quantity per piece and specifications. Once decided, you can send directly for approval or proceed to Step 2 to map warehouse materials.
+                      <strong>Component Decisions &amp; Material Mapping</strong> — Select which accessories/components are required, enter quantity per piece and specifications, and map warehouse inventory materials directly in each row.
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setFormBomStep(2)}
-                      style={{
-                        padding: '5px 12px',
-                        backgroundColor: '#2563eb',
-                        color: '#fff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        fontSize: '12px',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        marginLeft: '12px'
-                      }}
-                    >
-                      Step 2: Map Materials ➔
-                    </button>
                   </div>
 
                   {/* Headers for Component Decisions */}
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: '2fr 1fr 1fr 3fr 0.4fr',
-                    gap: '12px',
+                    gridTemplateColumns: '1.5fr 0.9fr 0.8fr 2fr 2.6fr 0.4fr',
+                    gap: '10px',
                     marginBottom: '10px',
                     padding: '0 8px',
                     fontSize: '11px',
@@ -2438,18 +2399,20 @@ export default function DesignView({
                     <span style={{ textAlign: 'center' }}>Required Status</span>
                     <span>Qty/Piece</span>
                     <span>Description / Specification</span>
+                    <span>Material Mapping</span>
                     <span style={{ textAlign: 'right' }}>Remove</span>
                   </div>
 
                   {bomItems.map((bomRow, index) => {
                     const isYes = bomRow.status === 'Yes';
+                    const isMapped = !!bomRow.materialId;
                     return (
                       <div
                         key={index}
                         className="bom-builder-row animate-fade"
                         style={{
-                          gridTemplateColumns: '2fr 1fr 1fr 3fr 0.4fr',
-                          gap: '12px',
+                          gridTemplateColumns: '1.5fr 0.9fr 0.8fr 2fr 2.6fr 0.4fr',
+                          gap: '10px',
                           alignItems: 'center',
                           marginBottom: '8px',
                           padding: '8px 12px',
@@ -2506,6 +2469,69 @@ export default function DesignView({
                             onChange={(e) => handleBomChange(index, 'description', e.target.value)}
                             style={{ height: '36px', fontSize: '13px' }}
                           />
+                        </div>
+
+                        <div style={{ minWidth: 0 }}>
+                          {isYes ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <SearchableBomMaterialSelect
+                                  materials={materials}
+                                  value={bomRow.materialId || ''}
+                                  onChange={(val) => handleBomChange(index, 'materialId', val)}
+                                  bomRow={bomRow}
+                                  placeholder={`Map ${bomRow.name} material...`}
+                                />
+                              </div>
+                              {!isMapped ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const autoId = findMatchingMaterialId(bomRow, materials);
+                                    if (autoId) handleBomChange(index, 'materialId', autoId);
+                                  }}
+                                  className="btn btn-secondary btn-sm"
+                                  style={{
+                                    padding: '0 8px',
+                                    height: '36px',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    whiteSpace: 'nowrap',
+                                    color: '#059669',
+                                    borderColor: 'rgba(16, 185, 129, 0.4)',
+                                    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                                    flexShrink: 0
+                                  }}
+                                  title="Auto-match best material from inventory"
+                                >
+                                  ⚡ Auto
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleBomChange(index, 'materialId', '')}
+                                  className="btn btn-secondary btn-sm"
+                                  style={{
+                                    padding: '0 8px',
+                                    height: '36px',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    color: '#dc2626',
+                                    borderColor: '#fecaca',
+                                    backgroundColor: '#fef2f2',
+                                    flexShrink: 0
+                                  }}
+                                  title="Clear mapped material"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic' }}>
+                              Not Required
+                            </span>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

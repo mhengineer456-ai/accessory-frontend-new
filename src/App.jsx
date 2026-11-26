@@ -6,7 +6,7 @@ import {
   Layers, BarChart3, Settings as SettingsIcon, Sun, Moon,
   CheckCircle, AlertTriangle, Scissors,
   LogOut, X, ClipboardList, Shield, RotateCcw, ShieldCheck,
-  History, Bell, QrCode, Truck, Download, ChevronDown, ChevronRight, ArrowLeftRight, Menu,
+  History, Bell, QrCode, Truck, Download, ChevronDown, ChevronRight, ArrowLeft, ArrowLeftRight, Menu,
   PanelLeftClose, PanelLeftOpen, PanelLeft, Sparkles, Sliders, Boxes, PackageCheck, Scan, Barcode, Tag,
   FileSpreadsheet, Calculator, Disc, PackagePlus, Send
 } from 'lucide-react';
@@ -2811,9 +2811,9 @@ export default function App() {
                   <SettingsIcon size={18} />
                   <span className="sidebar-text">Setting</span>
                 </li>
-                <li className={`sidebar-item ${activeTab === 're_download' ? 'active' : ''}`} onClick={() => handleTabClick('re_download')} title="Re-Download Options">
+                <li className={`sidebar-item ${activeTab === 're_download' ? 'active' : ''}`} onClick={() => handleTabClick('re_download')} title="Re-Download & Reports">
                   <Download size={18} />
-                  <span className="sidebar-text">Re-Download Options</span>
+                  <span className="sidebar-text">Re-Download & Reports</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'combine_hub' ? 'active' : ''}`} onClick={() => handleTabClick('combine_hub')} title="Combine RGP, PO & Scans Hub">
                   <Layers size={18} />
@@ -3147,6 +3147,23 @@ export default function App() {
             </div>
 
             <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                if (window.history.length > 1) {
+                  navigate(-1);
+                } else {
+                  setActiveTab(currentUser?.role === 'Yarn' ? 'material_detail_cone' : 'dashboard');
+                }
+              }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              title="Go Back to Previous Page"
+            >
+              <ArrowLeft size={14} />
+              <span>Back</span>
+            </button>
+
+            <button
               className="btn btn-secondary btn-sm"
               onClick={() => handleLogout()}
               style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
@@ -3220,7 +3237,7 @@ export default function App() {
                     fetch(`${getBackendUrl()}/api/designs`)
                       .then(r => r.json())
                       .then(d => setDesigns(Array.isArray(d) ? d : []))
-                      .catch(() => {});
+                      .catch(() => { });
                   }}
                 />
               )}
