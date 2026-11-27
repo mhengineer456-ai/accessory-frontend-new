@@ -1049,32 +1049,44 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   };
 
   const fetchNextRgpNo = async () => {
-    let maxSeq = 0;
+    const RGP_SERIES_BASE = 130000;
+    let maxSeq = RGP_SERIES_BASE;
+
+    const considerRgpNo = (raw) => {
+      const val = String(raw || "").trim().toUpperCase();
+      if (!val.startsWith("RGP-")) return;
+      const parts = val.split("-");
+      const seq = parseInt(parts[parts.length - 1], 10);
+      if (!isNaN(seq) && seq > maxSeq && seq < 999999) {
+        maxSeq = seq;
+      }
+    };
+
     try {
-      const hostname = window.location.hostname;
-      const res = await fetch(`${getBackendUrl()}/api/scans`);
-      if (res.ok) {
-        const scans = await res.json();
-        scans.forEach((s) => {
-          const lot = String(s.lot_number || "");
-          if (lot.toUpperCase().startsWith("RGP-")) {
-            const parts = lot.split("-");
-            const seqStr = parts[parts.length - 1];
-            const seq = parseInt(seqStr, 10);
-            if (!isNaN(seq) && seq > maxSeq && seq < 10000) {
-              maxSeq = seq;
-            }
-          }
-        });
+      const [scansRes, rgpRes] = await Promise.all([
+        fetch(`${getBackendUrl()}/api/scans`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/rgp`).catch(() => null)
+      ]);
+      if (scansRes && scansRes.ok) {
+        const scans = await scansRes.json();
+        if (Array.isArray(scans)) {
+          scans.forEach((s) => considerRgpNo(s.lot_number));
+        }
+      }
+      if (rgpRes && rgpRes.ok) {
+        const rgps = await rgpRes.json();
+        if (Array.isArray(rgps)) {
+          rgps.forEach((r) => considerRgpNo(r.rgpNo || r.rgp_no));
+        }
       }
     } catch (err) {
-      console.warn("Failed to fetch scans for sequential RGP numbering:", err);
+      console.warn("Failed to fetch scans/RGPs for sequential RGP numbering:", err);
     }
 
     const localLast = localStorage.getItem("gpdms_last_rgp_seq");
-    let localSeq = localLast ? parseInt(localLast, 10) : 0;
-    if (isNaN(localSeq) || localSeq >= 10000) {
-      localSeq = 0;
+    let localSeq = localLast ? parseInt(localLast, 10) : RGP_SERIES_BASE;
+    if (isNaN(localSeq) || localSeq < RGP_SERIES_BASE || localSeq >= 999999) {
+      localSeq = RGP_SERIES_BASE;
     }
     const finalSeq = Math.max(maxSeq, localSeq) + 1;
 

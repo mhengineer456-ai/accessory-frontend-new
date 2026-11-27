@@ -5143,8 +5143,31 @@ export function DoriDashboard({
     const [currentPage, setCurrentPage] = useState(1);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [downloadingPoId, setDownloadingPoId] = useState(null);
+    const [nextPoPreview, setNextPoPreview] = useState('');
 
     const backendUrl = getBackendUrl();
+
+    const fallbackNextDooriPo = useMemo(() => {
+        let maxSeq = 15000;
+        poList.forEach(p => {
+            const m = String(p.poNumber || '').match(/DORI-PO-(\d+)/i);
+            if (m) {
+                const n = parseInt(m[1], 10);
+                if (!isNaN(n) && n > maxSeq) maxSeq = n;
+            }
+        });
+        return `DORI-PO-${String(maxSeq + 1).padStart(4, '0')}`;
+    }, [poList]);
+
+    const fetchNextPoPreview = async () => {
+        try {
+            const res = await fetch(`${backendUrl}/api/po-number/next/doori?peek=1`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data?.poNumber && isMountedRef.current) setNextPoPreview(data.poNumber);
+            }
+        } catch (_) { }
+    };
 
     const isMountedRef = useRef(true);
     useEffect(() => {
@@ -5167,6 +5190,7 @@ export function DoriDashboard({
     const fetchDashboardData = async () => {
         setLoading(true);
         setError('');
+        fetchNextPoPreview();
         try {
             // Fetch Dori POs and designs list in parallel with timeouts so nothing hangs indefinitely
             const [poRes, designsRes] = await Promise.all([
@@ -5996,27 +6020,48 @@ export function DoriDashboard({
                     flexWrap: 'wrap',
                     gap: '12px'
                 }}>
-                    <button
-                        onClick={onCompileNewPO}
-                        className="BaseBtn PrimaryBtn"
-                        style={{
-                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-                            color: '#ffffff',
-                            fontWeight: '700',
-                            fontSize: '13px',
-                            padding: '10px 20px',
-                            borderRadius: '10px',
-                            border: 'none',
-                            display: 'flex',
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                        <button
+                            onClick={onCompileNewPO}
+                            className="BaseBtn PrimaryBtn"
+                            style={{
+                                background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                                color: '#ffffff',
+                                fontWeight: '700',
+                                fontSize: '13px',
+                                padding: '10px 20px',
+                                borderRadius: '10px',
+                                border: 'none',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                cursor: 'pointer',
+                                boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
+                                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
+                            }}
+                        >
+                            <FiPlus size={16} /> Compile New Purchase Order
+                        </button>
+                        <div style={{
+                            display: 'inline-flex',
                             alignItems: 'center',
                             gap: '8px',
-                            cursor: 'pointer',
-                            boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
-                            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
-                        }}
-                    >
-                        <FiPlus size={16} /> Compile New Purchase Order
-                    </button>
+                            padding: '8px 14px',
+                            borderRadius: '10px',
+                            background: '#f5f3ff',
+                            border: '1.5px solid #ddd6fe',
+                            color: '#4c1d95',
+                            fontSize: '12.5px',
+                            fontWeight: '700'
+                        }}>
+                            <span style={{ color: '#64748b', fontWeight: '600', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
+                                Next Dori PO No:
+                            </span>
+                            <span style={{ fontFamily: 'monospace', fontSize: '13.5px', fontWeight: '800', color: '#581c87' }}>
+                                {nextPoPreview || fallbackNextDooriPo}
+                            </span>
+                        </div>
+                    </div>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#581c87', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(88, 28, 135, 0.07)' }}>

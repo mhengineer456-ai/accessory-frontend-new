@@ -5196,8 +5196,31 @@ export function ZipDashboard({
     const [currentPage, setCurrentPage] = useState(1);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [downloadingPoId, setDownloadingPoId] = useState(null);
+    const [nextPoPreview, setNextPoPreview] = useState('');
 
     const backendUrl = getBackendUrl();
+
+    const fallbackNextZipPo = useMemo(() => {
+        let maxSeq = 0;
+        poList.forEach(p => {
+            const m = String(p.poNumber || '').match(/ZIP-PO-(\d+)/i);
+            if (m) {
+                const n = parseInt(m[1], 10);
+                if (!isNaN(n) && n > maxSeq) maxSeq = n;
+            }
+        });
+        return `ZIP-PO-${String(maxSeq + 1).padStart(4, '0')}`;
+    }, [poList]);
+
+    const fetchNextPoPreview = async () => {
+        try {
+            const res = await fetch(`${backendUrl}/api/po-number/next/zip?peek=1`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data?.poNumber && isMountedRef.current) setNextPoPreview(data.poNumber);
+            }
+        } catch (_) { }
+    };
 
     const isMountedRef = useRef(true);
     useEffect(() => {
@@ -5220,6 +5243,7 @@ export function ZipDashboard({
     const fetchDashboardData = async () => {
         setLoading(true);
         setError('');
+        fetchNextPoPreview();
         try {
             // Fetch Zip POs and designs list in parallel with timeouts so nothing hangs indefinitely
             const [zipRes, designsRes] = await Promise.all([
@@ -6042,27 +6066,48 @@ export function ZipDashboard({
                     flexWrap: 'wrap',
                     gap: '12px'
                 }}>
-                    <button
-                        onClick={onCompileNewPO}
-                        className="BaseBtn PrimaryBtn"
-                        style={{
-                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-                            color: '#ffffff',
-                            fontWeight: '700',
-                            fontSize: '13px',
-                            padding: '10px 20px',
-                            borderRadius: '10px',
-                            border: 'none',
-                            display: 'flex',
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                        <button
+                            onClick={onCompileNewPO}
+                            className="BaseBtn PrimaryBtn"
+                            style={{
+                                background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                                color: '#ffffff',
+                                fontWeight: '700',
+                                fontSize: '13px',
+                                padding: '10px 20px',
+                                borderRadius: '10px',
+                                border: 'none',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                cursor: 'pointer',
+                                boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
+                                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
+                            }}
+                        >
+                            <FiPlus size={16} /> Compile New Purchase Order
+                        </button>
+                        <div style={{
+                            display: 'inline-flex',
                             alignItems: 'center',
                             gap: '8px',
-                            cursor: 'pointer',
-                            boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
-                            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
-                        }}
-                    >
-                        <FiPlus size={16} /> Compile New Purchase Order
-                    </button>
+                            padding: '8px 14px',
+                            borderRadius: '10px',
+                            background: '#f5f3ff',
+                            border: '1.5px solid #ddd6fe',
+                            color: '#4c1d95',
+                            fontSize: '12.5px',
+                            fontWeight: '700'
+                        }}>
+                            <span style={{ color: '#64748b', fontWeight: '600', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
+                                Next Zip PO No:
+                            </span>
+                            <span style={{ fontFamily: 'monospace', fontSize: '13.5px', fontWeight: '800', color: '#581c87' }}>
+                                {nextPoPreview || fallbackNextZipPo}
+                            </span>
+                        </div>
+                    </div>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#581c87', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(88, 28, 135, 0.07)' }}>
