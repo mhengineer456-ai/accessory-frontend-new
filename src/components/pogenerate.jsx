@@ -280,9 +280,14 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
                 let garmentType = h.Garment_Type || h.garmentType || data.garmentType || '';
                 let brand = h.Brand || h.brand || data.brand || '';
                 let partyName = h.Party_Name || h.partyName || data.partyName || '';
+                const cleanSup = (v) => {
+                    const s = String(v || '').trim();
+                    return (!s || s === '-' || s.toLowerCase() === 'n/a' || s.toLowerCase() === 'not found' || s.toLowerCase() === 'null') ? '' : s;
+                };
+                let supervisor = cleanSup(h.Supervisor || h.supervisor || data.supervisor || data.submittedBy || '');
 
                 // If any critical header detail is missing, fetch from /api/lot/:lotNo
-                if (!style || !fabric || !garmentType || !brand) {
+                if (!style || !fabric || !garmentType || !brand || !supervisor) {
                     try {
                         const lotRes = await fetch(`${API_BASE_URL}/lot/${searchKey}`, { signal });
                         if (lotRes.ok) {
@@ -293,6 +298,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
                             if (!brand && lotData.brand) brand = lotData.brand;
                             if (!partyName && (lotData.partyName || lotData.brand)) partyName = lotData.partyName || lotData.brand;
                             if (!lotNumber && lotData.lotNo) lotNumber = lotData.lotNo;
+                            if (!supervisor) supervisor = cleanSup(lotData.supervisor || lotData.Supervisor || lotData.submittedBy || '');
                         }
                     } catch (lotErr) {
                         console.warn('Could not enrich from /api/lot:', lotErr.message);
@@ -316,6 +322,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
                     garmentType,
                     brand,
                     partyName,
+                    supervisor,
                     sizes: sizeKeys,
                     rows: data.rows || [],
                     totals,
@@ -1210,7 +1217,7 @@ function printableDate(d) {
 // ============================
 // Simple QR Code Functions for Your AppScript
 // ============================
-const generateSimpleQR = async (lotNumber) => {
+const generateSimpleQR = async (poOrLotNumber) => {
     try {
         // Fetch server local IP address dynamically
         let localSystemUrl = `${window.location.origin}/`;
@@ -1238,10 +1245,11 @@ const generateSimpleQR = async (lotNumber) => {
             localSystemUrl = `http://${serverIp}${port}/`;
         }
 
-        // Generate QR URLs for your simple AppScript
-        const gateEntryQRUrl = `${localSystemUrl}?action=gateForm&lot=${encodeURIComponent(lotNumber)}&poType=zip`;
-        const materialInQRUrl = `${localSystemUrl}?action=materialForm&lot=${encodeURIComponent(lotNumber)}&poType=zip`;
-        const supplierQRUrl = `${localSystemUrl}?action=supplierForm&lot=${encodeURIComponent(lotNumber)}&poType=zip`;
+        // Encode PO Number (e.g. ZIP-PO-0011) so multiple POs for the same lot scan and track independently
+        const qrRef = encodeURIComponent(String(poOrLotNumber || '').trim());
+        const gateEntryQRUrl = `${localSystemUrl}?action=gateForm&po=${qrRef}&poType=zip`;
+        const materialInQRUrl = `${localSystemUrl}?action=materialForm&po=${qrRef}&poType=zip`;
+        const supplierQRUrl = `${localSystemUrl}?action=supplierForm&po=${qrRef}&poType=zip`;
 
         // Generate QR code images
         const gateQRImage = await QRCode.toDataURL(gateEntryQRUrl, {
@@ -1376,7 +1384,8 @@ export const generateIssuePdf = async (matrix, {
     blockedShades,
     poNumber,
     previousOrders = [],
-    downloadOnly = false
+    downloadOnly = false,
+    returnDocOnly = false
 }) => {
     if (!matrix) return;
 
@@ -1452,8 +1461,8 @@ export const generateIssuePdf = async (matrix, {
         }
     };
 
-    // Generate simple QR codes for your AppScript
-    const qrCodes = await generateSimpleQR(matrix.lotNumber);
+    // Generate QR codes keyed by PO Number (falls back to lot number only when PO number is absent)
+    const qrCodes = await generateSimpleQR(poNumber || matrix.lotNumber);
 
     // Fetch pending zip count and total pending pieces with proper error handling
     let pendingData = { pendingLots: 0, totalPendingPieces: 0 };
@@ -2100,6 +2109,9 @@ export const generateIssuePdf = async (matrix, {
     const fname = poNumber
         ? `${poNumber}_Lot_${cleanString(matrix.lotNumber || 'Unknown')}_${filenameDatePart(issueDate)}.pdf`
         : `Lot_${cleanString(matrix.lotNumber || 'Unknown')}_Purchase_Order_${filenameDatePart(issueDate)}.pdf`;
+    if (returnDocOnly) {
+        return { success: true, doc, fileName: fname };
+    }
     doc.save(fname);
 
     // Save order data to Google Sheets (skip when only downloading PDF from dashboard)
@@ -2133,6 +2145,98 @@ export const generateIssuePdf = async (matrix, {
         totalZipCost: totalZipCost
     };
 };
+export async function buildZipPoPdfDoc(rawRow) {
+    if (!rawRow) throw new Error('Zip PO record is missing');
+    let payload = {};
+    try {
+        payload = typeof rawRow.zip_payload === 'string' ? JSON.parse(rawRow.zip_payload) : (rawRow.zip_payload || {});
+    } catch (_) { }
+
+    let zipSelections = payload.zipSelections;
+    if (!zipSelections && rawRow.Zip_Selections) {
+        try {
+            zipSelections = typeof rawRow.Zip_Selections === 'string' ? JSON.parse(rawRow.Zip_Selections) : rawRow.Zip_Selections;
+        } catch (_) { }
+    }
+    zipSelections = zipSelections || {};
+
+    let selectedPlacements = payload.selectedPlacements;
+    if (!selectedPlacements && rawRow.Selected_Placements) {
+        try {
+            selectedPlacements = typeof rawRow.Selected_Placements === 'string' ? JSON.parse(rawRow.Selected_Placements) : rawRow.Selected_Placements;
+        } catch (_) { }
+    }
+    if (!Array.isArray(selectedPlacements) || selectedPlacements.length === 0) {
+        selectedPlacements = ['Default'];
+    }
+
+    let placementQuantities = payload.placementQuantities;
+    if (!placementQuantities && rawRow.Placement_Quantities) {
+        try {
+            placementQuantities = typeof rawRow.Placement_Quantities === 'string' ? JSON.parse(rawRow.Placement_Quantities) : rawRow.Placement_Quantities;
+        } catch (_) { }
+    }
+    placementQuantities = placementQuantities || {};
+
+    let placementZipTypes = payload.placementZipTypes;
+    if (!placementZipTypes && rawRow.Placement_Zip_Types) {
+        try {
+            placementZipTypes = typeof rawRow.Placement_Zip_Types === 'string' ? JSON.parse(rawRow.Placement_Zip_Types) : rawRow.Placement_Zip_Types;
+        } catch (_) { }
+    }
+    placementZipTypes = placementZipTypes || {};
+
+    let zipQualityDataToUse = payload.zipQualityData;
+    if (!zipQualityDataToUse && rawRow.Zip_Quality_Data) {
+        try {
+            zipQualityDataToUse = typeof rawRow.Zip_Quality_Data === 'string' ? JSON.parse(rawRow.Zip_Quality_Data) : rawRow.Zip_Quality_Data;
+        } catch (_) { }
+    }
+
+    const lotNumber = String(rawRow.Lot_Number || '').trim();
+    let matrix = null;
+    try {
+        if (lotNumber) matrix = await fetchLotMatrixViaSheetsApi(lotNumber);
+    } catch (_) { }
+
+    const pieces = parseInt(rawRow.Total_Pieces_CH || rawRow.Total_Pieces || payload.totalPieces || 0, 10) || 0;
+    if (!matrix) {
+        const colorKeys = Object.keys(zipSelections);
+        const count = Math.max(1, colorKeys.length);
+        const pcsPerColor = Math.round(pieces / count);
+        matrix = {
+            lotNumber,
+            style: rawRow.ch_style || rawRow.Style || payload.style || '',
+            fabric: rawRow.ch_fabric || rawRow.Fabric || payload.fabric || '',
+            garmentType: rawRow.ch_garment || rawRow.Garment_Type || payload.garmentType || '',
+            brand: rawRow.Brand || payload.brand || '',
+            rows: colorKeys.length > 0
+                ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
+                : [{ color: 'Standard', totalPcs: pieces, sizes: {} }],
+            totals: { grand: pieces }
+        };
+    }
+
+    const supplier = payload.supplier || rawRow.Supplier_Name || '';
+    if (!matrix.supplier && supplier) matrix.supplier = supplier;
+
+    return generateIssuePdf(matrix, {
+        issueDate: rawRow.Issue_Date || payload.issueDate || new Date().toISOString().split('T')[0],
+        supervisor: rawRow.Supervisor || payload.supervisor || '',
+        supplier,
+        priority: rawRow.Priority || payload.priority || 'Normal',
+        zipSelections,
+        selectedPlacements,
+        placementQuantities,
+        placementZipTypes,
+        zipQualityData: zipQualityDataToUse || [],
+        blockedShades: new Set(),
+        poNumber: rawRow.po_number || `ZIP-PO-${String(rawRow.id).padStart(4, '0')}`,
+        downloadOnly: true,
+        returnDocOnly: true
+    });
+}
+
 export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => { } } = {}) {
     const [lotInput, setLotInput] = useState('');
     const [loading, setLoading] = useState(false);
@@ -2422,12 +2526,14 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
 
         if (payload) {
             if (payload.supervisor) setSupervisor(payload.supervisor);
+            else setSupervisor(matrixData.supervisor || '');
             if (payload.priority) setPriority(payload.priority);
             if (payload.issueDate) setIssueDate(payload.issueDate);
             if (payload.selectedPlacements) setSelectedPlacements(payload.selectedPlacements);
             if (payload.placementQuantities) setPlacementQuantities(payload.placementQuantities);
             if (payload.placementZipTypes) setPlacementZipTypes(payload.placementZipTypes);
         } else {
+            setSupervisor(matrixData.supervisor || '');
             // Initialize with default values
             setPlacementQuantities({ default: 1 });
             setPlacementZipTypes({ default: availableZipTypes[0] || '' });
@@ -2438,6 +2544,7 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
         setLotInput('');
         setMatrix(null);
         setError('');
+        setSupervisor('');
         setZipSelections({});
         setSelectedPlacements([]);
         setPlacementQuantities({});
@@ -2575,7 +2682,7 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
 
     const openIssueDialog = () => {
         setDialogError('');
-        setSupervisor('');
+        setSupervisor(prev => (prev && prev.trim()) ? prev : (matrix?.supervisor || ''));
         setIssueDate(todayLocalISO());
         setShowIssueDialog(true);
     };
@@ -2812,16 +2919,26 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
           border-radius: 14px;
         }
 
-        /* Keep all your existing styles from the original component */
+        /* Scoped Purple + Ice-Blue + White Palette */
         .Wrap {
+          --accent-color: #6b21a8;
+          --accent-hover: #581c87;
+          --accent-light: rgba(107, 33, 168, 0.10);
+          --bg-primary: #f5f3ff;
+          --bg-secondary: #ffffff;
+          --border-color: #e9d5ff;
+          --text-main: #1e1b4b;
+          --text-muted: #64748b;
+          --text-light: #94a3b8;
+          --shadow-sm: 0 2px 8px rgba(88, 28, 135, 0.05);
+          --shadow-md: 0 6px 20px rgba(88, 28, 135, 0.08);
           max-width: 100%;
           margin: 0;
-          padding: 12px 16px 41px;
+          padding: 0 0 36px;
           box-sizing: border-box;
           font-family: 'Inter', system-ui, sans-serif;
-          color: var(--text-main, #0f172a);
-          min-height: 100vh;
-          background: var(--bg-primary, #ffffff);
+          color: var(--text-main);
+          background: transparent;
         }
 
         .HeaderPaper {
@@ -3083,22 +3200,22 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
         }
 
         .InfoPanel {
-          background: var(--bg-secondary, #ffffff);
-          border-radius: 20px;
-          padding: 28px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-          border: 1px solid var(--border-color, #e2e8f0);
+          background: #ffffff;
+          border-radius: 18px;
+          padding: 24px 26px;
+          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #e9d5ff;
           display: flex;
           flex-direction: column;
           height: fit-content;
         }
 
         .TablePanel {
-          background: var(--bg-secondary, #ffffff);
-          border-radius: 20px;
-          padding: 28px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-          border: 1px solid var(--border-color, #e2e8f0);
+          background: #ffffff;
+          border-radius: 18px;
+          padding: 24px 26px;
+          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #e9d5ff;
           overflow: hidden;
           display: flex;
           flex-direction: column;
@@ -3118,11 +3235,11 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
         }
 
         .ZipQualityPanel {
-          background: var(--bg-secondary, #ffffff);
-          border-radius: 20px;
-          padding: 28px;
-          box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-          border: 1px solid var(--border-color, #e2e8f0);
+          background: #ffffff;
+          border-radius: 18px;
+          padding: 24px 26px;
+          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #e9d5ff;
           margin-top: 24px;
         }
 
@@ -3130,45 +3247,45 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
           display: flex;
           align-items: center;
           gap: 12px;
-          margin-bottom: 24px;
-          padding-bottom: 20px;
-          border-bottom: 2px solid var(--border-color, #e2e8f0);
+          margin-bottom: 20px;
+          padding-bottom: 16px;
+          border-bottom: 1.5px solid #ede9fe;
         }
 
         .PanelHeader h3 {
           margin: 0;
-          font-size: 1.3rem;
-          font-weight: 700;
-          color: var(--text-main, #0f172a);
+          font-size: 1.2rem;
+          font-weight: 800;
+          color: #1e1b4b;
           font-family: var(--font-family-title);
         }
 
         .PanelHeader svg {
-          color: var(--accent-color, #6366f1);
+          color: #6b21a8;
           font-size: 1.2rem;
         }
 
         .InfoGrid {
           display: grid;
-          gap: 16px;
-          margin-bottom: 28px;
+          gap: 12px;
+          margin-bottom: 22px;
         }
 
         .InfoItem {
           display: grid;
           grid-template-columns: auto 1fr;
-          gap: 16px;
+          gap: 14px;
           align-items: center;
-          padding: 16px;
-          background: var(--bg-primary, #f8fafc);
-          border-radius: 14px;
-          border: 1px solid var(--border-color, #e2e8f0);
+          padding: 13px 15px;
+          background: #fafaff;
+          border-radius: 13px;
+          border: 1px solid #e9d5ff;
           transition: all 0.2s ease;
         }
 
         .InfoItem:hover {
-          background: var(--bg-secondary, #ffffff);
-          border-color: var(--accent-color, #6366f1);
+          background: #f5f3ff;
+          border-color: #c4b5fd;
           transform: translateY(-1px);
         }
 
@@ -3176,13 +3293,13 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
           display: flex;
           align-items: center;
           justify-content: center;
-          width: 44px;
-          height: 44px;
-          border-radius: 10px;
-          background: linear-gradient(135deg, var(--accent-hover, #4f46e5), var(--accent-color, #6366f1));
+          width: 42px;
+          height: 42px;
+          border-radius: 11px;
+          background: linear-gradient(135deg, #581c87, #6b21a8);
           color: white;
-          font-size: 1.1rem;
-          box-shadow: 0 4px 10px var(--accent-light, rgba(99, 102, 241, 0.25));
+          font-size: 1.05rem;
+          box-shadow: 0 4px 12px rgba(88, 28, 135, 0.25);
           flex-shrink: 0;
         }
 
@@ -3260,31 +3377,35 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
         .Table thead th {
           position: sticky;
           top: 0;
-          background: linear-gradient(135deg, var(--accent-hover, #4f46e5) 0%, var(--accent-color, #6366f1) 60%, var(--accent-hover, #4f46e5) 100%);
+          background: linear-gradient(180deg, #581c87 0%, #4c1d95 100%);
           text-align: center;
-          padding: 14px 18px;
-          border-bottom: 2px solid rgba(255,255,255,0.1);
+          padding: 14px 16px;
+          border-bottom: 2px solid #3b0764;
           font-weight: 700;
-          color: #fff;
+          color: #ffffff;
           white-space: nowrap;
-          letter-spacing: 0.3px;
-          font-size: 0.88rem;
+          letter-spacing: 0.4px;
+          font-size: 0.82rem;
           text-transform: uppercase;
         }
 
         .Table tbody td, .Table tfoot td {
-          padding: 14px 16px;
-          border-bottom: 1px solid var(--border-color, #e2e8f0);
-          color: var(--text-main, #0f172a);
+          padding: 13px 16px;
+          border-bottom: 1px solid #ede9fe;
+          color: #1e293b;
         }
 
         .Table tbody tr {
           transition: background 0.2s ease;
-          background: var(--bg-secondary, #ffffff);
+          background: #ffffff;
+        }
+
+        .Table tbody tr:nth-child(even) {
+          background: #fafcff;
         }
 
         .Table tbody tr:hover {
-          background: var(--bg-primary, #f8fafc);
+          background: #f5f3ff;
         }
 
         .Table td.num {
@@ -3298,11 +3419,11 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
         }
 
         .Table tfoot td {
-          background: linear-gradient(135deg, var(--accent-light, rgba(99, 102, 241, 0.06)), var(--accent-light, rgba(99, 102, 241, 0.06)));
+          background: linear-gradient(135deg, #f5f3ff, #eff6ff);
           font-weight: 800;
-          color: var(--text-main, #0f172a);
+          color: #1e1b4b;
           font-size: 0.95rem;
-          border-top: 2px solid var(--accent-color, #6366f1);
+          border-top: 2px solid #6b21a8;
         }
 
         .ZipSelect {
@@ -4026,22 +4147,22 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
 
                             {/* Supplier Selection in PO Panel */}
                             <div style={{
-                                margin: '14px 0 10px 0',
-                                padding: '12px 14px',
-                                background: '#f8fafc',
-                                borderRadius: '12px',
-                                border: '1.5px solid #e2e8f0'
+                                margin: '14px 0 18px 0',
+                                padding: '14px 16px',
+                                background: '#eff6ff',
+                                borderRadius: '13px',
+                                border: '1.5px solid #ddd6fe'
                             }}>
                                 <label style={{
                                     fontSize: '12px',
                                     fontWeight: '700',
-                                    color: '#334155',
+                                    color: '#4c1d95',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '6px',
-                                    marginBottom: '6px'
+                                    marginBottom: '8px'
                                 }}>
-                                    <FiTruck size={14} color="#6366f1" /> Supplier Name
+                                    <FiTruck size={14} color="#6b21a8" /> Supplier Name
                                 </label>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6 }}>
                                     <input
@@ -4051,14 +4172,14 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                         onChange={(e) => setSupplier(e.target.value)}
                                         style={{
                                             width: '100%',
-                                            padding: '8px 12px',
-                                            borderRadius: '8px',
-                                            border: '1.5px solid #cbd5e1',
+                                            padding: '9px 12px',
+                                            borderRadius: '9px',
+                                            border: '1.5px solid #ddd6fe',
                                             fontSize: '13px',
                                             fontWeight: '600',
                                             outline: 'none',
                                             backgroundColor: '#ffffff',
-                                            color: '#0f172a',
+                                            color: '#1e1b4b',
                                             boxSizing: 'border-box'
                                         }}
                                     />
@@ -4069,9 +4190,9 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                             style={{
                                                 padding: '6px 10px',
                                                 borderRadius: '8px',
-                                                border: '1.5px solid #cbd5e1',
-                                                background: '#ffffff',
-                                                color: '#475569',
+                                                border: '1.5px solid #ddd6fe',
+                                                background: '#f5f3ff',
+                                                color: '#581c87',
                                                 fontWeight: '700',
                                                 fontSize: '11px',
                                                 cursor: 'pointer'
@@ -4109,22 +4230,22 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                 <div style={{
                                     margin: '0 0 16px 0',
                                     padding: '12px 18px',
-                                    background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
-                                    border: '1px solid #7dd3fc',
+                                    background: 'linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%)',
+                                    border: '1px solid #ddd6fe',
                                     borderRadius: '12px',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     flexWrap: 'wrap',
                                     gap: '12px',
-                                    boxShadow: '0 2px 8px rgba(14, 165, 233, 0.08)'
+                                    boxShadow: '0 2px 8px rgba(88, 28, 135, 0.08)'
                                 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                         <div style={{
                                             width: '36px',
                                             height: '36px',
                                             borderRadius: '50%',
-                                            background: '#0284c7',
+                                            background: '#581c87',
                                             color: '#fff',
                                             display: 'flex',
                                             alignItems: 'center',
@@ -4135,10 +4256,10 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                             ℹ
                                         </div>
                                         <div>
-                                            <div style={{ fontWeight: 700, color: '#0369a1', fontSize: '0.95rem' }}>
+                                            <div style={{ fontWeight: 700, color: '#4c1d95', fontSize: '0.95rem' }}>
                                                 Notice: Lot #{matrix.lotNumber} has {previousOrders.length} previous purchase order(s).
                                             </div>
-                                            <div style={{ color: '#0c4a6e', fontSize: '0.85rem', marginTop: '2px' }}>
+                                            <div style={{ color: '#475569', fontSize: '0.85rem', marginTop: '2px' }}>
                                                 You are <strong>not restricted</strong> — select colors and quantities to order again.
                                             </div>
                                         </div>
@@ -4148,14 +4269,14 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                         onClick={() => setShowPreviousOrderModal(true)}
                                         style={{
                                             padding: '7px 16px',
-                                            background: '#0284c7',
+                                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
                                             color: '#ffffff',
                                             border: 'none',
                                             borderRadius: '8px',
                                             fontSize: '0.85rem',
                                             fontWeight: 600,
                                             cursor: 'pointer',
-                                            boxShadow: '0 2px 4px rgba(2, 132, 199, 0.25)',
+                                            boxShadow: '0 2px 6px rgba(88, 28, 135, 0.25)',
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '6px'
@@ -4183,9 +4304,9 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                                                                 style={{
                                                                     padding: '2px 8px',
                                                                     borderRadius: '12px',
-                                                                    background: '#e0f2fe',
-                                                                    color: '#0369a1',
-                                                                    border: '1px solid #bae6fd',
+                                                                    background: '#f5f3ff',
+                                                                    color: '#581c87',
+                                                                    border: '1px solid #ddd6fe',
                                                                     fontSize: '0.75rem',
                                                                     fontWeight: 600,
                                                                     display: 'inline-flex',
@@ -4493,7 +4614,27 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                         </label>
 
                         <label className="Field">
-                            <div className="FieldLabel"><FiUser /> Supervisor</div>
+                            <div className="FieldLabel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><FiUser /> Supervisor</span>
+                                {matrix?.supervisor ? (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: 999 }}>
+                                        Auto-fetched ({matrix.supervisor})
+                                        {norm(supervisor).toLowerCase() !== norm(matrix.supervisor).toLowerCase() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSupervisor(matrix.supervisor)}
+                                                style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: 11, textDecoration: 'underline' }}
+                                            >
+                                                Reset
+                                            </button>
+                                        )}
+                                    </span>
+                                ) : (
+                                    <span style={{ fontSize: 11, fontWeight: 600, color: '#b45309', background: '#fef3c7', padding: '2px 8px', borderRadius: 999 }}>
+                                        Not found in lot — enter manually
+                                    </span>
+                                )}
+                            </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
                                 <input
                                     list="supervisorList"
@@ -4845,15 +4986,17 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
 }
 
 import DoriOrder from './dooripogenerate';
-import BonePOView from './BonePOView';
 
 export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () => { }, initialTab = 'zip' } = {}) {
-    const [activeSubTab, setActiveSubTab] = useState(initialTab);
+    const normalizedInitialTab = initialTab === 'dori' ? 'dori' : 'zip';
+    const [activeSubTab, setActiveSubTab] = useState(normalizedInitialTab);
     const [viewMode, setViewMode] = useState('dashboard');
 
     useEffect(() => {
-        if (initialTab) {
+        if (initialTab === 'zip' || initialTab === 'dori') {
             setActiveSubTab(initialTab);
+        } else {
+            setActiveSubTab('zip');
         }
     }, [initialTab]);
 
@@ -4868,25 +5011,17 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
             id: 'zip',
             label: 'Zip Purcharge Orders',
             subtitle: 'Manage and track all zipper material requirements',
-            gradient: 'linear-gradient(135deg, #4f46e5, #3b82f6)',
-            glow: 'rgba(79, 70, 229, 0.3)',
+            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+            glow: 'rgba(88, 28, 135, 0.28)',
             icon: <FiPackage />
         },
         {
             id: 'dori',
             label: 'Dori Purcharge Orders',
             subtitle: 'Manage and track all dori material requirements',
-            gradient: 'linear-gradient(135deg, #0d9488, #059669)',
-            glow: 'rgba(13, 148, 136, 0.3)',
+            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+            glow: 'rgba(88, 28, 135, 0.28)',
             icon: <FiScissors />
-        },
-        {
-            id: 'bone',
-            label: 'Bone Issue',
-            subtitle: 'Issue internal bone rolls to cutting & floor masters',
-            gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
-            glow: 'rgba(2, 132, 199, 0.3)',
-            icon: <FiLayers />
         }
     ];
 
@@ -4895,7 +5030,7 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
     return (
         <div style={{
             minHeight: '100vh',
-            background: 'var(--bg-primary, #f8fafc)',
+            background: 'linear-gradient(180deg, #f5f3ff 0%, #eff6ff 220px, #f8fafc 100%)',
             fontFamily: "'Inter', system-ui, sans-serif",
         }}>
             {/* Render selected subview */}
@@ -4912,12 +5047,12 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                         <div className="dashboard-container" style={{ padding: '20px 20px 40px 20px', width: '100%', maxWidth: '100%', margin: '0', boxSizing: 'border-box' }}>
                             {/* Generator Paper Box Header */}
                             <div style={{
-                                background: 'var(--bg-secondary, #ffffff)',
-                                border: '1px solid var(--border-color, #e2e8f0)',
+                                background: '#ffffff',
+                                border: '1px solid #e9d5ff',
                                 borderRadius: '18px',
                                 padding: '20px 24px',
                                 marginBottom: '24px',
-                                boxShadow: '0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03)',
+                                boxShadow: '0 6px 24px -4px rgba(88, 28, 135, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
                                 position: 'relative',
                                 overflow: 'hidden',
                                 display: 'flex',
@@ -4931,8 +5066,8 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                                     top: 0,
                                     left: 0,
                                     right: 0,
-                                    height: '3.5px',
-                                    background: 'linear-gradient(90deg, #4f46e5, #3b82f6, #06b6d4, #4f46e5)',
+                                    height: '4px',
+                                    background: 'linear-gradient(90deg, #4c1d95, #6b21a8, #7c3aed, #4c1d95)',
                                     backgroundSize: '200% 100%'
                                 }} />
 
@@ -4942,41 +5077,41 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                                         className="BaseBtn GhostBtn"
                                         style={{
                                             padding: '8px 14px',
-                                            borderRadius: '9px',
+                                            borderRadius: '10px',
                                             display: 'flex',
                                             alignItems: 'center',
                                             gap: '6px',
                                             fontSize: '13px',
                                             fontWeight: '700',
-                                            border: '1.5px solid #cbd5e1',
-                                            background: '#fff',
-                                            color: '#334155',
+                                            border: '1.5px solid #ddd6fe',
+                                            background: '#f5f3ff',
+                                            color: '#581c87',
                                             cursor: 'pointer',
-                                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                                            boxShadow: '0 1px 2px rgba(88, 28, 135, 0.06)'
                                         }}
                                     >
                                         <FiArrowLeft /> Back to Dashboard
                                     </button>
                                     <div style={{
-                                        width: '42px',
-                                        height: '42px',
+                                        width: '44px',
+                                        height: '44px',
                                         borderRadius: '12px',
-                                        background: 'linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)',
+                                        background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         color: '#fff',
                                         fontSize: '20px',
-                                        boxShadow: '0 6px 16px rgba(79, 70, 229, 0.35)',
+                                        boxShadow: '0 6px 16px rgba(88, 28, 135, 0.30)',
                                         flexShrink: 0
                                     }}>
                                         <FiPackage />
                                     </div>
                                     <div>
-                                        <h1 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: 'var(--text-main, #0f172a)', fontFamily: "'Outfit', 'Inter', sans-serif" }}>
+                                        <h1 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>
                                             Zip Purchase Order Generator
                                         </h1>
-                                        <div style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)', marginTop: '2px', fontWeight: '500' }}>
+                                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px', fontWeight: '500' }}>
                                             Compile, calculate and generate zip purchase orders
                                         </div>
                                     </div>
@@ -4986,9 +5121,9 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                                     display: 'flex',
                                     gap: '6px',
                                     padding: '5px',
-                                    background: 'var(--bg-main, #f1f5f9)',
+                                    background: '#eff6ff',
                                     borderRadius: '12px',
-                                    border: '1px solid rgba(0,0,0,0.06)',
+                                    border: '1px solid #ddd6fe',
                                     flexShrink: 0
                                 }}>
                                     {tabs.map(tab => {
@@ -5002,16 +5137,16 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     gap: '8px',
-                                                    padding: '7px 16px',
+                                                    padding: '8px 16px',
                                                     borderRadius: '9px',
                                                     border: 'none',
                                                     cursor: 'pointer',
                                                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                                     background: isActive ? tab.gradient : 'transparent',
-                                                    color: isActive ? '#ffffff' : 'var(--text-muted, #64748b)',
+                                                    color: isActive ? '#ffffff' : '#4c1d95',
                                                     fontWeight: isActive ? '700' : '600',
                                                     fontSize: '13px',
-                                                    boxShadow: isActive ? `0 4px 10px ${tab.glow}` : 'none',
+                                                    boxShadow: isActive ? `0 4px 12px ${tab.glow}` : 'none',
                                                     whiteSpace: 'nowrap'
                                                 }}
                                             >
@@ -5025,7 +5160,7 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                             <PuneetZipForm prefilledLotNo={prefilledLotNo} setPrefilledLotNo={setPrefilledLotNo} />
                         </div>
                     )
-                ) : activeSubTab === 'dori' ? (
+                ) : (
                     <DoriOrder
                         prefilledLotNo={prefilledLotNo}
                         setPrefilledLotNo={setPrefilledLotNo}
@@ -5035,13 +5170,6 @@ export default function PuneetZip({ prefilledLotNo = '', setPrefilledLotNo = () 
                         setActiveSubTab={setActiveSubTab}
                         tabs={tabs}
                     />
-                ) : (
-                    <div style={{ padding: '0 4px' }}>
-                        <BonePOView
-                            prefilledLotNo={prefilledLotNo}
-                            setPrefilledLotNo={setPrefilledLotNo}
-                        />
-                    </div>
                 )}
             </div>
         </div>
@@ -5071,26 +5199,45 @@ export function ZipDashboard({
 
     const backendUrl = getBackendUrl();
 
+    const isMountedRef = useRef(true);
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
+
+    const fetchWithTimeout = async (url, timeoutMs = 12000) => {
+        const controller = new AbortController();
+        const timerId = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(url, { signal: controller.signal });
+        } finally {
+            clearTimeout(timerId);
+        }
+    };
+
     const fetchDashboardData = async () => {
         setLoading(true);
         setError('');
         try {
-            // Fetch directly from the zip table — only lots with real Zip PO data
-            const zipRes = await fetch(`${backendUrl}/api/zip-orders`);
-            if (!zipRes.ok) throw new Error('Failed to fetch Zip PO list from database');
+            // Fetch Zip POs and designs list in parallel with timeouts so nothing hangs indefinitely
+            const [zipRes, designsRes] = await Promise.all([
+                fetchWithTimeout(`${backendUrl}/api/zip-orders`, 15000),
+                fetchWithTimeout(`${backendUrl}/api/designs`, 6000).catch(() => null)
+            ]);
+            if (!zipRes.ok) throw new Error(`Failed to fetch Zip PO list (HTTP ${zipRes.status})`);
             const data = await zipRes.json();
 
-            // Also query designs list for lot metadata enrichment
             let designsList = [];
-            try {
-                const dRes = await fetch(`${backendUrl}/api/designs`);
-                if (dRes.ok) designsList = await dRes.json();
-            } catch (_) { }
+            if (designsRes && designsRes.ok) {
+                try { designsList = await designsRes.json(); } catch (_) { }
+            }
 
             // Only show entries that have a PO number (newly created entries)
-            const newEntries = data.filter(row => row.po_number && String(row.po_number).trim() !== '');
+            const newEntries = (Array.isArray(data) ? data : []).filter(row => row.po_number && String(row.po_number).trim() !== '');
 
-            const parsedPOs = (await Promise.all(newEntries.map(async (row) => {
+            const parsedPOs = newEntries.map((row) => {
                 const lotNumber = String(row.Lot_Number || '').trim();
                 if (!lotNumber) return null;
 
@@ -5105,60 +5252,11 @@ export function ZipDashboard({
                     (d.lotNo2 && String(d.lotNo2).toLowerCase() === lotNumber.toLowerCase())
                 );
 
-                let garmentType = row.ch_garment || row.Garment_Type || payload.garmentType || matchingDesign?.category || '';
-                let style = row.ch_style || row.Style || payload.style || matchingDesign?.style || '';
-                let fabric = row.ch_fabric || row.Fabric || payload.fabric || matchingDesign?.fabricType || '';
-                let pieces = parseInt(row.Total_Pieces_CH || row.Total_Pieces || payload.totalPieces || payload.pieces || matchingDesign?.targetPieces) || 0;
-                let brand = row.Brand || payload.brand || matchingDesign?.brand || '';
-
-                // If pieces is 0 or garment/style missing, query cutting matrix API for this lot
-                if (pieces === 0 || !garmentType || !style) {
-                    try {
-                        const cRes = await fetch(`${backendUrl}/api/cutting/${lotNumber}`);
-                        if (cRes.ok) {
-                            const cData = await cRes.json();
-                            if (!garmentType && (cData.header?.Garment_Type || cData.garmentType)) {
-                                garmentType = cData.header?.Garment_Type || cData.garmentType;
-                            }
-                            if (!style && (cData.header?.Style || cData.style)) {
-                                style = cData.header?.Style || cData.style;
-                            }
-                            if (!fabric && (cData.header?.Fabric || cData.fabric)) {
-                                fabric = cData.header?.Fabric || cData.fabric;
-                            }
-                            if (!brand && (cData.header?.Brand || cData.header?.Party_Name || cData.brand)) {
-                                brand = cData.header?.Brand || cData.header?.Party_Name || cData.brand;
-                            }
-                            if (pieces === 0) {
-                                const cutQty = parseInt(cData.cuttingQty || cData.header?.Cutting_Qty) || 0;
-                                if (cutQty > 0) {
-                                    pieces = cutQty;
-                                } else if (cData.rows && cData.rows.length > 0) {
-                                    pieces = cData.rows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-                                }
-                            }
-                        }
-                    } catch (_) { }
-                }
-
-                // If still missing, check /api/lot/${lotNumber}
-                if (pieces === 0 || !garmentType || !style) {
-                    try {
-                        const lotRes = await fetch(`${backendUrl}/api/lot/${lotNumber}`);
-                        if (lotRes.ok) {
-                            const lotData = await lotRes.json();
-                            if (!garmentType && (lotData.garmentType || lotData.category)) {
-                                garmentType = lotData.garmentType || lotData.category;
-                            }
-                            if (!style && lotData.style) style = lotData.style;
-                            if (!fabric && (lotData.fabric || lotData.fabricType)) fabric = lotData.fabric || lotData.fabricType;
-                            if (!brand && lotData.brand) brand = lotData.brand;
-                            if (pieces === 0 && (lotData.pieces || lotData.cuttingQty || lotData.targetPieces)) {
-                                pieces = parseInt(lotData.pieces || lotData.cuttingQty || lotData.targetPieces) || 0;
-                            }
-                        }
-                    } catch (_) { }
-                }
+                const garmentType = row.ch_garment || row.Garment_Type || payload.garmentType || matchingDesign?.category || '';
+                const style = row.ch_style || row.Style || payload.style || matchingDesign?.style || '';
+                const fabric = row.ch_fabric || row.Fabric || payload.fabric || matchingDesign?.fabricType || '';
+                const pieces = parseInt(row.Total_Pieces_CH || row.Total_Pieces || payload.totalPieces || payload.pieces || matchingDesign?.targetPieces) || 0;
+                const brand = row.Brand || payload.brand || matchingDesign?.brand || '';
 
                 // Gate entry from zip table columns (updated by scanner)
                 const gatePerson = row.Gate_Entry_Person || '';
@@ -5221,14 +5319,100 @@ export function ZipDashboard({
                     isCompleted: gateDone && matDone && supDone,
                     rawRow: row
                 };
-            }))).filter(Boolean);
+            }).filter(Boolean);
 
+            if (!isMountedRef.current) return;
             setPoList(parsedPOs);
+            setLoading(false);
+
+            // Background enrichment for any lots still missing metadata (never blocks dashboard rendering)
+            const lotsNeedingEnrichment = Array.from(new Set(
+                parsedPOs
+                    .filter(po => po.pieces === 0 || !po.garmentType || !po.style)
+                    .map(po => po.lotNumber)
+            ));
+
+            if (lotsNeedingEnrichment.length > 0) {
+                const enrichedMap = {};
+                await Promise.all(lotsNeedingEnrichment.map(async (lotNumber) => {
+                    const currentSample = parsedPOs.find(p => p.lotNumber === lotNumber) || {};
+                    let garmentType = currentSample.garmentType || '';
+                    let style = currentSample.style || '';
+                    let fabric = currentSample.fabric || '';
+                    let brand = currentSample.brand || '';
+                    let pieces = currentSample.pieces || 0;
+
+                    try {
+                        const cRes = await fetchWithTimeout(`${backendUrl}/api/cutting/${encodeURIComponent(lotNumber)}`, 6000);
+                        if (cRes.ok) {
+                            const cData = await cRes.json();
+                            if (!garmentType && (cData.header?.Garment_Type || cData.garmentType)) {
+                                garmentType = cData.header?.Garment_Type || cData.garmentType;
+                            }
+                            if (!style && (cData.header?.Style || cData.style)) {
+                                style = cData.header?.Style || cData.style;
+                            }
+                            if (!fabric && (cData.header?.Fabric || cData.fabric)) {
+                                fabric = cData.header?.Fabric || cData.fabric;
+                            }
+                            if (!brand && (cData.header?.Brand || cData.header?.Party_Name || cData.brand)) {
+                                brand = cData.header?.Brand || cData.header?.Party_Name || cData.brand;
+                            }
+                            if (pieces === 0) {
+                                const cutQty = parseInt(cData.cuttingQty || cData.header?.Cutting_Qty) || 0;
+                                if (cutQty > 0) {
+                                    pieces = cutQty;
+                                } else if (cData.rows && cData.rows.length > 0) {
+                                    pieces = cData.rows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
+                                }
+                            }
+                        }
+                    } catch (_) { }
+
+                    if (pieces === 0 || !garmentType || !style) {
+                        try {
+                            const lotRes = await fetchWithTimeout(`${backendUrl}/api/lot/${encodeURIComponent(lotNumber)}`, 6000);
+                            if (lotRes.ok) {
+                                const lotData = await lotRes.json();
+                                if (!garmentType && (lotData.garmentType || lotData.category)) {
+                                    garmentType = lotData.garmentType || lotData.category;
+                                }
+                                if (!style && lotData.style) style = lotData.style;
+                                if (!fabric && (lotData.fabric || lotData.fabricType)) fabric = lotData.fabric || lotData.fabricType;
+                                if (!brand && lotData.brand) brand = lotData.brand;
+                                if (pieces === 0 && (lotData.pieces || lotData.cuttingQty || lotData.targetPieces)) {
+                                    pieces = parseInt(lotData.pieces || lotData.cuttingQty || lotData.targetPieces) || 0;
+                                }
+                            }
+                        } catch (_) { }
+                    }
+
+                    enrichedMap[lotNumber] = { garmentType, style, fabric, brand, pieces };
+                }));
+
+                if (isMountedRef.current && Object.keys(enrichedMap).length > 0) {
+                    setPoList(prev => prev.map(po => {
+                        const patch = enrichedMap[po.lotNumber];
+                        if (!patch) return po;
+                        return {
+                            ...po,
+                            garmentType: po.garmentType || patch.garmentType,
+                            style: po.style || patch.style,
+                            fabric: po.fabric || patch.fabric,
+                            brand: po.brand || patch.brand,
+                            pieces: po.pieces > 0 ? po.pieces : patch.pieces
+                        };
+                    }));
+                }
+            }
         } catch (err) {
             console.error(err);
-            setError(err.message || 'Failed to load Zip PO dashboard data');
+            if (!isMountedRef.current) return;
+            setError(err.name === 'AbortError'
+                ? 'Request timed out while connecting to the backend server'
+                : (err.message || 'Failed to load Zip PO dashboard data'));
         } finally {
-            setLoading(false);
+            if (isMountedRef.current) setLoading(false);
         }
     };
 
@@ -5354,6 +5538,9 @@ export function ZipDashboard({
 
     useEffect(() => {
         fetchDashboardData();
+        const onBackendReady = () => fetchDashboardData();
+        window.addEventListener('backend-ready', onBackendReady);
+        return () => window.removeEventListener('backend-ready', onBackendReady);
     }, []);
 
     const uniqueGarmentTypes = useMemo(() => {
@@ -5576,32 +5763,21 @@ export function ZipDashboard({
         );
     }
 
-    if (error) {
-        return (
-            <div style={{ padding: '40px', maxWidth: '800px', margin: '40px auto', background: '#fff', borderRadius: '12px', border: '1px solid #fee2e2', textAlign: 'center' }}>
-                <FiAlertTriangle style={{ fontSize: '48px', color: '#ef4444', marginBottom: '16px' }} />
-                <h3 style={{ color: '#991b1b', margin: '0 0 8px 0' }}>Dashboard Error</h3>
-                <p style={{ color: '#7f1d1d', margin: '0 0 20px 0' }}>{error}</p>
-                <button onClick={fetchDashboardData} className="BaseBtn PrimaryBtn" style={{ margin: '0 auto' }}>Retry Loading</button>
-            </div>
-        );
-    }
-
     const defaultTabs = [
         {
             id: 'zip',
             label: 'Zip Purcharge Orders',
             subtitle: 'Manage and track all zipper material requirements',
-            gradient: 'linear-gradient(135deg, #4f46e5, #3b82f6)',
-            glow: 'rgba(79, 70, 229, 0.3)',
+            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+            glow: 'rgba(88, 28, 135, 0.28)',
             icon: <FiPackage />
         },
         {
             id: 'dori',
             label: 'Dori Purcharge Orders',
             subtitle: 'Manage and track all dori material requirements',
-            gradient: 'linear-gradient(135deg, #0d9488, #059669)',
-            glow: 'rgba(13, 148, 136, 0.3)',
+            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+            glow: 'rgba(88, 28, 135, 0.28)',
             icon: <FiScissors />
         }
     ];
@@ -5609,59 +5785,90 @@ export function ZipDashboard({
 
     return (
         <div className="dashboard-container" style={{ padding: '20px 20px 40px 20px', width: '100%', maxWidth: '100%', margin: '0', boxSizing: 'border-box', fontFamily: "'Inter', sans-serif" }}>
+            {error && (
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    padding: '12px 18px',
+                    marginBottom: '16px',
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: '10px',
+                    color: '#991b1b'
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', fontWeight: '600' }}>
+                        <FiAlertTriangle style={{ fontSize: '18px', color: '#dc2626', flexShrink: 0 }} />
+                        <span>Backend connection issue ({error}). Showing frontend layout — retry once backend is ready.</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={fetchDashboardData}
+                        className="BaseBtn PrimaryBtn"
+                        style={{ padding: '6px 14px', fontSize: '12px' }}
+                    >
+                        Retry Loading
+                    </button>
+                </div>
+            )}
             <style>{`
                 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
                 .dashboard-card {
-                    background: #fff;
-                    border: 1px solid #e2e8f0;
+                    background: #ffffff;
+                    border: 1px solid #e9d5ff;
                     border-radius: 16px;
-                    padding: 22px 24px;
+                    padding: 20px 22px;
                     display: flex;
                     align-items: center;
-                    gap: 20px;
-                    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+                    gap: 18px;
+                    box-shadow: 0 4px 14px -2px rgba(88, 28, 135, 0.06), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
                     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
                     position: relative;
                 }
                 .dashboard-card:hover {
                     transform: translateY(-3px);
-                    box-shadow: 0 12px 20px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.03);
+                    border-color: #c4b5fd;
+                    box-shadow: 0 12px 24px -4px rgba(88, 28, 135, 0.12), 0 4px 8px -2px rgba(59, 130, 246, 0.06);
                 }
                 .dashboard-card-icon {
-                    width: 52px;
-                    height: 52px;
-                    border-radius: 12px;
+                    width: 50px;
+                    height: 50px;
+                    border-radius: 13px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
-                    font-size: 24px;
-                    box-shadow: inset 0 2px 4px rgba(255,255,255,0.2);
+                    font-size: 22px;
+                    flex-shrink: 0;
+                    box-shadow: inset 0 2px 4px rgba(255,255,255,0.4);
                 }
                 .filter-label {
                     font-size: 11px;
                     font-weight: 700;
-                    color: #475569;
+                    color: #4c1d95;
                     text-transform: uppercase;
                     letter-spacing: 0.06em;
                     margin-bottom: 6px;
                 }
                 .filter-select {
                     padding: 9px 12px;
-                    border: 1.5px solid #cbd5e1;
+                    border: 1.5px solid #ddd6fe;
                     border-radius: 10px;
-                    background: #fff;
-                    color: #334155;
+                    background: #ffffff;
+                    color: #1e1b4b;
                     font-size: 13px;
+                    height: 38px;
                     outline: none;
                     cursor: pointer;
                     width: 100%;
                     box-sizing: border-box;
                     transition: all 0.2s;
-                    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+                    box-shadow: 0 1px 2px rgba(88, 28, 135, 0.03);
                 }
                 .filter-select:focus {
-                    border-color: #7c3aed;
-                    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+                    border-color: #6b21a8;
+                    box-shadow: 0 0 0 3px rgba(107, 33, 168, 0.14);
                 }
                 .po-table {
                     width: 100%;
@@ -5670,24 +5877,28 @@ export function ZipDashboard({
                     text-align: left;
                 }
                 .po-table th {
-                    background: #f8fafc;
-                    padding: 14px 12px;
-                    color: #475569;
+                    background: linear-gradient(180deg, #581c87 0%, #4c1d95 100%);
+                    padding: 13px 12px;
+                    color: #ffffff;
                     font-weight: 700;
-                    border-bottom: 2px solid #e2e8f0;
+                    border-bottom: 2px solid #3b0764;
                     text-transform: uppercase;
-                    font-size: 10px;
+                    font-size: 10.5px;
                     letter-spacing: 0.06em;
+                    white-space: nowrap;
                 }
                 .po-table td {
-                    padding: 14px 12px;
-                    border-bottom: 1px solid #e2e8f0;
+                    padding: 13px 12px;
+                    border-bottom: 1px solid #ede9fe;
                     vertical-align: middle;
-                    color: #334155;
+                    color: #1e293b;
                     transition: background 0.15s;
                 }
-                .po-table tr:hover td {
-                    background: #f8fafc;
+                .po-table tbody tr:nth-child(even) td {
+                    background: #fafcff;
+                }
+                .po-table tbody tr:hover td {
+                    background: #f5f3ff;
                 }
                 .status-subtext {
                     font-size: 10px;
@@ -5701,17 +5912,18 @@ export function ZipDashboard({
                     font-weight: 700;
                     font-size: 10.5px;
                     display: inline-block;
+                    white-space: nowrap;
                 }
             `}</style>
 
             {/* ── Paper Box Header: Branding, Tabs & Quick Actions ── */}
             <div style={{
-                background: 'var(--bg-secondary, #ffffff)',
-                border: '1px solid var(--border-color, #e2e8f0)',
+                background: '#ffffff',
+                border: '1px solid #e9d5ff',
                 borderRadius: '18px',
                 padding: '22px 26px',
-                marginBottom: '24px',
-                boxShadow: '0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03)',
+                marginBottom: '22px',
+                boxShadow: '0 6px 24px -4px rgba(88, 28, 135, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
                 position: 'relative',
                 overflow: 'hidden',
                 display: 'flex',
@@ -5724,8 +5936,8 @@ export function ZipDashboard({
                     top: 0,
                     left: 0,
                     right: 0,
-                    height: '3.5px',
-                    background: 'linear-gradient(90deg, #4f46e5, #3b82f6, #06b6d4, #4f46e5)',
+                    height: '4px',
+                    background: 'linear-gradient(90deg, #4c1d95, #6b21a8, #7c3aed, #4c1d95)',
                     backgroundSize: '200% 100%'
                 }} />
 
@@ -5739,16 +5951,16 @@ export function ZipDashboard({
                 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                         <div style={{
-                            width: '44px',
-                            height: '44px',
+                            width: '46px',
+                            height: '46px',
                             borderRadius: '13px',
-                            background: 'linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)',
+                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: '#fff',
+                            color: '#ffffff',
                             fontSize: '22px',
-                            boxShadow: '0 6px 16px rgba(79, 70, 229, 0.35)',
+                            boxShadow: '0 6px 16px rgba(88, 28, 135, 0.30)',
                             flexShrink: 0
                         }}>
                             <FiPackage />
@@ -5756,17 +5968,17 @@ export function ZipDashboard({
                         <div>
                             <h1 style={{
                                 margin: 0,
-                                fontSize: '19px',
+                                fontSize: '20px',
                                 fontWeight: '800',
-                                color: 'var(--text-main, #0f172a)',
+                                color: '#1e1b4b',
                                 letterSpacing: '-0.3px',
                                 fontFamily: "'Outfit', 'Inter', sans-serif"
                             }}>
                                 Zip Purcharge Orders Dashboard
                             </h1>
                             <div style={{
-                                fontSize: '12px',
-                                color: 'var(--text-muted, #64748b)',
+                                fontSize: '12.5px',
+                                color: '#64748b',
                                 marginTop: '2px',
                                 fontWeight: '500'
                             }}>
@@ -5780,9 +5992,9 @@ export function ZipDashboard({
                         display: 'flex',
                         gap: '6px',
                         padding: '5px',
-                        background: 'var(--bg-main, #f1f5f9)',
+                        background: '#eff6ff',
                         borderRadius: '12px',
-                        border: '1px solid rgba(0,0,0,0.06)',
+                        border: '1px solid #ddd6fe',
                         flexShrink: 0
                     }}>
                         {displayTabs.map(tab => {
@@ -5796,17 +6008,17 @@ export function ZipDashboard({
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: '8px',
-                                        padding: '7px 16px',
+                                        padding: '8px 18px',
                                         borderRadius: '9px',
                                         border: 'none',
                                         cursor: 'pointer',
                                         transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                         background: isActive ? tab.gradient : 'transparent',
-                                        color: isActive ? '#ffffff' : 'var(--text-muted, #64748b)',
+                                        color: isActive ? '#ffffff' : '#4c1d95',
                                         fontWeight: isActive ? '700' : '600',
                                         fontSize: '13px',
                                         letterSpacing: '0.2px',
-                                        boxShadow: isActive ? `0 4px 10px ${tab.glow}` : 'none',
+                                        boxShadow: isActive ? `0 4px 12px ${tab.glow}` : 'none',
                                         transform: isActive ? 'translateY(-1px)' : 'translateY(0)',
                                         whiteSpace: 'nowrap'
                                     }}
@@ -5820,7 +6032,7 @@ export function ZipDashboard({
                 </div>
 
                 {/* Soft Divider */}
-                <div style={{ height: '1px', background: 'var(--border-color, #e2e8f0)', width: '100%' }} />
+                <div style={{ height: '1px', background: '#ede9fe', width: '100%' }} />
 
                 {/* Bottom Row: Actions Bar */}
                 <div style={{
@@ -5834,8 +6046,8 @@ export function ZipDashboard({
                         onClick={onCompileNewPO}
                         className="BaseBtn PrimaryBtn"
                         style={{
-                            background: 'linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)',
-                            color: '#fff',
+                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                            color: '#ffffff',
                             fontWeight: '700',
                             fontSize: '13px',
                             padding: '10px 20px',
@@ -5845,7 +6057,7 @@ export function ZipDashboard({
                             alignItems: 'center',
                             gap: '8px',
                             cursor: 'pointer',
-                            boxShadow: '0 4px 14px rgba(79, 70, 229, 0.35)',
+                            boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
                             transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
                         }}
                     >
@@ -5853,13 +6065,13 @@ export function ZipDashboard({
                     </button>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #fecdd3', background: '#ffffff', color: '#e11d48', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(225, 29, 72, 0.08)' }}>
+                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#581c87', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(88, 28, 135, 0.07)' }}>
                             <FiPrinter size={15} /> PDF Report
                         </button>
-                        <button onClick={downloadCSV} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #a7f3d0', background: '#ffffff', color: '#059669', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(5, 150, 105, 0.08)' }}>
+                        <button onClick={downloadCSV} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(37, 99, 235, 0.07)' }}>
                             <FiDownload size={15} /> Excel/CSV
                         </button>
-                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #c7d2fe', background: '#ffffff', color: '#4f46e5', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(79, 70, 229, 0.08)' }}>
+                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #e2e8f0', background: '#ffffff', color: '#4c1d95', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)' }}>
                             <FiRefreshCw size={14} /> Refresh
                         </button>
                     </div>
@@ -5867,42 +6079,42 @@ export function ZipDashboard({
             </div>
 
             {/* Stats Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-                <div className="dashboard-card" style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(79, 70, 229, 0.18)' }}>
-                    <div className="dashboard-card-icon" style={{ background: '#eef2ff', color: '#4f46e5', border: '1px solid #e0e7ff' }}><FiPackage /></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '22px' }}>
+                <div className="dashboard-card">
+                    <div className="dashboard-card-icon" style={{ background: '#f3e8ff', color: '#581c87', border: '1px solid #ddd6fe' }}><FiPackage /></div>
                     <div>
-                        <div style={{ fontSize: '26px', fontWeight: '800', color: 'var(--text-main)', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.total}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>Total Orders</div>
+                        <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.total}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Total Orders</div>
                     </div>
                 </div>
-                <div className="dashboard-card" style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(16, 185, 129, 0.18)' }}>
-                    <div className="dashboard-card-icon" style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #d1fae5' }}><FiCheckSquare /></div>
+                <div className="dashboard-card">
+                    <div className="dashboard-card-icon" style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0' }}><FiCheckSquare /></div>
                     <div>
-                        <div style={{ fontSize: '26px', fontWeight: '800', color: 'var(--text-main)', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.gateDoneCount}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>Gate Entry Done</div>
+                        <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.gateDoneCount}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Gate Entry Done</div>
                     </div>
                 </div>
-                <div className="dashboard-card" style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(2, 132, 199, 0.18)' }}>
-                    <div className="dashboard-card-icon" style={{ background: '#f0f9ff', color: '#0284c7', border: '1px solid #e0f2fe' }}><FiTruck /></div>
+                <div className="dashboard-card">
+                    <div className="dashboard-card-icon" style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe' }}><FiTruck /></div>
                     <div>
-                        <div style={{ fontSize: '26px', fontWeight: '800', color: 'var(--text-main)', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.matReceivedCount}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>Material Received</div>
+                        <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.matReceivedCount}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Material Received</div>
                     </div>
                 </div>
-                <div className="dashboard-card" style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(124, 58, 237, 0.18)' }}>
-                    <div className="dashboard-card-icon" style={{ background: '#faf5ff', color: '#7c3aed', border: '1px solid #f3e8ff' }}><FiUser /></div>
+                <div className="dashboard-card">
+                    <div className="dashboard-card-icon" style={{ background: '#f5f3ff', color: '#6b21a8', border: '1px solid #e9d5ff' }}><FiUser /></div>
                     <div>
-                        <div style={{ fontSize: '26px', fontWeight: '800', color: 'var(--text-main)', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.supplierEntryCount}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>Supplier Entry</div>
+                        <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.supplierEntryCount}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Supplier Entry</div>
                     </div>
                 </div>
             </div>
 
             {/* Filter Panel */}
-            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '18px', marginBottom: '20px', boxShadow: 'var(--shadow-sm)' }}>
+            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '16px', padding: '18px 20px', marginBottom: '20px', boxShadow: '0 4px 14px -2px rgba(88, 28, 135, 0.05)' }}>
                 {/* Search */}
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginBottom: '16px' }}>
-                    <FiSearch style={{ position: 'absolute', left: '14px', color: 'var(--text-muted)', fontSize: '16px' }} />
+                    <FiSearch style={{ position: 'absolute', left: '14px', color: '#6b21a8', fontSize: '16px' }} />
                     <input
                         type="text"
                         placeholder="Search across all orders by lot, style, supervisor..."
@@ -5911,10 +6123,10 @@ export function ZipDashboard({
                         style={{
                             width: '100%',
                             padding: '10px 14px 10px 40px',
-                            border: '1.5px solid var(--border-color)',
+                            border: '1.5px solid #ddd6fe',
                             borderRadius: '10px',
-                            background: 'var(--bg-secondary)',
-                            color: 'var(--text-main)',
+                            background: '#fafaff',
+                            color: '#1e1b4b',
                             fontSize: '13px',
                             outline: 'none',
                             transition: 'all 0.2s',
@@ -5972,10 +6184,10 @@ export function ZipDashboard({
                             style={{
                                 width: '100%',
                                 padding: '8px 12px',
-                                border: '1.5px solid #e2e8f0',
+                                border: '1.5px solid #ddd6fe',
                                 borderRadius: '10px',
-                                background: '#f8fafc',
-                                color: '#64748b',
+                                background: '#f5f3ff',
+                                color: '#581c87',
                                 fontWeight: '700',
                                 cursor: 'pointer',
                                 fontSize: '13px',
@@ -5991,12 +6203,12 @@ export function ZipDashboard({
             </div>
 
             {/* Table Area */}
-            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', boxShadow: 'var(--shadow-sm)' }}>
+            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 6px 20px -4px rgba(88, 28, 135, 0.07)' }}>
                 <div style={{ overflowX: 'auto' }}>
                     <table className="po-table">
                         <thead>
                             <tr>
-                                <th style={{ width: '40px', textAlign: 'center' }}>Sr. No.</th>
+                                <th style={{ width: '48px', textAlign: 'center' }}>Sr. No.</th>
                                 <th>Lot No.</th>
                                 <th style={{ width: '60px', textAlign: 'center' }}>Ver.</th>
                                 <th>PO No.</th>
@@ -6017,7 +6229,7 @@ export function ZipDashboard({
                         <tbody>
                             {paginatedPOs.length === 0 ? (
                                 <tr>
-                                    <td colSpan="16" style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
+                                    <td colSpan="16" style={{ padding: '32px', textAlign: 'center', color: '#64748b', fontSize: '14px' }}>
                                         No purchase orders found matching the filter criteria.
                                     </td>
                                 </tr>
@@ -6027,48 +6239,48 @@ export function ZipDashboard({
                                     const isMultiVersion = poList.filter(p => p.lotNumber === po.lotNumber).length > 1;
                                     return (
                                         <tr key={po.id || `${po.lotNumber}-v${po.version}`}>
-                                            <td style={{ textAlign: 'center', fontWeight: '600', color: 'var(--text-muted)' }}>{serialNo}</td>
-                                            <td>
-                                                <span style={{ fontWeight: '800', color: '#0f172a', background: '#eef2ff', border: '1px solid #e0e7ff', padding: '3px 8px', borderRadius: '6px', fontSize: '12px' }}>
+                                            <td style={{ textAlign: 'center', fontWeight: '600', color: '#64748b' }}>{serialNo}</td>
+                                            <td style={{ whiteSpace: 'nowrap' }}>
+                                                <span style={{ fontWeight: '800', color: '#1e1b4b', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px 9px', borderRadius: '7px', fontSize: '12px', display: 'inline-block', whiteSpace: 'nowrap' }}>
                                                     {po.lotNumber}
                                                 </span>
                                             </td>
-                                            <td style={{ textAlign: 'center' }}>
+                                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                                                 <span style={{
                                                     display: 'inline-block',
-                                                    padding: '2px 8px',
+                                                    padding: '3px 8px',
                                                     borderRadius: '6px',
                                                     fontSize: '11px',
                                                     fontWeight: '700',
                                                     background: isMultiVersion
-                                                        ? (po.version === 1 ? '#eff6ff' : '#ecfdf5')
-                                                        : 'rgba(100,116,139,0.08)',
+                                                        ? (po.version === 1 ? '#eff6ff' : '#f3e8ff')
+                                                        : '#f8fafc',
                                                     color: isMultiVersion
-                                                        ? (po.version === 1 ? '#2563eb' : '#059669')
+                                                        ? (po.version === 1 ? '#1d4ed8' : '#581c87')
                                                         : '#64748b',
-                                                    border: `1px solid ${isMultiVersion ? (po.version === 1 ? '#bfdbfe' : '#a7f3d0') : 'rgba(100,116,139,0.2)'}`
+                                                    border: `1px solid ${isMultiVersion ? (po.version === 1 ? '#bfdbfe' : '#ddd6fe') : '#e2e8f0'}`
                                                 }}>
                                                     V{po.version}
                                                 </span>
                                             </td>
-                                            <td>
+                                            <td style={{ whiteSpace: 'nowrap' }}>
                                                 {po.poNumber
-                                                    ? <span style={{ background: '#f8fafc', color: '#0f172a', border: '1px solid #e2e8f0', padding: '3px 8px', borderRadius: '6px', fontFamily: 'monospace', fontWeight: '700', fontSize: '11px' }}>{po.poNumber}</span>
-                                                    : <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>—</span>
+                                                    ? <span style={{ display: 'inline-block', whiteSpace: 'nowrap', background: '#f5f3ff', color: '#4c1d95', border: '1px solid #ddd6fe', padding: '4px 9px', borderRadius: '7px', fontFamily: 'monospace', fontWeight: '700', fontSize: '11.5px' }}>{po.poNumber}</span>
+                                                    : <span style={{ color: '#94a3b8', fontSize: '11px' }}>—</span>
                                                 }
                                             </td>
-                                            <td style={{ fontWeight: '600' }}>
+                                            <td style={{ fontWeight: '600', color: '#1e1b4b' }}>
                                                 {po.garmentType || '—'}
-                                                {po.fabric && <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 'normal', marginTop: '2px' }}>{po.fabric}</span>}
+                                                {po.fabric && <span style={{ display: 'block', fontSize: '10px', color: '#64748b', fontWeight: 'normal', marginTop: '2px' }}>{po.fabric}</span>}
                                             </td>
-                                            <td style={{ fontWeight: '600' }}>{po.style || '—'}</td>
-                                            <td style={{ fontWeight: '700' }}>{po.pieces > 0 ? po.pieces.toLocaleString() : '—'}</td>
-                                            <td style={{ fontWeight: '700', color: 'var(--text-main)' }}>₹{po.cost.toLocaleString('en-IN')}</td>
-                                            <td>{po.issueDateStr ? formatDate(po.issueDateStr) : '—'}</td>
-                                            <td style={{ fontWeight: '600' }}>{po.supervisor || '—'}</td>
+                                            <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>{po.style || '—'}</td>
+                                            <td style={{ fontWeight: '700', whiteSpace: 'nowrap' }}>{po.pieces > 0 ? po.pieces.toLocaleString() : '—'}</td>
+                                            <td style={{ fontWeight: '700', color: '#1e1b4b', whiteSpace: 'nowrap' }}>₹{po.cost.toLocaleString('en-IN')}</td>
+                                            <td style={{ whiteSpace: 'nowrap' }}>{po.issueDateStr ? formatDate(po.issueDateStr) : '—'}</td>
+                                            <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>{po.supervisor || '—'}</td>
                                             <td>
                                                 {po.placements ? (
-                                                    <span style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', padding: '4px 10px', borderRadius: '8px', fontSize: '10.5px', color: 'var(--text-main)', fontWeight: '700' }}>
+                                                    <span style={{ display: 'inline-block', whiteSpace: 'nowrap', background: '#eff6ff', border: '1px solid #dbeafe', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', color: '#1e40af', fontWeight: '700' }}>
                                                         {po.placements}
                                                     </span>
                                                 ) : '—'}
@@ -6131,7 +6343,7 @@ export function ZipDashboard({
                                                     {po.agingText}
                                                 </span>
                                             </td>
-                                            <td style={{ textAlign: 'center' }}>
+                                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                                                 <button
                                                     onClick={() => handleDownloadPoPdf(po)}
                                                     disabled={downloadingPoId === po.id}
@@ -6141,21 +6353,21 @@ export function ZipDashboard({
                                                         alignItems: 'center',
                                                         justifyContent: 'center',
                                                         gap: '5px',
-                                                        padding: '4px 10px',
-                                                        borderRadius: '6px',
-                                                        border: '1px solid #bfdbfe',
-                                                        background: downloadingPoId === po.id ? '#f1f5f9' : '#eff6ff',
-                                                        color: '#1d4ed8',
+                                                        padding: '5px 11px',
+                                                        borderRadius: '7px',
+                                                        border: '1px solid #ddd6fe',
+                                                        background: downloadingPoId === po.id ? '#f1f5f9' : '#f5f3ff',
+                                                        color: '#581c87',
                                                         fontSize: '11px',
                                                         fontWeight: '700',
                                                         cursor: downloadingPoId === po.id ? 'wait' : 'pointer',
                                                         transition: 'all 0.15s',
-                                                        boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                                                        boxShadow: '0 1px 2px rgba(88, 28, 135, 0.06)',
                                                         whiteSpace: 'nowrap'
                                                     }}
                                                 >
                                                     {downloadingPoId === po.id ? (
-                                                        <div style={{ width: '11px', height: '11px', border: '2px solid #93c5fd', borderTopColor: '#1d4ed8', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                                                        <div style={{ width: '11px', height: '11px', border: '2px solid #ddd6fe', borderTopColor: '#581c87', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                                                     ) : (
                                                         <FiDownload style={{ fontSize: '12px' }} />
                                                     )}

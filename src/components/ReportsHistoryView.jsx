@@ -847,12 +847,12 @@ export default function ReportsHistoryView({
       const reqQty = Number(z.Total_Pieces) || 0;
       const recQty = getReceivedQty(z.Lot_Number);
 
-      const gateScan = findScan(z.Lot_Number, 'gate_entry');
-      const recScan = findScan(z.Lot_Number, 'material_in');
+      const gateScan = (z.po_number && findScan(z.po_number, 'gate_entry')) || findScan(z.Lot_Number, 'gate_entry');
+      const recScan = (z.po_number && findScan(z.po_number, 'material_in')) || findScan(z.Lot_Number, 'material_in');
 
       list.push({
-        id: `ZIP-${z.Lot_Number}`,
-        lotId: z.Lot_Number,
+        id: z.po_number || `ZIP-${z.Lot_Number}`,
+        lotId: z.po_number ? `${z.po_number} (Lot ${z.Lot_Number})` : z.Lot_Number,
         type: 'Zip Purcharge Orders',
         tag: 'zip',
         supplier: z.Supplier_Name || '—',
@@ -871,12 +871,12 @@ export default function ReportsHistoryView({
       const reqQty = Number(d.Total_Pieces) || 0;
       const recQty = getReceivedQty(d.Lot_Number);
 
-      const gateScan = findScan(d.Lot_Number, 'gate_entry');
-      const recScan = findScan(d.Lot_Number, 'material_in');
+      const gateScan = (d.po_number && findScan(d.po_number, 'gate_entry')) || findScan(d.Lot_Number, 'gate_entry');
+      const recScan = (d.po_number && findScan(d.po_number, 'material_in')) || findScan(d.Lot_Number, 'material_in');
 
       list.push({
-        id: `DORI-${d.Lot_Number}`,
-        lotId: d.Lot_Number,
+        id: d.po_number || `DORI-${d.Lot_Number}`,
+        lotId: d.po_number ? `${d.po_number} (Lot ${d.Lot_Number})` : d.Lot_Number,
         type: 'Doori PO',
         tag: 'doori',
         supplier: d.Supplier_Name || '—',

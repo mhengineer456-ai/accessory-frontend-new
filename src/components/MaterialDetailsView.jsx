@@ -1777,9 +1777,12 @@ export default function MaterialDetailsView({
       wch: maxColumnLengths[key] + 3
     }));
 
-    // Download spreadsheet with date
+    // Download spreadsheet with date & selected category
     const todayStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(workbook, `Raw_Materials_Inventory_${todayStr}.xlsx`);
+    const catSlug = selectedCategory && selectedCategory !== 'all'
+      ? `${selectedCategory.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')}_`
+      : '';
+    XLSX.writeFile(workbook, `${catSlug}Raw_Materials_Inventory_${todayStr}.xlsx`);
   };
 
   // Helper to convert image URL or data URI to Base64 for jsPDF
@@ -1858,15 +1861,27 @@ export default function MaterialDetailsView({
       doc.setFillColor(15, 23, 42); // #0f172a
       doc.rect(0, 0, pageWidth, 52, 'F');
 
+      const activeCatLabel = selectedCategory && selectedCategory !== 'all' ? selectedCategory.toUpperCase() : '';
+      const activeStatusLabel = statusFilter === 'all' ? 'All Status' : statusFilter === 'in_stock' ? 'In Stock' : statusFilter === 'low_stock' ? 'Low Stock' : 'Zero Stock';
+      const reportMainTitle = activeCatLabel
+        ? `MH STORE — ${activeCatLabel} REPORT (MATERIALS INVENTORY AUDIT)`
+        : 'MH STORE — RAW MATERIALS STOCK DATABASE & INVENTORY AUDIT REPORT';
+
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(13);
       doc.setTextColor(255, 255, 255);
-      doc.text('MH STORE — RAW MATERIALS STOCK DATABASE & INVENTORY AUDIT REPORT', 24, 23);
+      doc.text(reportMainTitle, 24, 23);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(203, 213, 225);
-      doc.text('Textile fabrics, buttons, zippers, trims, and stock distribution across warehouse locations.', 24, 38);
+      doc.text(
+        activeCatLabel
+          ? `Filtered Category: ${selectedCategory} | Status: ${activeStatusLabel}${searchQuery?.trim() ? ` | Search: "${searchQuery.trim()}"` : ''}`
+          : 'Textile fabrics, buttons, zippers, trims, and stock distribution across warehouse locations.',
+        24,
+        38
+      );
 
       // Metadata on Right of Banner
       doc.setFontSize(8);
@@ -1874,7 +1889,7 @@ export default function MaterialDetailsView({
       const rightText = `Date: ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })} | By: ${currentUser?.name || 'Ayush'} (${currentUser?.role || 'Admin'})`;
       doc.text(rightText, pageWidth - 24, 23, { align: 'right' });
 
-      const catText = `Category: ${selectedCategory === 'all' ? 'All Categories' : selectedCategory} | Status: ${statusFilter === 'all' ? 'All Status' : statusFilter === 'in_stock' ? 'In Stock' : statusFilter === 'low_stock' ? 'Low Stock' : 'Zero Stock'}`;
+      const catText = `Category: ${selectedCategory === 'all' ? 'All Categories' : selectedCategory} | Status: ${activeStatusLabel}`;
       doc.text(catText, pageWidth - 24, 38, { align: 'right' });
 
       // KPI Overview Strip
@@ -2026,7 +2041,10 @@ export default function MaterialDetailsView({
       });
 
       const todayStr = new Date().toISOString().slice(0, 10);
-      doc.save(`Raw_Materials_Inventory_Report_${todayStr}.pdf`);
+      const pdfCatSlug = selectedCategory && selectedCategory !== 'all'
+        ? `${selectedCategory.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')}_`
+        : '';
+      doc.save(`${pdfCatSlug}Materials_Inventory_Report_${todayStr}.pdf`);
     } catch (err) {
       console.error('Failed to generate PDF:', err);
       alert('Error downloading PDF report: ' + err.message);
@@ -4881,19 +4899,28 @@ export default function MaterialDetailsView({
           marginBottom: '12px'
         }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <h1 style={{ margin: 0, fontSize: '20px', fontWeight: '900', letterSpacing: '0.04em', textTransform: 'uppercase', color: '#000000' }}>
                 MH STORE
               </h1>
               <span style={{ fontSize: '11px', fontWeight: '800', padding: '2px 8px', border: '1.5px solid #000000', borderRadius: '4px', textTransform: 'uppercase' }}>
                 Inventory System
               </span>
+              {selectedCategory && selectedCategory !== 'all' && (
+                <span style={{ fontSize: '11.5px', fontWeight: '900', padding: '2px 10px', backgroundColor: '#000000', color: '#ffffff', borderRadius: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  {selectedCategory} Report
+                </span>
+              )}
             </div>
-            <p style={{ margin: '4px 0 0 0', fontSize: '13px', fontWeight: '800', color: '#111111' }}>
-              RAW MATERIALS STOCK DATABASE & INVENTORY AUDIT REPORT
+            <p style={{ margin: '5px 0 0 0', fontSize: '14px', fontWeight: '900', color: '#000000', textTransform: 'uppercase' }}>
+              {selectedCategory && selectedCategory !== 'all'
+                ? `${selectedCategory.toUpperCase()} — MATERIALS STOCK & INVENTORY AUDIT REPORT`
+                : 'RAW MATERIALS STOCK DATABASE & INVENTORY AUDIT REPORT'}
             </p>
             <p style={{ margin: '2px 0 0 0', fontSize: '10.5px', color: '#555555' }}>
-              Textile fabrics, buttons, zippers, trims, and stock distribution across warehouse locations.
+              {selectedCategory && selectedCategory !== 'all'
+                ? `Filtered Report for Category: ${selectedCategory}${statusFilter !== 'all' ? ` | Status: ${statusFilter === 'in_stock' ? 'In Stock' : statusFilter === 'low_stock' ? 'Low Stock' : 'Zero Stock'}` : ''}`
+                : 'Textile fabrics, buttons, zippers, trims, and stock distribution across warehouse locations.'}
             </p>
           </div>
 

@@ -2730,8 +2730,10 @@ export default function SettingsView({
                 )}
                 {manualScanModal.docType === 'po' && (
                   <>
-                    <option value="Received">Received (Scanning Done)</option>
-                    <option value="Gate In">Gate In</option>
+                    <option value="all">All Scans Done (Gate + Material + Store)</option>
+                    <option value="gate_scanned">Gate Scanned Only</option>
+                    <option value="material_scanned">Material Scanned Only</option>
+                    <option value="store_scanned">Store Scanned Only</option>
                     <option value="Closed">Closed</option>
                   </>
                 )}
@@ -2808,13 +2810,18 @@ export default function SettingsView({
                       ? (r.poNumber || `#${r.id}`)
                       : manualScanType === 'rgp'
                         ? (r.rgpNo || `#${r.id}`)
-                        : (r.Lot_Number || r.po_number || `#${r.id}`);
+                        : (r.po_number || r.Lot_Number || `#${r.id}`);
                     const supplier = r.Supplier_Name || r.vendorName || r.vendor || '—';
                     const dateVal = r.Issue_Date || r.orderDate || r.date || '—';
 
                     return (
                       <tr key={r.id || idx}>
-                        <td style={{ fontWeight: '800' }}>{refNo}</td>
+                        <td style={{ fontWeight: '800' }}>
+                          {refNo}
+                          {(manualScanType === 'zip' || manualScanType === 'dori') && r.po_number && r.Lot_Number && (
+                            <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-muted)' }}>Lot: {r.Lot_Number}</div>
+                          )}
+                        </td>
                         <td>{supplier}</td>
                         <td>{String(dateVal).split('T')[0]}</td>
                         <td>
@@ -2828,6 +2835,18 @@ export default function SettingsView({
                               </span>
                               <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.Supplier_Entry_Person ? '#dcfce7' : '#fef3c7', color: r.Supplier_Entry_Person ? '#166534' : '#92400e', fontWeight: '700' }}>
                                 Sup: {r.Supplier_Entry_Person || 'Pending'}
+                              </span>
+                            </div>
+                          ) : manualScanType === 'po' ? (
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '11px' }}>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.gate_scanned ? '#dcfce7' : '#fef3c7', color: r.gate_scanned ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Gate: {r.gate_scanned || 'Pending'}
+                              </span>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.material_scanned ? '#dcfce7' : '#fef3c7', color: r.material_scanned ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Mat: {r.material_scanned || 'Pending'}
+                              </span>
+                              <span style={{ padding: '2px 7px', borderRadius: '6px', background: r.store_scanned ? '#dcfce7' : '#fef3c7', color: r.store_scanned ? '#166534' : '#92400e', fontWeight: '700' }}>
+                                Store: {r.store_scanned || 'Pending'}
                               </span>
                             </div>
                           ) : (
@@ -2845,7 +2864,7 @@ export default function SettingsView({
                               refNo,
                               personName: currentUser?.name || '',
                               supplierName: supplier !== '—' ? supplier : '',
-                              scanStage: manualScanType === 'po' ? 'Received' : manualScanType === 'rgp' ? 'rgp_return' : 'all'
+                              scanStage: manualScanType === 'po' ? 'all' : manualScanType === 'rgp' ? 'rgp_return' : 'all'
                             })}
                             style={{
                               padding: '5px 10px',

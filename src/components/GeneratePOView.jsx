@@ -916,6 +916,98 @@ export function downloadPdfBlob(doc, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+export async function buildStandardPoPdfDoc(po) {
+  let poRows = [];
+  if (Array.isArray(po.items)) {
+    poRows = po.items;
+  } else {
+    try {
+      poRows = JSON.parse(po.items || "[]");
+    } catch (err) {
+      console.error("Failed to parse po items:", err);
+    }
+  }
+
+  const fallbackDate = new Date().toISOString().split("T")[0];
+  const orderDatePart = po.date ? (po.date.includes(" ") ? po.date.split(" ")[0] : po.date) : fallbackDate;
+  const orderTimePart = po.date && po.date.includes(" ") ? po.date.split(" ")[1] : "";
+
+  const payload = {
+    meta: {
+      poNumber: po.poNumber,
+      lotNo: po.lotNo || null,
+      designName: po.designName || null,
+      orderDate: orderDatePart,
+      orderTime: orderTimePart,
+      expectedDate: po.deliveryDate || null,
+      expectedTime: null,
+      supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || "").trim() || null,
+      requisitionRaisedBy: (po.requisitionRaisedBy || "").trim(),
+      preparedBy: (po.preparedBy || "").trim(),
+      approvedBy: (po.approvedBy || "").trim(),
+      remarks: po.remarks || "",
+      createdAt: po.date || new Date().toISOString(),
+      brandEnabled: poRows.some((r) => r.brand) || !!po.brand,
+      shadeEnabled: poRows.some((r) => r.shade || (r.description && r.description !== r.name)),
+      gstEnabled: Number(po.tax) > 0,
+      gstPercentage: po.taxRate || 18,
+    },
+    supplierName: po.vendorName || "",
+    rows: poRows.map((r, i) => {
+      const isMySQLFormat = r.name !== undefined;
+      const qtyVal = parseFloat(isMySQLFormat ? (r.qty ?? r.quantity) : (r.qty || r.quantity)) || 0;
+      const rateVal = parseFloat(isMySQLFormat ? (r.price ?? r.rate) : (r.rate || r.price)) || 0;
+      return {
+        line: r.line || i + 1,
+        department: r.department || r.dept || "Trims",
+        description: isMySQLFormat ? r.name : (r.description || r.item || ""),
+        brand: r.brand || "",
+        shade: r.shade || (isMySQLFormat && r.description && r.description !== r.name ? r.description : ""),
+        uom: isMySQLFormat ? (r.unit || r.uom || "PCS") : (r.uom || r.unit || "PCS"),
+        qty: qtyVal,
+        rate: rateVal,
+        amount: qtyVal * rateVal,
+      };
+    }),
+    totals: {
+      sub: po.subtotal || 0,
+      gstAmount: po.tax || 0,
+      grandTotal: po.total || 0,
+    },
+  };
+
+  const systemBaseUrl = await resolveLocalSystemUrl();
+  const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
+    base: systemBaseUrl || WEB_APP_BASE,
+    poNo: po.poNumber,
+    orderDate: payload.meta.orderDate,
+    expectedDate: payload.meta.expectedDate,
+    supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || "").trim() || po.preparedBy || po.approvedBy,
+  });
+
+  const [gateQR, recvQR, storeQR] = await Promise.all([
+    toDataURL_QR(gateUrl, 320),
+    toDataURL_QR(recvUrl, 320),
+    toDataURL_QR(storeUrl, 320),
+  ]);
+
+  const doc = generatePurchaseOrderPDF({
+    payload,
+    options: {
+      qrGateImage: gateQR,
+      qrRecvImage: recvQR,
+      qrStoreImage: storeQR,
+      qrSide: 96,
+      brandEnabled: payload.meta.brandEnabled,
+      shadeEnabled: payload.meta.shadeEnabled,
+      gstEnabled: payload.meta.gstEnabled,
+      gstPercentage: payload.meta.gstPercentage,
+    },
+  });
+
+  return { doc, fileName: `${po.poNumber || "PO"}.pdf` };
+}
+
 async function postPOToSheet(webAppUrl, payload, { maxRetries = 3 } = {}) {
   if (!webAppUrl || !webAppUrl.includes("/exec")) return { ok: true, offline: true };
   const body = "data=" + encodeURIComponent(JSON.stringify(payload));
@@ -1537,6 +1629,7 @@ export default function GeneratePOView({
         const vName = String(po.vendorName || '').toLowerCase();
         const dName = String(po.designName || '').toLowerCase();
         const dCat = String(po.designCategory || '').toLowerCase();
+        const scanNames = `${po.gate_scanned || ''} ${po.material_scanned || ''} ${po.store_scanned || ''}`.toLowerCase();
 
         let itemNames = '';
         if (po.items) {
@@ -1552,6 +1645,7 @@ export default function GeneratePOView({
           vName.includes(q) ||
           dName.includes(q) ||
           dCat.includes(q) ||
+          scanNames.includes(q) ||
           itemNames.includes(q);
       }
 
@@ -1613,7 +1707,7 @@ export default function GeneratePOView({
   }, [poViewMode]);
 
   useEffect(() => {
-    if (Array.isArray(pos) && pos.length > 0) {
+    if (Array.isArray(pos) && pos.length > 0 && livePOs.length === 0) {
       setLivePOs(pos);
     }
   }, [pos]);
@@ -1829,7 +1923,7 @@ export default function GeneratePOView({
       doc.text(`Generated On: ${dateStr}  |  Total Filtered POs: ${filteredHistoryPOs.length}`, 40, 56);
 
       const tableHeaders = [
-        ["PO #", "Date Issued", "Vendor / Supplier", "Design Lot", "Items Summary & Dept", "Total Value", "Status", "Signatures & Audit"]
+        ["PO #", "Date Issued", "Vendor / Supplier", "Design Lot", "Items Summary & Dept", "Total Value", "Status", "Scanning Details", "Signatures & Audit"]
       ];
 
       const tableData = filteredHistoryPOs.map(po => {
@@ -1860,6 +1954,7 @@ export default function GeneratePOView({
 
         const sup = po.supervisorName || po.supervisor || po.Supervisor || '';
         const auditStr = `${sup ? `Sup: ${sup}\n` : ''}Raised: ${po.requisitionRaisedBy || '—'}\nPrep: ${po.preparedBy || '—'}\nApp: ${po.approvedBy || '—'}`;
+        const scanStr = `Gate: ${po.gate_scanned || 'Pending'}\nMaterial: ${po.material_scanned || 'Pending'}\nStore: ${po.store_scanned || 'Pending'}`;
 
         return [
           po.poNumber || '—',
@@ -1869,6 +1964,7 @@ export default function GeneratePOView({
           itemSummaryStr || 'N/A',
           `₹${fmtMoney(po.total)}`,
           statusTxt,
+          scanStr,
           auditStr
         ];
       });
@@ -1895,14 +1991,15 @@ export default function GeneratePOView({
           lineWidth: 0.25
         },
         columnStyles: {
-          0: { fontStyle: 'bold', cellWidth: 70 },
-          1: { cellWidth: 65 },
-          2: { fontStyle: 'bold', cellWidth: 100 },
-          3: { cellWidth: 70 },
-          4: { cellWidth: 180 },
-          5: { halign: 'right', fontStyle: 'bold', cellWidth: 75 },
-          6: { halign: 'center', fontStyle: 'bold', cellWidth: 85 },
-          7: { cellWidth: 110 }
+          0: { fontStyle: 'bold', cellWidth: 62 },
+          1: { cellWidth: 60 },
+          2: { fontStyle: 'bold', cellWidth: 85 },
+          3: { cellWidth: 58 },
+          4: { cellWidth: 145 },
+          5: { halign: 'right', fontStyle: 'bold', cellWidth: 65 },
+          6: { halign: 'center', fontStyle: 'bold', cellWidth: 72 },
+          7: { cellWidth: 105 },
+          8: { cellWidth: 105 }
         },
         didDrawPage: (data) => {
           const str = `Page ${doc.internal.getNumberOfPages()}`;
@@ -1924,7 +2021,8 @@ export default function GeneratePOView({
       const headers = [
         "PO Number", "Date Issued", "Expected Date", "Vendor / Supplier", "Design Lot",
         "Department", "Item Description", "UOM", "Qty", "Rate (INR)", "Line Amount (INR)",
-        "PO Total Amount (INR)", "Status", "Supervisor Name", "Requisitioned By", "Prepared By", "Approved By", "Remarks"
+        "PO Total Amount (INR)", "Status", "Gate Scanned", "Gate Scanned At", "Material Scanned", "Material Scanned At", "Store Scanned", "Store Scanned At",
+        "Supervisor Name", "Requisitioned By", "Prepared By", "Approved By", "Remarks"
       ];
 
       const rowsData = [];
@@ -1967,6 +2065,12 @@ export default function GeneratePOView({
               amt,
               po.total || 0,
               statusTxt,
+              po.gate_scanned || '',
+              po.gate_scanned_at || '',
+              po.material_scanned || '',
+              po.material_scanned_at || '',
+              po.store_scanned || '',
+              po.store_scanned_at || '',
               sup,
               po.requisitionRaisedBy || '',
               po.preparedBy || '',
@@ -1989,6 +2093,12 @@ export default function GeneratePOView({
             po.total || 0,
             po.total || 0,
             statusTxt,
+            po.gate_scanned || '',
+            po.gate_scanned_at || '',
+            po.material_scanned || '',
+            po.material_scanned_at || '',
+            po.store_scanned || '',
+            po.store_scanned_at || '',
             sup,
             po.requisitionRaisedBy || '',
             po.preparedBy || '',
@@ -2312,6 +2422,9 @@ export default function GeneratePOView({
   const [expectedDate, setExpectedDate] = useState("");
   const [expectedTime, setExpectedTime] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
+  const [lotSupervisorStatus, setLotSupervisorStatus] = useState(""); // "", "loading", "found", "not_found"
+  const [lotResolvedSupervisor, setLotResolvedSupervisor] = useState("");
+  const skipNextAutoSupervisorRef = useRef(false);
   const [dbSupervisors, setDbSupervisors] = useState([]);
   const [supplierName, setSupplierName] = useState("");
   // const [supplierAddress, setSupplierAddress] = useState("");
@@ -2342,6 +2455,12 @@ export default function GeneratePOView({
   const [editSigApp, setEditSigApp] = useState("");
   const [editSigSup, setEditSigSup] = useState("");
   const [isSavingSignatures, setIsSavingSignatures] = useState(false);
+
+  const [editingPoScans, setEditingPoScans] = useState(null);
+  const [editScanGate, setEditScanGate] = useState("");
+  const [editScanMaterial, setEditScanMaterial] = useState("");
+  const [editScanStore, setEditScanStore] = useState("");
+  const [isSavingScans, setIsSavingScans] = useState(false);
 
   const [searchPoNumber, setSearchPoNumber] = useState("");
   const [isLoadingPO, setIsLoadingPO] = useState(false);
@@ -2498,10 +2617,13 @@ export default function GeneratePOView({
     );
   }, [designs, selectedDesignId]);
 
-  // Fetch cutting pieces whenever lot changes
+  // Fetch cutting pieces & auto-fill supervisor whenever lot changes
   useEffect(() => {
     if (!selectedDesignId) {
       setLotCuttingPieces(null);
+      setLotSupervisorStatus("");
+      setLotResolvedSupervisor("");
+      setSupervisorName(prev => (prev === "Not Found" ? "" : prev));
       return;
     }
     const clean = String(selectedDesignId).trim();
@@ -2509,17 +2631,94 @@ export default function GeneratePOView({
     const targetLotId = matchedDesign?.id || cleanNum || clean;
     if (!targetLotId) return;
 
-    fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(targetLotId)}`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data && data.rows && data.rows.length > 0) {
-          const totalPcs = data.rows.reduce((sum, row) => sum + (Number(row.totalPcs) || 0), 0);
+    const skipSupervisorFill = skipNextAutoSupervisorRef.current;
+    skipNextAutoSupervisorRef.current = false;
+
+    const normalizeSup = (val) => {
+      const s = String(val || "").trim();
+      if (!s || s === "-" || s.toLowerCase() === "n/a" || s.toLowerCase() === "not found" || s.toLowerCase() === "null") {
+        return "";
+      }
+      return s;
+    };
+
+    let cancelled = false;
+    if (!skipSupervisorFill) {
+      setLotSupervisorStatus("loading");
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const cuttingRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(targetLotId)}`).catch(() => null);
+        const cuttingData = cuttingRes && cuttingRes.ok ? await cuttingRes.json().catch(() => null) : null;
+
+        if (cancelled) return;
+
+        if (cuttingData && cuttingData.rows && cuttingData.rows.length > 0) {
+          const totalPcs = cuttingData.rows.reduce((sum, row) => sum + (Number(row.totalPcs) || 0), 0);
           setLotCuttingPieces(totalPcs > 0 ? totalPcs : null);
         } else {
           setLotCuttingPieces(null);
         }
-      })
-      .catch(() => setLotCuttingPieces(null));
+
+        if (skipSupervisorFill) return;
+
+        let resolvedSupervisor = normalizeSup(
+          matchedDesign?.supervisor ||
+          matchedDesign?.Supervisor ||
+          matchedDesign?.submittedBy ||
+          cuttingData?.supervisor ||
+          cuttingData?.header?.Supervisor ||
+          cuttingData?.submittedBy
+        );
+
+        if (!resolvedSupervisor) {
+          const controller = new AbortController();
+          const abortTimer = setTimeout(() => controller.abort(), 5000);
+          try {
+            const lotRes = await fetch(`${getBackendUrl()}/api/lot/${encodeURIComponent(targetLotId)}`, {
+              signal: controller.signal
+            }).catch(() => null);
+            const lotData = lotRes && lotRes.ok ? await lotRes.json().catch(() => null) : null;
+            if (!cancelled && lotData) {
+              resolvedSupervisor = normalizeSup(
+                lotData.supervisor ||
+                lotData.Supervisor ||
+                lotData.submittedBy
+              );
+            }
+          } finally {
+            clearTimeout(abortTimer);
+          }
+        }
+
+        if (cancelled) return;
+
+        if (resolvedSupervisor) {
+          setLotResolvedSupervisor(resolvedSupervisor);
+          setSupervisorName(resolvedSupervisor);
+          setLotSupervisorStatus("found");
+        } else {
+          setLotResolvedSupervisor("");
+          setSupervisorName("Not Found");
+          setLotSupervisorStatus("not_found");
+        }
+      } catch (_) {
+        if (!cancelled) {
+          setLotCuttingPieces(null);
+          if (!skipSupervisorFill) {
+            setLotResolvedSupervisor("");
+            setSupervisorName("Not Found");
+            setLotSupervisorStatus("not_found");
+          }
+        }
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [selectedDesignId, matchedDesign]);
 
   const handlePoModeChange = (mode) => {
@@ -2529,6 +2728,9 @@ export default function GeneratePOView({
       setRows([blankRow()]);
       setIsLotDropdown(false);
       setLotCuttingPieces(null);
+      setLotSupervisorStatus("");
+      setLotResolvedSupervisor("");
+      setSupervisorName(prev => (prev === "Not Found" ? "" : prev));
     }
   };
 
@@ -2610,6 +2812,7 @@ export default function GeneratePOView({
       const data = prefilledPoData;
       setPrefilledPoData(null);
       if (data.supervisorName || data.supervisor || data.Supervisor) {
+        skipNextAutoSupervisorRef.current = true;
         setSupervisorName(data.supervisorName || data.supervisor || data.Supervisor);
       }
       setTimeout(() => {
@@ -2652,8 +2855,8 @@ export default function GeneratePOView({
       return;
     }
     const design = designs.find(d => String(d.id) === String(designId));
-    if (design && (design.supervisor || design.Supervisor) && !supervisorName) {
-      setSupervisorName(design.supervisor || design.Supervisor);
+    if (design && (design.supervisor || design.Supervisor || design.submittedBy)) {
+      setSupervisorName(design.supervisor || design.Supervisor || design.submittedBy);
     }
     if (poMode === 'lot') {
       if (design && design.bom) {
@@ -2872,6 +3075,11 @@ export default function GeneratePOView({
     return errs;
   };
 
+  const cleanSupervisorValue = (val) => {
+    const trimmed = String(val || '').trim();
+    return !trimmed || trimmed.toLowerCase() === 'not found' ? '' : trimmed;
+  };
+
   const makePayload = () => ({
     meta: {
       poNumber,
@@ -2883,7 +3091,7 @@ export default function GeneratePOView({
       orderTime: orderTime || null,
       expectedDate: expectedDate || null,
       expectedTime: expectedTime || null,
-      supervisorName: (supervisorName || '').trim() || null,
+      supervisorName: cleanSupervisorValue(supervisorName) || null,
       orderDateTimeISO: orderDT ? orderDT.toISOString() : null,
       expectedDateTimeISO: expectedDT ? expectedDT.toISOString() : null,
       leadTimeMs: leadMs,
@@ -2943,6 +3151,8 @@ export default function GeneratePOView({
     setShowLotBomTable(false);
     setPoMode("lot");
     setSupervisorName("");
+    setLotSupervisorStatus("");
+    setLotResolvedSupervisor("");
     setRequisitionRaisedBy("");
     setPreparedBy("");
     setApprovedBy("");
@@ -3010,6 +3220,58 @@ export default function GeneratePOView({
       alert("Error saving signatures: " + err.message);
     } finally {
       setIsSavingSignatures(false);
+    }
+  }
+
+  function handleOpenScanModal(po) {
+    if (!po) return;
+    setEditingPoScans(po);
+    setEditScanGate(po.gate_scanned || "");
+    setEditScanMaterial(po.material_scanned || "");
+    setEditScanStore(po.store_scanned || "");
+  }
+
+  async function handleSaveScans() {
+    if (!editingPoScans) return;
+    setIsSavingScans(true);
+    const targetId = editingPoScans.id || editingPoScans.poNumber;
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/pos/${encodeURIComponent(targetId)}/scans`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gate_scanned: editScanGate.trim(),
+          material_scanned: editScanMaterial.trim(),
+          store_scanned: editScanStore.trim()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        const updatedPo = data.po || {};
+        setLivePOs(prev => prev.map(p => {
+          if (p.id === editingPoScans.id || p.poNumber === editingPoScans.poNumber) {
+            return {
+              ...p,
+              gate_scanned: updatedPo.gate_scanned ?? editScanGate.trim(),
+              gate_scanned_at: updatedPo.gate_scanned_at ?? p.gate_scanned_at ?? '',
+              material_scanned: updatedPo.material_scanned ?? editScanMaterial.trim(),
+              material_scanned_at: updatedPo.material_scanned_at ?? p.material_scanned_at ?? '',
+              store_scanned: updatedPo.store_scanned ?? editScanStore.trim(),
+              store_scanned_at: updatedPo.store_scanned_at ?? p.store_scanned_at ?? ''
+            };
+          }
+          return p;
+        }));
+        setEditingPoScans(null);
+        fetchLivePOs();
+      } else {
+        alert(data.error || "Failed to update scanning details in database.");
+      }
+    } catch (err) {
+      console.error("Failed to update scanning details:", err);
+      alert("Error saving scanning details: " + err.message);
+    } finally {
+      setIsSavingScans(false);
     }
   }
 
@@ -3203,8 +3465,8 @@ export default function GeneratePOView({
         date: formattedOrderDate,
         deliveryDate: formattedDeliveryDate,
         status: 'Sent to Vendor',
-        supervisorName: (supervisorName || payload.meta?.supervisorName || '').trim(),
-        supervisor: (supervisorName || payload.meta?.supervisorName || '').trim(),
+        supervisorName: cleanSupervisorValue(supervisorName) || cleanSupervisorValue(payload.meta?.supervisorName),
+        supervisor: cleanSupervisorValue(supervisorName) || cleanSupervisorValue(payload.meta?.supervisorName),
         requisitionRaisedBy: (requisitionRaisedBy || payload.meta?.requisitionRaisedBy || '').trim(),
         preparedBy: (preparedBy || payload.meta?.preparedBy || '').trim(),
         approvedBy: (approvedBy || payload.meta?.approvedBy || '').trim(),
@@ -3257,7 +3519,7 @@ export default function GeneratePOView({
         poNo: payload.meta.poNumber,
         orderDate: payload.meta.orderDate,
         expectedDate: payload.meta.expectedDate,
-        supervisorName: (supervisorName || '').trim() || preparedBy || approvedBy,
+        supervisorName: cleanSupervisorValue(supervisorName) || preparedBy || approvedBy,
       });
 
       const [gateQR, recvQR, storeQR] = await Promise.all([
@@ -3302,7 +3564,7 @@ export default function GeneratePOView({
       poNo: payload.meta.poNumber,
       orderDate: payload.meta.orderDate,
       expectedDate: payload.meta.expectedDate,
-      supervisorName: (supervisorName || '').trim() || preparedBy || approvedBy,
+      supervisorName: cleanSupervisorValue(supervisorName) || preparedBy || approvedBy,
     });
 
     const [gateQR, recvQR, storeQR] = await Promise.all([
@@ -4271,31 +4533,54 @@ export default function GeneratePOView({
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
                       <label className="FormLabel" style={{ margin: 0 }}>
                         Supervisor Name
                       </label>
-                      {selectedDesignId && (matchedDesign?.supervisor || matchedDesign?.Supervisor) && (
-                        <button
-                          type="button"
-                          onClick={() => setSupervisorName(matchedDesign.supervisor || matchedDesign.Supervisor)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--primary-color, #2563eb)',
-                            fontSize: '11px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            padding: '2px 4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}
-                          title="Auto-fill supervisor name recorded in cutting lot"
-                        >
-                          Use Lot Supervisor ({matchedDesign.supervisor || matchedDesign.Supervisor})
-                        </button>
-                      )}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        {selectedDesignId && lotSupervisorStatus === 'loading' && (
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>
+                            Checking Lot Supervisor...
+                          </span>
+                        )}
+                        {selectedDesignId && lotSupervisorStatus === 'found' && (
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#15803d', background: '#dcfce7', padding: '1px 7px', borderRadius: '999px' }}>
+                            Auto-filled from Lot #{selectedDesignId}
+                          </span>
+                        )}
+                        {selectedDesignId && lotSupervisorStatus === 'not_found' && supervisorName === 'Not Found' && (
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#b91c1c', background: '#fee2e2', padding: '1px 7px', borderRadius: '999px' }}>
+                            Not Found for Lot #{selectedDesignId}
+                          </span>
+                        )}
+                        {selectedDesignId && (matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const lotSup = matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor;
+                              if (lotSup) {
+                                setSupervisorName(lotSup);
+                                setLotSupervisorStatus("found");
+                              }
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--primary-color, #2563eb)',
+                              fontSize: '11px',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                              padding: '2px 4px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                            title="Auto-fill supervisor name recorded in cutting lot"
+                          >
+                            Use Lot Supervisor ({matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor})
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div style={{ position: 'relative' }}>
                       <input
@@ -4304,8 +4589,29 @@ export default function GeneratePOView({
                         list="po-supervisor-suggestions"
                         placeholder="Enter Supervisor Name (e.g. ROHIT / MONU, MOHIT SIR)..."
                         value={supervisorName}
-                        onChange={e => setSupervisorName(e.target.value)}
-                        style={{ borderRadius: '8px', fontWeight: '600', color: '#0f172a' }}
+                        onFocus={() => {
+                          if (supervisorName === 'Not Found') {
+                            setSupervisorName('');
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!supervisorName.trim() && selectedDesignId && lotSupervisorStatus === 'not_found') {
+                            setSupervisorName('Not Found');
+                          }
+                        }}
+                        onChange={e => {
+                          setSupervisorName(e.target.value);
+                          if (lotSupervisorStatus === 'found' && e.target.value.trim() !== lotResolvedSupervisor) {
+                            setLotSupervisorStatus('');
+                          }
+                        }}
+                        style={{
+                          borderRadius: '8px',
+                          fontWeight: supervisorName === 'Not Found' ? '700' : '600',
+                          color: supervisorName === 'Not Found' ? '#dc2626' : '#0f172a',
+                          background: supervisorName === 'Not Found' ? '#fef2f2' : undefined,
+                          borderColor: supervisorName === 'Not Found' ? '#fca5a5' : undefined
+                        }}
                       />
                       <datalist id="po-supervisor-suggestions">
                         {supervisorSuggestions.map((s, idx) => (
@@ -4453,8 +4759,29 @@ export default function GeneratePOView({
                       list="po-supervisor-suggestions"
                       placeholder="Search or type supervisor name (e.g. ROHIT / MONU)..."
                       value={supervisorName}
-                      onChange={e => setSupervisorName(e.target.value)}
-                      style={{ borderRadius: '8px' }}
+                      onFocus={() => {
+                        if (supervisorName === 'Not Found') {
+                          setSupervisorName('');
+                        }
+                      }}
+                      onBlur={() => {
+                        if (!supervisorName.trim() && selectedDesignId && lotSupervisorStatus === 'not_found') {
+                          setSupervisorName('Not Found');
+                        }
+                      }}
+                      onChange={e => {
+                        setSupervisorName(e.target.value);
+                        if (lotSupervisorStatus === 'found' && e.target.value.trim() !== lotResolvedSupervisor) {
+                          setLotSupervisorStatus('');
+                        }
+                      }}
+                      style={{
+                        borderRadius: '8px',
+                        fontWeight: supervisorName === 'Not Found' ? '700' : undefined,
+                        color: supervisorName === 'Not Found' ? '#dc2626' : undefined,
+                        background: supervisorName === 'Not Found' ? '#fef2f2' : undefined,
+                        borderColor: supervisorName === 'Not Found' ? '#fca5a5' : undefined
+                      }}
                     />
                   </div>
                   <div>
@@ -5093,6 +5420,7 @@ export default function GeneratePOView({
                   <th style={{ padding: '12px 10px' }}>Item Breakdown & Dept</th>
                   <th style={{ padding: '12px 10px', textAlign: 'right' }}>Total Value</th>
                   <th style={{ padding: '12px 10px', textAlign: 'center' }}>Status</th>
+                  <th style={{ padding: '12px 10px', textAlign: 'left', minWidth: '175px' }}>Scanning Details</th>
                   <th style={{ padding: '12px 10px', textAlign: 'left' }}>Person Signatures</th>
                   <th style={{ padding: '12px 10px', textAlign: 'center' }}>Actions</th>
                 </tr>
@@ -5100,7 +5428,7 @@ export default function GeneratePOView({
               <tbody>
                 {filteredHistoryPOs.length === 0 ? (
                   <tr>
-                    <td colSpan="8" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan="9" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
                       <div style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)', marginBottom: '4px' }}>No Purchase Order records found</div>
                       <div style={{ fontSize: '11.5px' }}>No purchase orders match your filter criteria or search query.</div>
                     </td>
@@ -5179,6 +5507,65 @@ export default function GeneratePOView({
                           }}>
                             {isPendingApproval ? '⏳ Pending Approval' : (po.status || 'Sent to Vendor')}
                           </span>
+                        </td>
+                        <td style={{ padding: '12px 10px', fontSize: '11px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {[
+                              { label: 'Gate', val: po.gate_scanned, at: po.gate_scanned_at },
+                              { label: 'Material', val: po.material_scanned, at: po.material_scanned_at },
+                              { label: 'Store', val: po.store_scanned, at: po.store_scanned_at }
+                            ].map((st) => {
+                              const done = Boolean(st.val && String(st.val).trim() !== '');
+                              let formattedAt = '';
+                              if (st.at) {
+                                const dt = new Date(String(st.at).replace(' ', 'T'));
+                                formattedAt = !isNaN(dt.getTime())
+                                  ? `${dt.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : String(st.at).slice(0, 16);
+                              }
+                              return (
+                                <div key={st.label} style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                  <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    padding: '2px 7px',
+                                    borderRadius: '10px',
+                                    fontSize: '10px',
+                                    fontWeight: '700',
+                                    backgroundColor: done ? '#dcfce7' : '#fef3c7',
+                                    color: done ? '#166534' : '#92400e',
+                                    border: `1px solid ${done ? '#bbf7d0' : '#fde68a'}`,
+                                    whiteSpace: 'nowrap'
+                                  }}>
+                                    {done ? '✓' : '•'} {st.label}: {done ? st.val : 'Pending'}
+                                  </span>
+                                  {done && formattedAt && (
+                                    <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{formattedAt}</span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenScanModal(po)}
+                              style={{
+                                alignSelf: 'flex-start',
+                                marginTop: '2px',
+                                padding: '2px 8px',
+                                borderRadius: '6px',
+                                border: '1px solid #cbd5e1',
+                                background: 'var(--bg-secondary)',
+                                color: 'var(--accent-color)',
+                                fontSize: '10px',
+                                fontWeight: '700',
+                                cursor: 'pointer'
+                              }}
+                              title="Update Gate / Material / Store scanning details"
+                            >
+                              Update Scans
+                            </button>
+                          </div>
                         </td>
                         <td style={{ padding: '12px 10px', fontSize: '11px', color: 'var(--text-muted)' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
@@ -5857,6 +6244,115 @@ export default function GeneratePOView({
                 style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
               >
                 {isSavingSignatures ? 'Saving...' : <><CheckCircle size={15} /> Save Signatures</>}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Update PO Scanning Details (Gate Scanned, Material Scanned, Store Scanned) */}
+      {editingPoScans && (
+        <div className="modal-overlay" style={{ zIndex: 99999 }}>
+          <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
+            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
+                  Update PO Scanning Details
+                </h3>
+                <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
+                  {editingPoScans.poNumber} • {editingPoScans.vendorName || 'General PO'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setEditingPoScans(null)}
+                style={{ borderRadius: '50%', padding: '6px' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
+                Record or update who scanned this Purchase Order at each checkpoint. Leave blank to keep a checkpoint Pending.
+              </p>
+
+              <div>
+                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+                  Gate Scanned By (GATE IN — SCAN):
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter gate guard / receiver name..."
+                  value={editScanGate}
+                  onChange={e => setEditScanGate(e.target.value)}
+                  style={{ borderRadius: '8px', width: '100%' }}
+                />
+                {editingPoScans.gate_scanned_at && (
+                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                    Last scanned: {editingPoScans.gate_scanned_at}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+                  Material Scanned By (MATERIAL RECEIVED):
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter material receiver name..."
+                  value={editScanMaterial}
+                  onChange={e => setEditScanMaterial(e.target.value)}
+                  style={{ borderRadius: '8px', width: '100%' }}
+                />
+                {editingPoScans.material_scanned_at && (
+                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                    Last scanned: {editingPoScans.material_scanned_at}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+                  Store Scanned By (STORE SCANNER):
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter store incharge / scanner name..."
+                  value={editScanStore}
+                  onChange={e => setEditScanStore(e.target.value)}
+                  style={{ borderRadius: '8px', width: '100%' }}
+                />
+                {editingPoScans.store_scanned_at && (
+                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                    Last scanned: {editingPoScans.store_scanned_at}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setEditingPoScans(null)}
+                style={{ borderRadius: '8px', fontSize: '12px' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleSaveScans}
+                disabled={isSavingScans}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
+              >
+                {isSavingScans ? 'Saving...' : <><CheckCircle size={15} /> Save Scanning Details</>}
               </button>
             </div>
           </div>

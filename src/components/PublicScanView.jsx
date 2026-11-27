@@ -35,10 +35,19 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
   // Get dynamic backend URL depending on browser host
   
 
+  const isPoRef = Boolean(
+    designInfo?.poNumber ||
+    designInfo?.type === 'po' ||
+    initialPoType === 'zip' ||
+    initialPoType === 'dori' ||
+    /^(zip-?po|dori-?po|po-)/i.test(String(lotNumber || '').trim())
+  );
+
   // Map URL actions to dropdown scan types
   useEffect(() => {
     if (initialAction === 'gateForm' || initialAction === 'gate') setScanType('gate_entry');
-    else if (initialAction === 'materialForm' || initialAction === 'receive' || initialAction === 'store' || initialAction === 'storeForm') setScanType('material_in');
+    else if (initialAction === 'materialForm' || initialAction === 'receive') setScanType('material_in');
+    else if (initialAction === 'store' || initialAction === 'storeForm' || initialAction === 'store_scan') setScanType('store_scan');
     else if (initialAction === 'supplierForm') setScanType('supplier_entry');
     else if (initialAction === 'rgpEntryForm' || initialAction === 'rgp_entry') setScanType('rgp_entry');
     else if (initialAction === 'rgpReturnForm' || initialAction === 'rgp_return') setScanType('rgp_return');
@@ -230,7 +239,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
       setIsSubmitting(false);
       return;
     }
-    if (scanType !== 'gate_entry' && (!quantity || Number(quantity) <= 0)) {
+    if (scanType !== 'gate_entry' && scanType !== 'store_scan' && (!quantity || Number(quantity) <= 0)) {
       setErrorMessage('Please enter a valid positive quantity.');
       setIsSubmitting(false);
       return;
@@ -241,7 +250,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
       scan_type: scanType,
       person_name: personName.trim(),
       material_name: finalMaterial,
-      quantity: scanType === 'gate_entry' ? 0 : Number(quantity),
+      quantity: scanType === 'gate_entry' ? 0 : (Number(quantity) || 0),
       supplier_name: finalSupplier || 'N/A'
     };
 
@@ -453,12 +462,13 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                       fontWeight: '700',
                       letterSpacing: '0.02em'
                     }}>
-                      {lotNumber?.startsWith('PO') ? 'PO' : 'Lot'}: #{lotNumber}
+                      {isPoRef ? 'PO No' : 'Lot'}: #{lotNumber}
                     </div>
                     <div style={{
                       backgroundColor: 
                         scanType === 'gate_entry' ? 'rgba(16, 185, 129, 0.15)' :
                         scanType === 'material_in' ? 'rgba(59, 130, 246, 0.15)' :
+                        scanType === 'store_scan' ? 'rgba(139, 92, 246, 0.15)' :
                         scanType === 'printing_gate_out' ? 'rgba(249, 115, 22, 0.15)' :
                         scanType === 'rgp_entry' ? 'rgba(168, 85, 247, 0.15)' :
                         scanType === 'rgp_return' ? 'rgba(236, 72, 153, 0.15)' :
@@ -466,6 +476,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                       border: 
                         scanType === 'gate_entry' ? '1px solid rgba(16, 185, 129, 0.3)' :
                         scanType === 'material_in' ? '1px solid rgba(59, 130, 246, 0.3)' :
+                        scanType === 'store_scan' ? '1px solid rgba(139, 92, 246, 0.3)' :
                         scanType === 'printing_gate_out' ? '1px solid rgba(249, 115, 22, 0.3)' :
                         scanType === 'rgp_entry' ? '1px solid rgba(168, 85, 247, 0.3)' :
                         scanType === 'rgp_return' ? '1px solid rgba(236, 72, 153, 0.3)' :
@@ -473,6 +484,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                       color: 
                         scanType === 'gate_entry' ? '#34d399' :
                         scanType === 'material_in' ? '#60a5fa' :
+                        scanType === 'store_scan' ? '#a78bfa' :
                         scanType === 'printing_gate_out' ? '#fb923c' :
                         scanType === 'rgp_entry' ? '#c084fc' :
                         scanType === 'rgp_return' ? '#f472b6' :
@@ -484,7 +496,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                       textTransform: 'uppercase',
                       letterSpacing: '0.02em'
                     }}>
-                      {scanType.replace('_', ' ')}
+                      {scanType === 'store_scan' ? 'Store Scanner' : scanType.replace('_', ' ')}
                     </div>
                   </div>
 
@@ -538,6 +550,12 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                         </span>
                       )}
                     </div>
+                    {designInfo?.lotNumber && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#94a3b8' }}>Lot No:</span>
+                        <span style={{ fontWeight: '700', color: '#a5b4fc' }}>#{designInfo.lotNumber}</span>
+                      </div>
+                    )}
                     {supplierName && supplierName !== 'other' && (
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: '#94a3b8' }}>Supplier:</span>
@@ -626,14 +644,14 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                   {/* Lot Number */}
                   <div style={{ flex: '1 1 180px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <label style={{ fontSize: '11px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      {lotNumber?.startsWith('PO') ? 'PO Number' : 'Lot Number'}
+                      {isPoRef ? 'PO Number' : 'Lot / PO Number'}
                     </label>
                     <div style={{ position: 'relative' }}>
                       <input
                         type="text"
                         value={lotNumber}
                         onChange={(e) => setLotNumber(e.target.value)}
-                        placeholder="Enter Lot (e.g. 11202)"
+                        placeholder={isPoRef ? 'Enter PO No (e.g. ZIP-PO-0011)' : 'Enter Lot or PO No (e.g. 11202 / ZIP-PO-0011)'}
                         style={{
                           width: '100%',
                           padding: '10px 12px',
@@ -682,6 +700,7 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                     >
                       <option value="gate_entry" style={{ background: '#1e293b' }}>Gate Entry</option>
                       <option value="material_in" style={{ background: '#1e293b' }}>Material In</option>
+                      <option value="store_scan" style={{ background: '#1e293b' }}>Store Scanner</option>
                       <option value="supplier_entry" style={{ background: '#1e293b' }}>Supplier Entry</option>
                       <option value="printing_gate_out" style={{ background: '#1e293b' }}>Printing Gate Out</option>
                       <option value="rgp_entry" style={{ background: '#1e293b' }}>RGP Out / Issue</option>
@@ -710,8 +729,14 @@ export default function PublicScanView({ initialAction = '', initialLot = '', in
                       <span style={{ color: '#a5b4fc', fontWeight: 'bold' }}>Garment/Category:</span>
                       <span style={{ fontWeight: '700' }}>{designInfo.name} ({designInfo.category})</span>
                     </div>
+                    {designInfo?.lotNumber && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#a5b4fc', fontWeight: 'bold' }}>Lot No:</span>
+                        <span style={{ fontWeight: '700' }}>#{designInfo.lotNumber}</span>
+                      </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#a5b4fc', fontWeight: 'bold' }}>{lotNumber?.startsWith('PO') ? 'Total PO Pcs' : 'Total Lot Pcs'}:</span>
+                      <span style={{ color: '#a5b4fc', fontWeight: 'bold' }}>{isPoRef ? 'Total PO Pcs' : 'Total Lot Pcs'}:</span>
                       <span style={{ fontWeight: '700' }}>{designInfo.quantity} pcs</span>
                     </div>
                   </div>

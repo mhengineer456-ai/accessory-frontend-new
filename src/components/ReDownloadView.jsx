@@ -869,90 +869,175 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
   };
 
   return (
-    <div style={{ padding: '0 0 40px 0', fontFamily: 'var(--font-family-body, sans-serif)' }}>
-      {/* Header Info Box */}
+    <div className="redownload-burgundy-shell" style={{ padding: '12px 18px 40px 18px', background: '#FFFFFF', minHeight: '100vh', fontFamily: 'var(--font-family-body, sans-serif)' }}>
+      <style>{`
+        .redownload-burgundy-shell {
+          --primary: #4A181F;
+          --primary-hover: #361015;
+          --primary-light: #F8F1F2;
+          --accent-color: #4A181F;
+          --accent-hover: #361015;
+          --taupe-accent: #9E8B76;
+          --taupe-border: #E2D9CE;
+          --taupe-surface: #FAF8F5;
+          --taupe-bg: #F6F3EE;
+        }
+        .redownload-burgundy-shell .po-dash-btn-primary,
+        .redownload-burgundy-shell .btn-rgp-primary {
+          background: linear-gradient(135deg, #4A181F 0%, #361015 100%) !important;
+          color: #FFFFFF !important;
+          border: none !important;
+          box-shadow: 0 4px 12px rgba(74, 24, 31, 0.24) !important;
+        }
+        .redownload-burgundy-shell .po-dash-btn-primary:hover:not(:disabled),
+        .redownload-burgundy-shell .btn-rgp-primary:hover:not(:disabled) {
+          background: linear-gradient(135deg, #5E2129 0%, #4A181F 100%) !important;
+          box-shadow: 0 6px 16px rgba(74, 24, 31, 0.32) !important;
+        }
+        .redownload-burgundy-shell .btn-rgp-action:hover:not(:disabled),
+        .redownload-burgundy-shell .po-dash-btn-secondary:hover:not(:disabled) {
+          border-color: #4A181F !important;
+          color: #4A181F !important;
+          background: #F8F1F2 !important;
+        }
+        .redownload-burgundy-shell .po-dash-record-card.active,
+        .redownload-burgundy-shell .po-dash-card.active,
+        .redownload-burgundy-shell .rgp-card.active,
+        .redownload-burgundy-shell .rgp-list-item.active {
+          border-color: #4A181F !important;
+          background: #F8F1F2 !important;
+          box-shadow: 0 4px 12px rgba(74, 24, 31, 0.1) !important;
+        }
+        .redownload-burgundy-shell .po-dash-record-card:hover,
+        .redownload-burgundy-shell .po-dash-search-input:focus,
+        .redownload-burgundy-shell .po-dash-filter-select:focus,
+        .redownload-burgundy-shell .rgp-input-text:focus,
+        .redownload-burgundy-shell .rgp-select-input:focus {
+          border-color: #4A181F !important;
+        }
+        .redownload-burgundy-shell .po-dash-card-title,
+        .redownload-burgundy-shell .po-dash-detail-title,
+        .redownload-burgundy-shell .rgp-card-title,
+        .redownload-burgundy-shell .rgp-detail-title {
+          color: #4A181F !important;
+        }
+        .redownload-burgundy-shell .po-dash-stat-card,
+        .redownload-burgundy-shell .po-dash-kpi-card,
+        .redownload-burgundy-shell .rgp-kpi-card {
+          border-color: #E2D9CE !important;
+          border-top: 3px solid #4A181F !important;
+          background: #FAF8F5 !important;
+        }
+        .redownload-burgundy-shell .po-dash-panel,
+        .redownload-burgundy-shell .rgp-panel {
+          border-color: #E2D9CE !important;
+        }
+        .redownload-burgundy-shell .po-dash-table th,
+        .redownload-burgundy-shell table thead tr {
+          background: #4A181F !important;
+          color: #FAF8F5 !important;
+        }
+        .redownload-burgundy-shell table thead th {
+          color: #FAF8F5 !important;
+        }
+      `}</style>
+      {/* Executive Header & Unified Tab Bar (Burgundy & Warm Taupe) */}
       <div style={{
-        background: 'var(--surface, #ffffff)',
-        border: '1px solid var(--border-color, #e2e8f0)',
+        background: '#FFFFFF',
+        border: '1px solid #E2D9CE',
         borderRadius: '14px',
-        padding: '16px 20px',
-        marginBottom: '20px',
-        boxShadow: '0 2px 10px rgba(0, 0, 0, 0.03)',
+        padding: '14px 20px',
+        marginBottom: '14px',
+        boxShadow: '0 2px 10px rgba(74, 24, 31, 0.05)',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '12px',
-        textAlign: 'center'
+        gap: '14px'
       }}>
-        <h2 className="Title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', fontSize: '22px', fontWeight: '800', margin: 0 }}>
-          <Download size={26} style={{ color: 'var(--accent-color)' }} />
-          Re-Download And Reports
-        </h2>
-      </div>
+        {/* Title */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
+            color: '#FAF8F5',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 3px 10px rgba(74, 24, 31, 0.2)'
+          }}>
+            <Download size={20} />
+          </div>
+          <div>
+            <h2 style={{ fontSize: '18px', fontWeight: '800', margin: 0, color: '#361015', letterSpacing: '-0.3px' }}>
+              Re-Download &amp; Reports Center
+            </h2>
 
-      {/* Styled Segmented Sub-Tab Switcher */}
-      <div style={{
-        maxWidth: '980px',
-        marginBottom: '24px',
-        display: 'flex',
-        flexWrap: 'wrap',
-        background: 'var(--bg-primary, #f8fafc)',
-        border: '1px solid var(--border-color, #e2e8f0)',
-        borderRadius: '12px',
-        padding: '4px',
-        gap: '4px'
-      }}>
-        {[
-          { id: 'combined', line1: '🌐 All', line2: 'Combined Hub', icon: <Layers size={16} /> },
-          { id: 'po', line1: '📄 Old PO', line2: '(Standard)', icon: <FileText size={16} /> },
-          { id: 'rgp', line1: '🚚 Old RGP', line2: '(Fabric Gate Pass)', icon: <Truck size={16} /> },
-          { id: 'zip', line1: '⚡ Zip PO', line2: 'Archive', icon: <Layers size={16} /> },
-          { id: 'dori', line1: '✂️ Dori PO', line2: 'Archive', icon: <Scissors size={16} /> }
-        ].map(tab => {
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSubTab(tab.id)}
-              style={{
-                flex: '1 1 160px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                fontSize: '13.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                border: 'none',
-                background: isActive ? 'var(--accent-color, #6366f1)' : 'transparent',
-                color: isActive ? '#ffffff' : 'var(--text-muted, #64748b)',
-                boxShadow: isActive ? '0 4px 12px rgba(99, 102, 241, 0.2)' : 'none',
-              }}
-              onMouseEnter={e => {
-                if (!isActive) {
-                  e.currentTarget.style.color = 'var(--text-main, #0f172a)';
-                  e.currentTarget.style.background = 'rgba(99, 102, 241, 0.05)';
-                }
-              }}
-              onMouseLeave={e => {
-                if (!isActive) {
-                  e.currentTarget.style.color = 'var(--text-muted, #64748b)';
-                  e.currentTarget.style.background = 'transparent';
-                }
-              }}
-            >
-              <span style={{ flexShrink: 0, display: 'inline-flex' }}>{tab.icon}</span>
-              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
-                <span>{tab.line1}</span>
-                <span>{tab.line2}</span>
-              </span>
-            </button>
-          );
-        })}
+          </div>
+        </div>
+
+        {/* Clean Single-Line Segmented Switcher */}
+        <div style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          background: '#F6F3EE',
+          border: '1px solid #E2D9CE',
+          borderRadius: '10px',
+          padding: '4px',
+          gap: '4px'
+        }}>
+          {[
+            { id: 'combined', label: 'All Combined Report', icon: <Layers size={15} /> },
+            { id: 'po', label: 'Old PO', icon: <FileText size={15} /> },
+            { id: 'rgp', label: 'Old RGP', icon: <Truck size={15} /> },
+            { id: 'zip', label: 'Zip PO', icon: <Layers size={15} /> },
+            { id: 'dori', label: 'Dori PO', icon: <Scissors size={15} /> }
+          ].map(tab => {
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '7px',
+                  padding: '8px 15px',
+                  borderRadius: '7px',
+                  fontSize: '12.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                  border: '1px solid transparent',
+                  background: isActive ? 'linear-gradient(135deg, #4A181F 0%, #361015 100%)' : 'transparent',
+                  color: isActive ? '#FFFFFF' : '#5E4E48',
+                  boxShadow: isActive ? '0 3px 10px rgba(74, 24, 31, 0.22)' : 'none'
+                }}
+                onMouseEnter={e => {
+                  if (!isActive) {
+                    e.currentTarget.style.color = '#361015';
+                    e.currentTarget.style.background = '#EDE7DF';
+                  }
+                }}
+                onMouseLeave={e => {
+                  if (!isActive) {
+                    e.currentTarget.style.color = '#5E4E48';
+                    e.currentTarget.style.background = 'transparent';
+                  }
+                }}
+              >
+                <span style={{ flexShrink: 0, display: 'inline-flex', color: isActive ? '#B8A896' : '#7C6A57' }}>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Combined Transactions Hub */}
@@ -1227,11 +1312,11 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                         zIndex: 1000,
                         overflow: 'hidden'
                       }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                          <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#0284c7', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #E2D9CE', background: '#FAF8F5' }}>
+                          <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#4A181F', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
                             All Years (Clear)
                           </button>
-                          <button type="button" onClick={() => setIsYearDropdownOpen(false)} style={{ border: 'none', background: '#0284c7', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
+                          <button type="button" onClick={() => setIsYearDropdownOpen(false)} style={{ border: 'none', background: '#4A181F', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
                             Done
                           </button>
                         </div>
@@ -1239,8 +1324,8 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                           {availableArchiveYears.map(yr => {
                             const checked = draftYears.includes(yr);
                             return (
-                              <label key={yr} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#eff6ff' : 'transparent', color: checked ? '#1d4ed8' : '#0f172a' }}>
-                                <input type="checkbox" checked={checked} onChange={() => toggleDraftYear(yr)} style={{ accentColor: '#0284c7', cursor: 'pointer' }} />
+                              <label key={yr} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#F8F1F2' : 'transparent', color: checked ? '#4A181F' : '#24181A' }}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleDraftYear(yr)} style={{ accentColor: '#4A181F', cursor: 'pointer' }} />
                                 <span>{yr}</span>
                               </label>
                             );

@@ -8,6 +8,152 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { generateRgpPDF, generateQRCode } from './rgp';
+import { buildStandardPoPdfDoc, downloadPdfBlob } from './GeneratePOView';
+import { buildZipPoPdfDoc } from './pogenerate';
+import { buildDoriPoPdfDoc } from './dooripogenerate';
+
+// Executive Burgundy & Warm Taupe Theme Palette
+const THEME = {
+  burgundy: '#4A181F',
+  burgundyDark: '#361015',
+  burgundyLight: '#63222B',
+  burgundyTint: '#F8F1F2',
+  burgundyBorder: '#DEC8CB',
+  taupe: '#9E8B76',
+  taupeDark: '#7C6A57',
+  taupeLight: '#B8A896',
+  taupeBg: '#F6F3EE',
+  taupeSurface: '#FAF8F5',
+  taupeBorder: '#E2D9CE',
+  ink: '#24181A',
+  inkMuted: '#6A5B56',
+  white: '#FFFFFF'
+};
+
+// Extract concise Material Title & Description lines from any normalized transaction
+function getMaterialSummary(tx) {
+  const items = Array.isArray(tx?.items) ? tx.items : [];
+  const itemNames = [];
+  const itemDetails = [];
+
+  items.forEach((it) => {
+    const name = it?.name || it?.item || it?.materialName || it?.description || '';
+    const detailParts = [it?.placement, it?.type, it?.color].filter(Boolean);
+    if (name && !itemNames.includes(name)) itemNames.push(name);
+    if (detailParts.length > 0) {
+      const qtyStr = (it?.qty || it?.quantity || it?.pieces) ? ` (${it.qty || it.quantity || it.pieces})` : '';
+      itemDetails.push(`${detailParts.join(' • ')}${qtyStr}`);
+    } else if (it?.description && it.description !== name) {
+      itemDetails.push(it.description);
+    }
+  });
+
+  const primaryTitle = tx?.typeKey === 'scan'
+    ? (tx?.fabric || tx?.style || 'Scanner Checkpoint')
+    : (tx?.style || itemNames[0] || tx?.fabric || 'General Material');
+
+  const descParts = [];
+  if (itemNames.length > 0 && tx?.typeKey !== 'scan') {
+    const extraNames = itemNames.filter((n) => n !== primaryTitle);
+    if (extraNames.length > 0) {
+      descParts.push(extraNames.slice(0, 2).join(', ') + (extraNames.length > 2 ? ` +${extraNames.length - 2} more` : ''));
+    }
+  }
+  if (itemDetails.length > 0) {
+    descParts.push(itemDetails.slice(0, 2).join(' | ') + (itemDetails.length > 2 ? ` (+${itemDetails.length - 2})` : ''));
+  } else if (tx?.fabric && tx.fabric !== primaryTitle) {
+    descParts.push(tx.fabric);
+  }
+
+  return {
+    title: primaryTitle,
+    description: descParts.join(' — ') || (tx?.typeKey === 'scan' ? `Checkpoint: ${tx?.style || 'Verified'}` : 'Standard Order Item'),
+    itemCount: items.length
+  };
+}
+
+// Format scan timestamp into short DD/MM/YYYY date
+function formatShortScanDate(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts);
+    return d.toLocaleDateString('en-GB');
+  } catch {
+    return '';
+  }
+}
+
+// Parse transaction timestamp or DD/MM/YYYY / YYYY-MM-DD date string reliably
+function getTxDateObj(tx) {
+  if (tx?.timestamp && Number(tx.timestamp) > 0) {
+    const d = new Date(tx.timestamp);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const raw = String(tx?.date || '').trim();
+  if (!raw || raw === '—') return null;
+  // Match DD/MM/YYYY (optionally with time)
+  const ddmmyyyy = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (ddmmyyyy) {
+    const [, dd, mm, yyyy] = ddmmyyyy;
+    const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+// Derive Gate Entry, Material In, and Supplier checkpoint status for a row
+function getCheckpointStatuses(tx, relatedScans) {
+  const baseScans = Array.isArray(tx?.rawScans)
+    ? tx.rawScans
+    : (tx?.typeKey === 'scan' && tx?.raw ? [tx.raw] : []);
+  const scansList = Array.from(
+    new Map([...baseScans, ...(relatedScans || [])].filter(Boolean).map((s) => [s.id, s])).values()
+  );
+
+  const findLatestByTypes = (types) => {
+    const matches = scansList.filter((s) => types.includes(String(s.scan_type || '').toLowerCase().trim()));
+    if (matches.length === 0) return null;
+    return matches.sort((a, b) => new Date(b.scanned_at || 0) - new Date(a.scanned_at || 0))[0];
+  };
+
+  const gateScan = findLatestByTypes(['gate_entry', 'rgp_entry', 'printing_gate_out', 'gate_in']);
+  const materialScan = findLatestByTypes(['material_in', 'material_received', 'rgp_return']);
+  const supplierScan = findLatestByTypes(['supplier_entry', 'supplier', 'vendor_entry']);
+
+  const raw = tx?.raw || {};
+  const gateDone = Boolean(gateScan || raw.Gate_Entry_Person);
+  const matDone = Boolean(materialScan || raw.Material_Received_By);
+  const supDone = Boolean(supplierScan || raw.Supplier_Entry_Person);
+
+  return {
+    gate: gateDone ? {
+      done: true,
+      label: 'Done',
+      by: gateScan?.person_name || raw.Gate_Entry_Person || 'Gate Staff',
+      date: gateScan ? formatShortScanDate(gateScan.scanned_at) : formatShortScanDate(raw.Gate_Entry_Date)
+    } : { done: false, label: 'Pending' },
+    material: matDone ? {
+      done: true,
+      label: 'Received',
+      by: materialScan?.person_name || raw.Material_Received_By || 'Store Staff',
+      date: materialScan ? formatShortScanDate(materialScan.scanned_at) : formatShortScanDate(raw.Material_Received_Date)
+    } : { done: false, label: 'Pending' },
+    supplier: supDone ? {
+      done: true,
+      label: 'Entered',
+      by: supplierScan?.person_name || supplierScan?.supplier_name || raw.Supplier_Entry_Person || 'Verified',
+      date: supplierScan ? formatShortScanDate(supplierScan.scanned_at) : formatShortScanDate(raw.Material_Entry_Date)
+    } : {
+      done: false,
+      label: 'Pending',
+      hint: tx?.partyName && tx.partyName !== '—' ? tx.partyName : ''
+    },
+    totalCount: scansList.length
+  };
+}
 
 // Modal component for cancelling any transaction
 function CancelTransactionModal({
@@ -375,136 +521,128 @@ function CancelTransactionModal({
   );
 }
 
-// ── Modal for viewing and printing formatted Bill / Voucher ─────────────────
+// ── Modal for viewing, printing, and downloading the REAL official PDF Bill ─
 function BillVoucherModal({ isOpen, onClose, transaction, currencySymbol = '₹' }) {
+  const [pdfUrl, setPdfUrl] = useState('');
+  const [pdfDoc, setPdfDoc] = useState(null);
+  const [fileName, setFileName] = useState('Bill.pdf');
+  const [loadingPdf, setLoadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const iframeRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl = '';
+
+    const generateRealBill = async () => {
+      if (!isOpen || !transaction) return;
+      setLoadingPdf(true);
+      setPdfError('');
+      setPdfUrl('');
+      setPdfDoc(null);
+
+      try {
+        let doc = null;
+        let outName = `${transaction.refNo || 'Document'}.pdf`;
+
+        if (transaction.typeKey === 'rgp' && transaction.raw) {
+          const rgpNo = transaction.raw.rgpNo || transaction.refNo;
+          const host = window.location.origin;
+          const entryUrl = `${host}/?action=rgpEntryForm&rgp=${encodeURIComponent(rgpNo)}`;
+          const returnUrl = `${host}/?action=rgpReturnForm&rgp=${encodeURIComponent(rgpNo)}`;
+          const gateUrl = `${host}/?action=gateForm&rgp=${encodeURIComponent(rgpNo)}`;
+          let entryQR = null, returnQR = null, gateQR = null;
+          try {
+            [entryQR, returnQR, gateQR] = await Promise.all([
+              generateQRCode(entryUrl),
+              generateQRCode(returnUrl),
+              generateQRCode(gateUrl)
+            ]);
+          } catch (_) { }
+          doc = generateRgpPDF({
+            payload: transaction.raw,
+            options: { qrEntryImage: entryQR, qrReturnImage: returnQR, qrGateImage: gateQR }
+          });
+          outName = `${rgpNo}.pdf`;
+        } else if (transaction.typeKey === 'po' && transaction.raw) {
+          const result = await buildStandardPoPdfDoc(transaction.raw);
+          doc = result.doc;
+          outName = result.fileName || `${transaction.refNo}.pdf`;
+        } else if (transaction.typeKey === 'zip' && transaction.raw) {
+          const result = await buildZipPoPdfDoc(transaction.raw);
+          doc = result.doc;
+          outName = result.fileName || `${transaction.refNo}.pdf`;
+        } else if (transaction.typeKey === 'dori' && transaction.raw) {
+          const result = await buildDoriPoPdfDoc(transaction.raw);
+          doc = result.doc;
+          outName = result.fileName || `${transaction.refNo}.pdf`;
+        } else {
+          // Scanner Checkpoint Audit Receipt
+          doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+          const pageWidth = doc.internal.pageSize.getWidth();
+          doc.setFillColor(74, 24, 31);
+          doc.rect(0, 0, pageWidth, 64, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(16);
+          doc.setTextColor(255, 255, 255);
+          doc.text('GATE & SCANNER CHECKPOINT RECEIPT', 40, 36);
+          doc.setFontSize(10);
+          doc.text(`Ref: ${transaction.refNo}`, pageWidth - 40, 36, { align: 'right' });
+
+          autoTable(doc, {
+            head: [['Checkpoint', 'Lot #', 'Material', 'Qty', 'Officer / Supplier', 'Timestamp']],
+            body: (Array.isArray(transaction.rawScans) ? transaction.rawScans : [transaction.raw].filter(Boolean)).map(sc => [
+              sc.scan_type || 'Checkpoint',
+              sc.lot_number || transaction.lotNo || '—',
+              sc.material_name || transaction.fabric || '—',
+              `${sc.quantity || 0} Pcs`,
+              `${sc.person_name || '—'}${sc.supplier_name ? ` (${sc.supplier_name})` : ''}`,
+              sc.scanned_at ? new Date(sc.scanned_at).toLocaleString('en-GB') : '—'
+            ]),
+            startY: 88,
+            styles: { fontSize: 9, cellPadding: 6 },
+            headStyles: { fillColor: [74, 24, 31], textColor: [255, 255, 255], fontStyle: 'bold' }
+          });
+          outName = `${transaction.refNo}_Checkpoint.pdf`;
+        }
+
+        if (!active) return;
+        const blob = doc.output('blob');
+        createdUrl = URL.createObjectURL(blob);
+        setPdfDoc(doc);
+        setFileName(outName);
+        setPdfUrl(createdUrl);
+      } catch (err) {
+        console.error('Failed to build real bill PDF:', err);
+        if (active) setPdfError(err.message || 'Could not generate official PDF bill.');
+      } finally {
+        if (active) setLoadingPdf(false);
+      }
+    };
+
+    generateRealBill();
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [isOpen, transaction]);
+
   if (!isOpen || !transaction) return null;
 
-  const handlePrint = () => {
-    window.print();
+  const handleDownloadPDF = () => {
+    if (!pdfDoc) return;
+    downloadPdfBlob(pdfDoc, fileName);
   };
 
-  const handleDownloadPDF = () => {
-    try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-      const pageWidth = doc.internal.pageSize.getWidth();
-
-      // Header Banner
-      doc.setFillColor(15, 23, 42);
-      doc.rect(0, 0, pageWidth, 70, 'F');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(18);
-      doc.setTextColor(255, 255, 255);
-      doc.text('MH APPARELS & ACCESSORIES', 40, 32);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(203, 213, 225);
-      doc.text('Plot #42, Industrial Area, Phase-II, Garments Zone | Store & Procurement Dept', 40, 48);
-
-      // Doc Type
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.setTextColor(254, 240, 138);
-      const title = transaction.typeKey === 'rgp' ? 'RETURNABLE GATE PASS' :
-                    transaction.typeKey === 'po' ? 'PURCHASE ORDER VOUCHER' :
-                    transaction.typeKey === 'zip' ? 'ZIPPER WORK ORDER' :
-                    transaction.typeKey === 'dori' ? 'DORI ACCESSORY ORDER' : 'TRANSACTION BILL';
-      doc.text(title, pageWidth - 40, 35, { align: 'right' });
-
-      doc.setFontSize(10);
-      doc.setTextColor(255, 255, 255);
-      doc.text(`REF: ${transaction.refNo}`, pageWidth - 40, 52, { align: 'right' });
-
-      // If Cancelled Watermark
-      if (transaction.isCancelled) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(50);
-        doc.setTextColor(239, 68, 68);
-        doc.text('CANCELLED / VOID', pageWidth / 2, 380, { align: 'center', angle: 45 });
-      }
-
-      // Metadata Table
-      const metaY = 90;
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(71, 85, 105);
-      doc.text('PARTY / SUPPLIER DETAILS:', 40, metaY);
-      doc.text('ORDER & DISPATCH DETAILS:', pageWidth / 2 + 20, metaY);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(15, 23, 42);
-      doc.setFontSize(10);
-      doc.text(transaction.partyName || '—', 40, metaY + 16);
-      doc.setFontSize(8.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Contact / Vendor Master: Active`, 40, metaY + 30);
-      doc.text(`Delivery Location: Main Store / Receiving Dock`, 40, metaY + 44);
-
-      doc.setFontSize(9);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`Lot Number: ${transaction.lotNo || 'General'}`, pageWidth / 2 + 20, metaY + 16);
-      doc.text(`Garment / Style: ${transaction.style || '—'}`, pageWidth / 2 + 20, metaY + 30);
-      doc.text(`Issue Date: ${transaction.date || '—'}`, pageWidth / 2 + 20, metaY + 44);
-      doc.text(`Raised By: ${transaction.operator || 'Store Staff'}`, pageWidth / 2 + 20, metaY + 58);
-
-      // Line Items
-      const tableHeaders = [['#', 'Item Description / Spec', 'Placement / Shade', 'Quantity', 'Rate', 'Total Amount']];
-      const tableRows = (transaction.items && transaction.items.length > 0) ? transaction.items.map((it, idx) => [
-        idx + 1,
-        it.name || it.item || it.description || it.materialName || '—',
-        it.placement || it.type || it.color || '—',
-        `${it.qty || it.quantity || it.pieces || 0} ${it.unit || transaction.unit || ''}`,
-        it.rate ? `₹${Number(it.rate).toFixed(2)}` : '—',
-        it.total ? `₹${Number(it.total).toFixed(2)}` : (it.rate && it.qty ? `₹${(it.rate * it.qty).toFixed(2)}` : '—')
-      ]) : [
-        [1, transaction.style || 'General Component', '—', `${transaction.totalQty || 1} ${transaction.unit || 'units'}`, '—', '—']
-      ];
-
-      autoTable(doc, {
-        head: tableHeaders,
-        body: tableRows,
-        startY: metaY + 75,
-        styles: { fontSize: 8.5, cellPadding: 6 },
-        headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-        alternateRowStyles: { fillColor: [248, 250, 252] }
-      });
-
-      const finalY = doc.lastAutoTable.finalY || 350;
-
-      // Summary Box
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`Total Quantity: ${transaction.totalQty} ${transaction.unit || 'units'}`, 40, finalY + 25);
-      if (transaction.totalAmount) {
-        doc.text(`Total Amount: ₹${Number(transaction.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, pageWidth - 40, finalY + 25, { align: 'right' });
-      }
-
-      // Signatures
-      const sigY = Math.max(finalY + 90, 700);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(100, 116, 139);
-
-      doc.line(40, sigY, 150, sigY);
-      doc.text('Prepared By', 40, sigY + 12);
-
-      doc.line(pageWidth / 2 - 50, sigY, pageWidth / 2 + 50, sigY);
-      doc.text('Store / Gate Verified', pageWidth / 2 - 50, sigY + 12);
-
-      doc.line(pageWidth - 150, sigY, pageWidth - 40, sigY);
-      doc.text('Authorized Signatory', pageWidth - 150, sigY + 12);
-
-      doc.save(`${transaction.refNo}_Bill.pdf`);
-    } catch (err) {
-      console.error('PDF error:', err);
-      alert('Error generating PDF: ' + err.message);
+  const handlePrint = () => {
+    if (iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.focus();
+      iframeRef.current.contentWindow.print();
+    } else if (pdfUrl) {
+      window.open(pdfUrl, '_blank', 'noopener,noreferrer');
     }
   };
-
-  const isCancelled = transaction.isCancelled;
-  const items = transaction.items || [];
 
   return (
     <div style={{
@@ -522,88 +660,90 @@ function BillVoucherModal({ isOpen, onClose, transaction, currencySymbol = '₹'
       padding: '16px'
     }}>
       <div style={{
-        backgroundColor: '#f1f5f9',
+        backgroundColor: THEME.taupeBg,
         borderRadius: '16px',
         width: '100%',
-        maxWidth: '880px',
-        maxHeight: '94vh',
+        maxWidth: '960px',
+        height: '92vh',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        border: '1px solid #cbd5e1'
+        border: `1px solid ${THEME.taupeBorder}`
       }}>
-        {/* Top Control Bar (Screen only, hidden on print) */}
+        {/* Top Control Bar */}
         <div className="no-print" style={{
           padding: '12px 20px',
-          background: '#1e293b',
+          background: `linear-gradient(135deg, ${THEME.burgundy} 0%, ${THEME.burgundyDark} 100%)`,
           color: '#ffffff',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          borderBottom: '1px solid #334155'
+          borderBottom: `1px solid ${THEME.burgundyLight}`
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <FileText size={20} color="#38bdf8" />
+            <FileText size={20} color={THEME.taupeLight} />
             <div>
-              <strong style={{ fontSize: '15px' }}>Official Bill & Voucher</strong>
-              <span style={{ fontSize: '12px', color: '#94a3b8', marginLeft: '8px' }}>
-                Ref: {transaction.refNo} ({transaction.typeLabel})
+              <strong style={{ fontSize: '15px' }}>Official Bill / Order PDF</strong>
+              <span style={{ fontSize: '12px', color: THEME.taupeLight, marginLeft: '10px' }}>
+                {transaction.refNo} {transaction.lotNo ? `• Lot ${transaction.lotNo}` : ''}
               </span>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               onClick={handlePrint}
+              disabled={!pdfUrl || loadingPdf}
               style={{
-                padding: '6px 14px',
-                borderRadius: '6px',
-                border: 'none',
-                background: '#0284c7',
+                padding: '7px 14px',
+                borderRadius: '7px',
+                border: `1px solid ${THEME.taupe}`,
+                background: 'rgba(255,255,255,0.12)',
                 color: '#ffffff',
                 fontSize: '12.5px',
                 fontWeight: '700',
-                cursor: 'pointer',
+                cursor: pdfUrl ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px'
               }}
             >
               <Printer size={15} />
-              <span>Print Bill</span>
+              <span>Print</span>
             </button>
             <button
               onClick={handleDownloadPDF}
+              disabled={!pdfDoc || loadingPdf}
               style={{
-                padding: '6px 14px',
-                borderRadius: '6px',
-                border: '1px solid #475569',
-                background: '#334155',
-                color: '#ffffff',
+                padding: '7px 16px',
+                borderRadius: '7px',
+                border: 'none',
+                background: '#ffffff',
+                color: THEME.burgundyDark,
                 fontSize: '12.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
+                fontWeight: '800',
+                cursor: pdfDoc ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px'
               }}
             >
               <Download size={15} />
-              <span>Download PDF</span>
+              <span>Download Real PDF</span>
             </button>
             <button
               onClick={onClose}
               style={{
                 background: 'rgba(255, 255, 255, 0.15)',
                 border: 'none',
-                borderRadius: '6px',
+                borderRadius: '7px',
                 color: '#ffffff',
                 cursor: 'pointer',
                 padding: '6px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                marginLeft: '8px'
+                marginLeft: '6px'
               }}
             >
               <X size={18} />
@@ -611,291 +751,27 @@ function BillVoucherModal({ isOpen, onClose, transaction, currencySymbol = '₹'
           </div>
         </div>
 
-        {/* The Printable A4 Sheet Body */}
-        <div style={{ overflowY: 'auto', padding: '24px', flex: 1 }}>
-          <div id="printable-bill" style={{
-            background: '#ffffff',
-            borderRadius: '10px',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
-            padding: '36px',
-            color: '#0f172a',
-            position: 'relative',
-            border: '1px solid #e2e8f0',
-            maxWidth: '800px',
-            margin: '0 auto',
-            fontFamily: 'system-ui, -apple-system, sans-serif'
-          }}>
-            {/* Watermark if Cancelled */}
-            {isCancelled && (
-              <div style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                transform: 'translate(-50%, -50%) rotate(-35deg)',
-                fontSize: '60px',
-                fontWeight: '900',
-                color: 'rgba(239, 68, 68, 0.16)',
-                border: '6px solid rgba(239, 68, 68, 0.25)',
-                padding: '16px 48px',
-                borderRadius: '16px',
-                pointerEvents: 'none',
-                letterSpacing: '4px',
-                zIndex: 10
-              }}>
-                CANCELLED / VOID
-              </div>
-            )}
-
-            {/* Bill Header */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              borderBottom: '2.5px solid #0f172a',
-              paddingBottom: '16px',
-              marginBottom: '20px'
-            }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: '22px', fontWeight: '900', color: '#0f172a', letterSpacing: '-0.5px' }}>
-                  MH APPARELS & ACCESSORIES
-                </h2>
-                <p style={{ margin: '3px 0 0', fontSize: '11.5px', color: '#64748b', fontWeight: '500' }}>
-                  Plot #42, Industrial Area Phase-II, Garments Zone | GSTIN: 07AAAAA0000A1Z5
-                </p>
-                <p style={{ margin: '2px 0 0', fontSize: '11px', color: '#64748b' }}>
-                  Phone: +91 98765 43210 | Email: store@mhapparels.com
-                </p>
-              </div>
-
-              <div style={{ textAlign: 'right' }}>
-                <span style={{
-                  display: 'inline-block',
-                  background: isCancelled ? '#fee2e2' : '#0284c7',
-                  color: isCancelled ? '#991b1b' : '#ffffff',
-                  fontSize: '11px',
-                  fontWeight: '900',
-                  padding: '4px 10px',
-                  borderRadius: '5px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}>
-                  {transaction.typeKey === 'rgp' ? 'RETURNABLE GATE PASS' :
-                   transaction.typeKey === 'po' ? 'PURCHASE ORDER BILL' :
-                   transaction.typeKey === 'zip' ? 'ZIPPER WORK ORDER' :
-                   transaction.typeKey === 'dori' ? 'DORI ACCESSORY ORDER' : 'OFFICIAL BILL VOUCHER'}
-                </span>
-                <div style={{ marginTop: '6px', fontSize: '18px', fontWeight: '900', fontFamily: 'monospace', color: '#0f172a' }}>
-                  {transaction.refNo}
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
-                  Date: <strong>{transaction.date || '—'}</strong>
-                </div>
-              </div>
+        {/* Real PDF Preview Body */}
+        <div style={{ flex: 1, background: '#525659', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          {loadingPdf ? (
+            <div style={{ color: '#ffffff', textAlign: 'center', padding: '40px' }}>
+              <RefreshCw size={28} className="spin" style={{ margin: '0 auto 10px' }} />
+              <div style={{ fontSize: '14px', fontWeight: '700' }}>Generating official bill PDF...</div>
             </div>
-
-            {/* Billing / Vendor Details Two-Column Grid */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              gap: '20px',
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              fontSize: '12px'
-            }}>
-              <div>
-                <span style={{ fontSize: '10.5px', color: '#64748b', textTransform: 'uppercase', fontWeight: '800', letterSpacing: '0.5px' }}>
-                  PARTY / VENDOR DETAILS
-                </span>
-                <div style={{ fontSize: '14px', fontWeight: '800', color: '#0f172a', marginTop: '3px' }}>
-                  {transaction.partyName || '—'}
-                </div>
-                <div style={{ color: '#475569', marginTop: '2px' }}>
-                  Authorized Supplier & Fabricator
-                </div>
-                <div style={{ color: '#64748b', marginTop: '2px' }}>
-                  Delivery Destination: <strong>Main Store / Packing Dept</strong>
-                </div>
-              </div>
-
-              <div style={{ borderLeft: '1px solid #e2e8f0', paddingLeft: '18px' }}>
-                <span style={{ fontSize: '10.5px', color: '#64748b', textTransform: 'uppercase', fontWeight: '800', letterSpacing: '0.5px' }}>
-                  ORDER SPECIFICATIONS
-                </span>
-                <div style={{ marginTop: '3px' }}>
-                  <strong>Lot Number:</strong> <span style={{ color: '#0284c7', fontWeight: '700' }}>{transaction.lotNo || 'General'}</span>
-                </div>
-                <div style={{ marginTop: '2px' }}>
-                  <strong>Garment / Style:</strong> {transaction.style || '—'}
-                </div>
-                <div style={{ marginTop: '2px' }}>
-                  <strong>Fabric / Quality:</strong> {transaction.fabric || '—'}
-                </div>
-                <div style={{ marginTop: '2px' }}>
-                  <strong>Issuer / Supervisor:</strong> {transaction.operator || 'Store Incharge'}
-                </div>
-              </div>
+          ) : pdfError ? (
+            <div style={{ background: '#ffffff', padding: '24px 32px', borderRadius: '12px', color: '#991b1b', textAlign: 'center', maxWidth: '420px' }}>
+              <AlertTriangle size={28} style={{ margin: '0 auto 8px' }} />
+              <div style={{ fontWeight: '700', marginBottom: '6px' }}>Could not generate PDF</div>
+              <div style={{ fontSize: '12.5px', color: '#64748b' }}>{pdfError}</div>
             </div>
-
-            {/* Line Items Table */}
-            <div style={{ marginBottom: '20px' }}>
-              <table style={{
-                width: '100%',
-                borderCollapse: 'collapse',
-                fontSize: '12px',
-                border: '1px solid #cbd5e1'
-              }}>
-                <thead>
-                  <tr style={{ background: '#0f172a', color: '#ffffff', textAlign: 'left', fontSize: '11px', textTransform: 'uppercase' }}>
-                    <th style={{ padding: '8px 10px', width: '35px' }}>#</th>
-                    <th style={{ padding: '8px 10px' }}>Item Name & Description</th>
-                    <th style={{ padding: '8px 10px' }}>Placement / Shade</th>
-                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Quantity</th>
-                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Unit Rate</th>
-                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.length > 0 ? (
-                    items.map((it, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                        <td style={{ padding: '8px 10px', color: '#64748b' }}>{idx + 1}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: '700', color: '#0f172a' }}>
-                          {it.name || it.item || it.description || it.materialName || '—'}
-                        </td>
-                        <td style={{ padding: '8px 10px', color: '#475569' }}>
-                          {it.placement || it.type || it.color || '—'}
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>
-                          {it.qty || it.quantity || it.pieces || 0} {it.unit || transaction.unit || ''}
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>
-                          {it.rate ? `₹${Number(it.rate).toFixed(2)}` : '—'}
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
-                          {it.total ? `₹${Number(it.total).toFixed(2)}` : (it.rate && it.qty ? `₹${(it.rate * it.qty).toFixed(2)}` : '—')}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr style={{ background: '#ffffff' }}>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>1</td>
-                      <td style={{ padding: '8px 10px', fontWeight: '700', color: '#0f172a' }}>
-                        {transaction.style || 'Material Line Item'}
-                      </td>
-                      <td style={{ padding: '8px 10px', color: '#475569' }}>—</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>
-                        {transaction.totalQty} {transaction.unit || 'units'}
-                      </td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>—</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>
-                        {transaction.totalAmount ? `₹${Number(transaction.totalAmount).toFixed(2)}` : '—'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Financial Summary & Amount in Words */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              borderTop: '1px solid #cbd5e1',
-              paddingTop: '12px',
-              marginBottom: '30px'
-            }}>
-              <div style={{ fontSize: '11px', color: '#64748b', maxWidth: '420px' }}>
-                <strong style={{ color: '#0f172a' }}>Terms & Declaration:</strong>
-                <p style={{ margin: '2px 0 0', lineHeight: 1.4 }}>
-                  Goods must strictly conform to approved production samples. Material received subject to quality inspection at inward gate.
-                </p>
-              </div>
-
-              <div style={{ textAlign: 'right', minWidth: '220px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475569', marginBottom: '4px' }}>
-                  <span>Total Ordered Quantity:</span>
-                  <strong>{transaction.totalQty} {transaction.unit || 'units'}</strong>
-                </div>
-                {transaction.totalAmount > 0 && (
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '14px',
-                    fontWeight: '900',
-                    color: '#0f172a',
-                    borderTop: '1.5px solid #0f172a',
-                    paddingTop: '6px',
-                    marginTop: '4px'
-                  }}>
-                    <span>Grand Total:</span>
-                    <span style={{ color: '#0284c7' }}>₹{Number(transaction.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Three Signature Boxes */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: '24px',
-              paddingTop: '20px',
-              borderTop: '1px dashed #cbd5e1',
-              textAlign: 'center',
-              fontSize: '11px'
-            }}>
-              <div>
-                <div style={{ height: '36px' }}></div>
-                <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px', fontWeight: '700', color: '#334155' }}>
-                  Prepared By ({transaction.operator || 'Staff'})
-                </div>
-              </div>
-
-              <div>
-                <div style={{ height: '36px' }}></div>
-                <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px', fontWeight: '700', color: '#334155' }}>
-                  Store / Security Verified
-                </div>
-              </div>
-
-              <div>
-                <div style={{ height: '36px' }}></div>
-                <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px', fontWeight: '800', color: '#0f172a' }}>
-                  Authorized Signatory
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="no-print" style={{
-          padding: '12px 20px',
-          background: '#ffffff',
-          borderTop: '1px solid #e2e8f0',
-          display: 'flex',
-          justifyContent: 'flex-end',
-          gap: '10px'
-        }}>
-          <button
-            onClick={onClose}
-            style={{
-              padding: '7px 18px',
-              borderRadius: '6px',
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#334155',
-              fontSize: '13px',
-              fontWeight: '600',
-              cursor: 'pointer'
-            }}
-          >
-            Close
-          </button>
+          ) : pdfUrl ? (
+            <iframe
+              ref={iframeRef}
+              src={`${pdfUrl}#toolbar=1&navpanes=0`}
+              title={`Official Bill ${transaction.refNo}`}
+              style={{ width: '100%', height: '100%', border: 'none', background: '#525659' }}
+            />
+          ) : null}
         </div>
       </div>
     </div>
@@ -935,7 +811,7 @@ function TransactionDetailsModal({ isOpen, onClose, transaction, relatedScans, o
         {/* Header */}
         <div style={{
           padding: '16px 24px',
-          background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+          background: `linear-gradient(135deg, ${THEME.burgundy} 0%, ${THEME.burgundyDark} 100%)`,
           color: '#ffffff',
           display: 'flex',
           alignItems: 'center',
@@ -1255,12 +1131,29 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
   const [scans, setScans] = useState([]);
   const [cancellations, setCancellations] = useState([]);
 
-  // Search & Filter States
+  // Search & Multi-Select Filter States ([] = All)
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all'); // all, rgp, po, dori, zip, scan, cancelled
+  const [selectedTypes, setSelectedTypes] = useState([]); // [] = All Combined
   const [statusFilter, setStatusFilter] = useState('all'); // all, active, cancelled
+  const [selectedMonths, setSelectedMonths] = useState([]); // [] = All Months, or ['0'..'11']
+  const [selectedYears, setSelectedYears] = useState([]); // [] = All Years, or ['2026', ...]
+  const [sortBy, setSortBy] = useState('latest'); // latest, oldest, qty_desc, amount_desc
+  const [selectedCheckpoints, setSelectedCheckpoints] = useState([]); // [] = All
+  const [selectedVendors, setSelectedVendors] = useState([]); // [] = All
+  const [openDropdown, setOpenDropdown] = useState(null); // 'types' | 'months' | 'years' | 'checkpoints' | 'vendors' | null
+  const filterBarRef = useRef(null);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (filterBarRef.current && !filterBarRef.current.contains(e.target)) {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   // Selected modals
   const [selectedTxForCancel, setSelectedTxForCancel] = useState(null);
@@ -1291,7 +1184,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
           fetch(`${backendUrl}/api/pos`).then(r => r.json()).catch(() => []),
           fetch(`${backendUrl}/api/rgp`).then(r => r.json()).catch(() => []),
           fetch(`${backendUrl}/api/doori-orders`).then(r => r.json()).catch(() => []),
-          fetch(`${backendUrl}/api/cutting-headers`).then(r => r.json()).catch(() => []),
+          fetch(`${backendUrl}/api/zip-orders`).then(r => r.json()).catch(() => []),
           fetch(`${backendUrl}/api/scans`).then(r => r.json()).catch(() => []),
           fetch(`${backendUrl}/api/transactions/cancellations`).then(r => r.json()).catch(() => [])
         ]);
@@ -1435,6 +1328,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         id: `DORI_${d.id}_${d.Lot_Number}`,
         rawId: d.id,
         refNo: ref,
+        version: d.version ? `V${d.version}` : '',
         typeKey: 'dori',
         typeLabel: 'Dori PO Order',
         badgeBg: '#ccfbf1',
@@ -1460,17 +1354,31 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       });
     });
 
-    // 4. Zip PO Orders (from cutting_header / zip)
+    // 4. Zip PO Orders (from zip table)
     zipOrders.forEach(z => {
-      const ref = z.po_number || `ZIP-LOT-${z.Lot_Number}`;
+      const ref = z.po_number || `ZIP-PO-${String(z.id).padStart(4, '0')}`;
       const cancelInfo = cancellationMap.get(`zip_${ref.toLowerCase()}`) || cancellationMap.get(`zip_${String(z.Lot_Number).toLowerCase()}`);
       const isCancelled = z.status === 'Cancelled' || z.WIP_Status === 'Cancelled' || Boolean(cancelInfo);
 
       let items = [];
       try {
-        if (z.zip_payload) {
+        if (z.Zip_Selections) {
+          const sel = typeof z.Zip_Selections === 'string' ? JSON.parse(z.Zip_Selections) : z.Zip_Selections;
+          if (sel && typeof sel === 'object') {
+            Object.keys(sel).forEach(k => {
+              items.push({ name: 'Zipper Component', placement: k, type: sel[k]?.type || '', color: sel[k]?.color || '', qty: sel[k]?.qty || 0 });
+            });
+          }
+        }
+        if (items.length === 0 && z.Selected_Placements) {
+          const placements = typeof z.Selected_Placements === 'string' ? JSON.parse(z.Selected_Placements) : z.Selected_Placements;
+          if (Array.isArray(placements)) {
+            placements.forEach(p => items.push({ name: 'Zipper Placement', placement: p, qty: z.Total_Pieces || 0 }));
+          }
+        }
+        if (items.length === 0 && z.zip_payload) {
           const payload = typeof z.zip_payload === 'string' ? JSON.parse(z.zip_payload) : z.zip_payload;
-          if (payload.zipSelections) {
+          if (payload?.zipSelections) {
             Object.keys(payload.zipSelections).forEach(k => {
               items.push({ name: 'Zipper Component', placement: k, type: payload.zipSelections[k]?.type || '', color: payload.zipSelections[k]?.color || '', qty: payload.zipSelections[k]?.qty || 0 });
             });
@@ -1482,17 +1390,18 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         id: `ZIP_${z.id}_${z.Lot_Number}`,
         rawId: z.id,
         refNo: ref,
+        version: z.version ? `V${z.version}` : '',
         typeKey: 'zip',
         typeLabel: 'Zip PO Order',
         badgeBg: '#ffedd5',
         badgeColor: '#c2410c',
         lotNo: z.Lot_Number,
-        partyName: z.Supplier_Name || z.Party_Name || 'Zip Supplier',
-        style: z.Style || z.Garment_Type || 'Zipper Order',
+        partyName: z.Supplier_Name || z.Brand || 'Zip Supplier',
+        style: [z.Garment_Type, z.Style].filter(Boolean).join(' — ') || 'Zipper Order',
         fabric: z.Fabric || '',
-        date: z.Date_of_Issue || z.Zip_Order_Date || (z.Saved_At ? new Date(z.Saved_At).toLocaleDateString('en-GB') : '—'),
+        date: z.Issue_Date || z.Material_Entry_Date || (z.Saved_At ? new Date(z.Saved_At).toLocaleDateString('en-GB') : '—'),
         timestamp: z.Saved_At ? new Date(z.Saved_At).getTime() : 0,
-        totalQty: z.Total_Pieces || z.Cutting_Qty || 0,
+        totalQty: z.Total_Pieces || z.Total_Pieces_CH || 0,
         unit: 'Pcs',
         totalAmount: z.Total_Cost || 0,
         operator: z.Supervisor || 'Cutting Supervisor',
@@ -1507,38 +1416,70 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       });
     });
 
-    // 5. Scans (Checkpoints)
-    scans.forEach(s => {
-      const ref = `SCAN-#${s.id}`;
-      const cancelInfo = cancellationMap.get(`scan_${s.id}`);
-      const isCancelled = s.status === 'Cancelled' || Boolean(cancelInfo);
+    // Track all lots & refs already represented by RGP / PO / Dori / Zip transactions
+    const coveredKeys = new Set();
+    list.forEach((tx) => {
+      if (tx.lotNo) coveredKeys.add(String(tx.lotNo).toLowerCase().trim());
+      if (tx.refNo) coveredKeys.add(String(tx.refNo).toLowerCase().trim());
+    });
+
+    // 5. Scans (Combined by Lot + Material so all 3 checkpoints show in 1 row)
+    const scanGroups = new Map();
+    scans.forEach((s) => {
+      const lotKey = s.lot_number ? String(s.lot_number).toLowerCase().trim() : `single_${s.id}`;
+      const matKey = s.material_name ? String(s.material_name).toLowerCase().trim() : '';
+      const groupKey = `${lotKey}::${matKey}`;
+      if (!scanGroups.has(groupKey)) scanGroups.set(groupKey, []);
+      scanGroups.get(groupKey).push(s);
+    });
+
+    scanGroups.forEach((group) => {
+      const sorted = [...group].sort((a, b) => new Date(b.scanned_at || 0) - new Date(a.scanned_at || 0));
+      const latest = sorted[0];
+      const ref = sorted.length > 1
+        ? `SCAN-#${sorted[sorted.length - 1].id}–#${latest.id}`
+        : `SCAN-#${latest.id}`;
+      const anyActive = sorted.some((s) => s.status !== 'Cancelled' && !cancellationMap.get(`scan_${s.id}`));
+      const cancelInfo = !anyActive ? cancellationMap.get(`scan_${latest.id}`) : null;
+      const isCancelled = !anyActive;
+
+      const lotKey = latest.lot_number ? String(latest.lot_number).toLowerCase().trim() : '';
+      const matKey = latest.material_name ? String(latest.material_name).toLowerCase().trim() : '';
+      const isLinkedToOrder = Boolean((lotKey && coveredKeys.has(lotKey)) || (matKey && coveredKeys.has(matKey)));
+
+      const maxQty = sorted.reduce((m, s) => Math.max(m, Number(s.quantity) || 0), 0);
+      const supplierName = sorted.map((s) => s.supplier_name).find((v) => v && v !== '—') || '—';
+      const operators = Array.from(new Set(sorted.map((s) => s.person_name).filter(Boolean)));
+      const scanTypes = Array.from(new Set(sorted.map((s) => s.scan_type).filter(Boolean)));
 
       list.push({
-        id: `SCAN_${s.id}`,
-        rawId: s.id,
+        id: `SCAN_GRP_${latest.lot_number || latest.id}_${latest.id}`,
+        rawId: latest.id,
         refNo: ref,
         typeKey: 'scan',
-        typeLabel: `Scanner: ${s.scan_type || 'Checkpoint'}`,
+        typeLabel: sorted.length > 1 ? `Scanner (${sorted.length} Checkpoints)` : `Scanner: ${latest.scan_type || 'Checkpoint'}`,
         badgeBg: '#fef3c7',
         badgeColor: '#b45309',
-        lotNo: s.lot_number || '',
-        partyName: s.supplier_name || '—',
-        style: s.scan_type || '',
-        fabric: s.material_name || '',
-        date: s.scanned_at ? new Date(s.scanned_at).toLocaleString('en-GB') : '—',
-        timestamp: s.scanned_at ? new Date(s.scanned_at).getTime() : 0,
-        totalQty: s.quantity || 0,
+        lotNo: latest.lot_number || '',
+        partyName: supplierName,
+        style: scanTypes.join(', '),
+        fabric: latest.material_name || '',
+        date: latest.scanned_at ? new Date(latest.scanned_at).toLocaleString('en-GB') : '—',
+        timestamp: latest.scanned_at ? new Date(latest.scanned_at).getTime() : 0,
+        totalQty: maxQty,
         unit: 'Pcs',
         totalAmount: 0,
-        operator: s.person_name || 'Security Officer',
-        items: [{ name: s.material_name, qty: s.quantity, placement: s.scan_type }],
+        operator: operators.join(', ') || 'Security Officer',
+        items: sorted.map((s) => ({ name: s.material_name, qty: s.quantity, placement: s.scan_type })),
         status: isCancelled ? 'Cancelled' : 'Verified Checkpoint',
         isCancelled,
-        cancellationReason: cancelInfo?.reason || s.cancellation_reason || '',
-        cancelledBy: cancelInfo?.cancelledBy || s.cancelled_by || '',
-        cancelledAt: cancelInfo?.cancelledAt || s.cancelled_at || null,
+        isLinkedToOrder,
+        cancellationReason: cancelInfo?.reason || latest.cancellation_reason || '',
+        cancelledBy: cancelInfo?.cancelledBy || latest.cancelled_by || '',
+        cancelledAt: cancelInfo?.cancelledAt || latest.cancelled_at || null,
         cancellationRemarks: cancelInfo?.remarks || '',
-        raw: s
+        raw: latest,
+        rawScans: sorted
       });
     });
 
@@ -1563,25 +1504,79 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
     return map;
   }, [scans]);
 
-  // Filtered List
+  // Dynamic filter options (Years, Vendors, Type Counts)
+  const { availableYears, availableVendors, typeCounts } = useMemo(() => {
+    const yearsSet = new Set();
+    const vendorsSet = new Set();
+    const counts = { all: 0, rgp: 0, po: 0, dori: 0, zip: 0, scan: 0, cancelled: 0 };
+
+    normalizedTransactions.forEach((tx) => {
+      if (!(tx.typeKey === 'scan' && tx.isLinkedToOrder)) counts.all += 1;
+      if (counts[tx.typeKey] !== undefined) counts[tx.typeKey] += 1;
+      if (tx.isCancelled) counts.cancelled += 1;
+
+      const d = getTxDateObj(tx);
+      if (d) yearsSet.add(String(d.getFullYear()));
+      if (tx.partyName && tx.partyName !== '—') vendorsSet.add(tx.partyName);
+    });
+
+    return {
+      availableYears: Array.from(yearsSet).sort((a, b) => Number(b) - Number(a)),
+      availableVendors: Array.from(vendorsSet).sort((a, b) => a.localeCompare(b)),
+      typeCounts: counts
+    };
+  }, [normalizedTransactions]);
+
+  const toggleArrayFilter = (setter, key) => {
+    if (key === 'all') {
+      setter([]);
+      return;
+    }
+    setter((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  };
+
+  const toggleDropdown = (sectionKey) => {
+    setOpenDropdown((prev) => (prev === sectionKey ? null : sectionKey));
+  };
+
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setSelectedTypes([]);
+    setStatusFilter('all');
+    setSelectedMonths([]);
+    setSelectedYears([]);
+    setSortBy('latest');
+    setSelectedCheckpoints([]);
+    setSelectedVendors([]);
+    setDateFrom('');
+    setDateTo('');
+  };
+
+  // Filtered & Sorted List (supports all combinations)
   const filteredTransactions = useMemo(() => {
-    return normalizedTransactions.filter(tx => {
+    const filtered = normalizedTransactions.filter(tx => {
       // 1. Search Query
       const q = searchTerm.toLowerCase().trim();
+      const matSummary = getMaterialSummary(tx);
       const matchesSearch = !q ||
         tx.refNo.toLowerCase().includes(q) ||
-        (tx.lotNo && tx.lotNo.toLowerCase().includes(q)) ||
+        (tx.lotNo && String(tx.lotNo).toLowerCase().includes(q)) ||
         (tx.partyName && tx.partyName.toLowerCase().includes(q)) ||
         (tx.style && tx.style.toLowerCase().includes(q)) ||
+        (tx.fabric && tx.fabric.toLowerCase().includes(q)) ||
         (tx.operator && tx.operator.toLowerCase().includes(q)) ||
-        (tx.typeLabel && tx.typeLabel.toLowerCase().includes(q));
+        (tx.typeLabel && tx.typeLabel.toLowerCase().includes(q)) ||
+        matSummary.title.toLowerCase().includes(q) ||
+        matSummary.description.toLowerCase().includes(q);
 
-      // 2. Type Filter
+      // 2. Vertical Selective Report Type Filter (empty = All Combined)
       let matchesType = true;
-      if (typeFilter === 'cancelled') {
-        matchesType = tx.isCancelled;
-      } else if (typeFilter !== 'all') {
-        matchesType = tx.typeKey === typeFilter;
+      if (selectedTypes.length === 0) {
+        matchesType = !(tx.typeKey === 'scan' && tx.isLinkedToOrder);
+      } else {
+        const wantsCancelled = selectedTypes.includes('cancelled');
+        const typeKeys = selectedTypes.filter((k) => k !== 'cancelled');
+        matchesType = (wantsCancelled && tx.isCancelled) || (typeKeys.length > 0 && typeKeys.includes(tx.typeKey));
       }
 
       // 3. Status Filter
@@ -1589,23 +1584,62 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       if (statusFilter === 'active') matchesStatus = !tx.isCancelled;
       else if (statusFilter === 'cancelled') matchesStatus = tx.isCancelled;
 
-      // 4. Date Range
+      // 4. Multi-Month, Multi-Year & Date Range
+      const txDate = getTxDateObj(tx);
+      let matchesMonth = true;
+      if (selectedMonths.length > 0) {
+        matchesMonth = txDate ? selectedMonths.includes(String(txDate.getMonth())) : false;
+      }
+      let matchesYear = true;
+      if (selectedYears.length > 0) {
+        matchesYear = txDate ? selectedYears.includes(String(txDate.getFullYear())) : false;
+      }
+
       let matchesDate = true;
       if (dateFrom || dateTo) {
-        const txTime = tx.timestamp;
+        const txTime = txDate ? txDate.getTime() : 0;
         if (dateFrom) {
           const from = new Date(dateFrom).getTime();
-          if (txTime < from) matchesDate = false;
+          if (!txTime || txTime < from) matchesDate = false;
         }
         if (dateTo) {
           const to = new Date(dateTo).setHours(23, 59, 59, 999);
-          if (txTime > to) matchesDate = false;
+          if (!txTime || txTime > to) matchesDate = false;
         }
       }
 
-      return matchesSearch && matchesType && matchesStatus && matchesDate;
+      // 5. Multi-Vendor / Party Filter
+      const matchesVendor = selectedVendors.length === 0 || selectedVendors.includes(tx.partyName);
+
+      // 6. Multi-Checkpoint / Scanner Filter (OR across selected checkpoint criteria)
+      let matchesCheckpoint = true;
+      if (selectedCheckpoints.length > 0) {
+        const rel = getRelatedScans(tx);
+        const cp = getCheckpointStatuses(tx, rel);
+        matchesCheckpoint = selectedCheckpoints.some((ck) => {
+          if (ck === 'gate_done') return cp.gate.done;
+          if (ck === 'gate_pending') return !cp.gate.done;
+          if (ck === 'mat_done') return cp.material.done;
+          if (ck === 'mat_pending') return !cp.material.done;
+          if (ck === 'sup_done') return cp.supplier.done;
+          if (ck === 'all_done') return cp.gate.done && cp.material.done && cp.supplier.done;
+          return false;
+        });
+      }
+
+      return matchesSearch && matchesType && matchesStatus && matchesMonth && matchesYear && matchesDate && matchesVendor && matchesCheckpoint;
     });
-  }, [normalizedTransactions, searchTerm, typeFilter, statusFilter, dateFrom, dateTo]);
+
+    // Sort
+    return [...filtered].sort((a, b) => {
+      const tA = getTxDateObj(a)?.getTime() || a.timestamp || 0;
+      const tB = getTxDateObj(b)?.getTime() || b.timestamp || 0;
+      if (sortBy === 'oldest') return tA - tB;
+      if (sortBy === 'qty_desc') return (Number(b.totalQty) || 0) - (Number(a.totalQty) || 0);
+      if (sortBy === 'amount_desc') return (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0);
+      return tB - tA; // latest
+    });
+  }, [normalizedTransactions, searchTerm, selectedTypes, statusFilter, selectedMonths, selectedYears, dateFrom, dateTo, selectedVendors, selectedCheckpoints, sortBy, scansByRefMap]);
 
   // Handle Cancellation Submission
   const handleConfirmCancel = async (cancelPayload) => {
@@ -1659,20 +1693,24 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
 
   // Export to Excel / CSV
   const handleExportCSV = () => {
-    const headers = ['Ref / Doc No', 'Type', 'Lot Number', 'Party / Vendor', 'Garment / Style', 'Quantity', 'Amount', 'Date', 'Operator', 'Status', 'Cancellation Reason'];
-    const rows = filteredTransactions.map(tx => [
-      `"${tx.refNo}"`,
-      `"${tx.typeLabel}"`,
-      `"${tx.lotNo || ''}"`,
-      `"${(tx.partyName || '').replace(/"/g, '""')}"`,
-      `"${(tx.style || '').replace(/"/g, '""')}"`,
-      `"${tx.totalQty || 0} ${tx.unit || ''}"`,
-      `"${tx.totalAmount || 0}"`,
-      `"${tx.date || ''}"`,
-      `"${(tx.operator || '').replace(/"/g, '""')}"`,
-      `"${tx.isCancelled ? 'CANCELLED' : tx.status}"`,
-      `"${(tx.cancellationReason || '').replace(/"/g, '""')}"`
-    ]);
+    const headers = ['ID / Ref No', 'Type', 'Lot Number', 'Material', 'Description', 'Party / Vendor', 'Quantity', 'Amount', 'Date', 'Operator', 'Status', 'Cancellation Reason'];
+    const rows = filteredTransactions.map(tx => {
+      const mat = getMaterialSummary(tx);
+      return [
+        `"${tx.refNo}"`,
+        `"${tx.typeLabel}"`,
+        `"${tx.lotNo || ''}"`,
+        `"${(mat.title || '').replace(/"/g, '""')}"`,
+        `"${(mat.description || '').replace(/"/g, '""')}"`,
+        `"${(tx.partyName || '').replace(/"/g, '""')}"`,
+        `"${tx.totalQty || 0} ${tx.unit || ''}"`,
+        `"${tx.totalAmount || 0}"`,
+        `"${tx.date || ''}"`,
+        `"${(tx.operator || '').replace(/"/g, '""')}"`,
+        `"${tx.isCancelled ? 'CANCELLED' : tx.status}"`,
+        `"${(tx.cancellationReason || '').replace(/"/g, '""')}"`
+      ];
+    });
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1691,33 +1729,37 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(74, 24, 31);
     doc.text('Combined Transactions Master Audit Report', 40, 45);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(106, 91, 86);
     doc.text(`Generated: ${new Date().toLocaleString('en-GB')} | Scope: RGP, Standard PO, Dori PO, Zip PO, & Scanners | Total: ${filteredTransactions.length} Records`, 40, 62);
 
-    const headers = [['#', 'Doc / Ref No', 'Type', 'Lot #', 'Party / Vendor', 'Style / Details', 'Quantity', 'Date', 'Status']];
-    const data = filteredTransactions.map((tx, idx) => [
-      idx + 1,
-      tx.refNo,
-      tx.typeLabel,
-      tx.lotNo || '—',
-      tx.partyName || '—',
-      tx.style || '—',
-      `${tx.totalQty} ${tx.unit || ''}`,
-      tx.date || '—',
-      tx.isCancelled ? `CANCELLED (${tx.cancellationReason || 'Void'})` : tx.status
-    ]);
+    const headers = [['#', 'ID / Ref No', 'Type', 'Lot #', 'Material & Description', 'Party / Vendor', 'Quantity', 'Date', 'Status']];
+    const data = filteredTransactions.map((tx, idx) => {
+      const mat = getMaterialSummary(tx);
+      return [
+        idx + 1,
+        tx.refNo,
+        tx.typeLabel,
+        tx.lotNo || '—',
+        `${mat.title}${mat.description ? ` - ${mat.description}` : ''}`,
+        tx.partyName || '—',
+        `${tx.totalQty} ${tx.unit || ''}`,
+        tx.date || '—',
+        tx.isCancelled ? `CANCELLED (${tx.cancellationReason || 'Void'})` : tx.status
+      ];
+    });
 
     autoTable(doc, {
       head: headers,
       body: data,
       startY: 75,
       styles: { fontSize: 8, cellPadding: 5 },
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+      headStyles: { fillColor: [74, 24, 31], textColor: [250, 248, 245], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [250, 248, 245] },
       didParseCell: function (data) {
         if (data.column.index === 8 && String(data.cell.raw).startsWith('CANCELLED')) {
           data.cell.styles.textColor = [185, 28, 28];
@@ -1733,11 +1775,11 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
   const getRelatedScans = (tx) => {
     if (!tx) return [];
     const keys = [
-      tx.lotNo ? tx.lotNo.toLowerCase().trim() : '',
-      tx.refNo ? tx.refNo.toLowerCase().trim() : ''
+      tx.lotNo ? String(tx.lotNo).toLowerCase().trim() : '',
+      tx.refNo ? String(tx.refNo).toLowerCase().trim() : ''
     ].filter(Boolean);
 
-    const found = [];
+    const found = Array.isArray(tx.rawScans) ? [...tx.rawScans] : [];
     keys.forEach(k => {
       const match = scansByRefMap.get(k);
       if (match) found.push(...match);
@@ -1748,7 +1790,15 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
   };
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1600px', margin: '0 auto', color: '#0f172a' }}>
+    <div style={{
+      padding: '16px 18px',
+      maxWidth: '100%',
+      margin: '0 auto',
+      color: THEME.ink,
+      background: THEME.taupeBg,
+      minHeight: '100vh',
+      boxSizing: 'border-box'
+    }}>
       {/* Page Title & Controls */}
       <div style={{
         display: 'flex',
@@ -1756,65 +1806,51 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: '16px',
-        marginBottom: '24px'
+        marginBottom: '20px',
+        padding: '18px 22px',
+        background: THEME.white,
+        borderRadius: '14px',
+        border: `1px solid ${THEME.taupeBorder}`,
+        boxShadow: '0 2px 10px rgba(74, 24, 31, 0.05)'
       }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{
-              width: '42px',
-              height: '42px',
+              width: '44px',
+              height: '44px',
               borderRadius: '12px',
-              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              background: `linear-gradient(135deg, ${THEME.burgundy} 0%, ${THEME.burgundyDark} 100%)`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#ffffff',
-              boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)'
+              color: THEME.taupeSurface,
+              boxShadow: '0 4px 12px rgba(74, 24, 31, 0.25)'
             }}>
               <Layers size={22} />
             </div>
             <div>
-              <h1 style={{ margin: 0, fontSize: '24px', fontWeight: '800', letterSpacing: '-0.5px' }}>
+              <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '800', letterSpacing: '-0.4px', color: THEME.burgundyDark }}>
                 Combined Transactions & Scans Hub
               </h1>
-              <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#64748b' }}>
-                All RGP, Standard PO, Dori PO, Zip PO & Gate Scanner Checkpoints in one master place with universal cancellation
+              <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: THEME.inkMuted }}>
+                All RGP, Standard PO, Dori PO, Zip PO & Gate Scanner Checkpoints in one master audit ledger
               </p>
             </div>
           </div>
         </div>
 
         {/* Global Header Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <button
             onClick={() => fetchAllData(true)}
             disabled={refreshing}
             style={{
               padding: '8px 14px',
               borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#334155',
-              fontSize: '13px',
-              fontWeight: '600',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
-            <span>Refresh</span>
-          </button>
-          <button
-            onClick={handleExportCSV}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#059669',
-              fontSize: '13px',
+              border: `1px solid ${THEME.taupeBorder}`,
+              background: THEME.taupeSurface,
+              color: THEME.ink,
+              fontSize: '12.5px',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
@@ -1822,7 +1858,26 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
               gap: '6px'
             }}
           >
-            <FileSpreadsheet size={15} />
+            <RefreshCw size={14} className={refreshing ? 'spin' : ''} color={THEME.burgundy} />
+            <span>Refresh</span>
+          </button>
+          <button
+            onClick={handleExportCSV}
+            style={{
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: `1px solid ${THEME.taupe}`,
+              background: THEME.white,
+              color: THEME.taupeDark,
+              fontSize: '12.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <FileSpreadsheet size={14} />
             <span>Export Excel</span>
           </button>
           <button
@@ -1831,530 +1886,758 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
               padding: '8px 16px',
               borderRadius: '8px',
               border: 'none',
-              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+              background: `linear-gradient(135deg, ${THEME.burgundy} 0%, ${THEME.burgundyDark} 100%)`,
               color: '#ffffff',
-              fontSize: '13px',
+              fontSize: '12.5px',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.15)'
+              boxShadow: '0 4px 12px rgba(74, 24, 31, 0.22)'
             }}
           >
-            <Printer size={15} />
+            <Printer size={14} />
             <span>Print Audit PDF</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Stats Overview */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: '14px',
-        marginBottom: '24px'
-      }}>
-        {/* Total Feed */}
-        <div style={{
-          padding: '16px',
-          background: '#ffffff',
+      {/* Horizontal Search & Multi-Select Combination Filter Bar */}
+      <div
+        ref={filterBarRef}
+        style={{
+          background: THEME.white,
+          padding: '12px 16px',
           borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>All Records</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '4px' }}>
-            {normalizedTransactions.length}
+          border: `1px solid ${THEME.taupeBorder}`,
+          marginBottom: '14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          boxShadow: '0 2px 8px rgba(74, 24, 31, 0.05)',
+          position: 'relative',
+          zIndex: 20
+        }}
+      >
+        {/* Row 1: Search + Multi-Select Filter Dropdowns */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+          {/* Search Input */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: THEME.taupeSurface,
+            border: `1px solid ${THEME.taupeBorder}`,
+            borderRadius: '8px',
+            padding: '7px 11px',
+            minWidth: '220px',
+            flex: '1 1 240px'
+          }}>
+            <Search size={14} color={THEME.taupeDark} />
+            <input
+              type="text"
+              placeholder="Search by ID, Lot#, Material, Description, Vendor..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                outline: 'none',
+                width: '100%',
+                fontSize: '12px',
+                color: THEME.ink
+              }}
+            />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: THEME.taupeDark }}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
-          <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '600' }}>Combined Master Feed</span>
+
+          {/* Horizontal Multi-Select Filter Popovers */}
+          {[
+            {
+              id: 'types',
+              title: 'Report Types',
+              selected: selectedTypes,
+              setter: setSelectedTypes,
+              allLabel: 'All Combined',
+              allCount: typeCounts.all,
+              options: [
+                { key: 'rgp', label: 'RGP Gate Pass', count: typeCounts.rgp },
+                { key: 'po', label: 'Standard PO', count: typeCounts.po },
+                { key: 'dori', label: 'Dori PO', count: typeCounts.dori },
+                { key: 'zip', label: 'Zip PO', count: typeCounts.zip },
+                { key: 'scan', label: 'Scanners', count: typeCounts.scan },
+                { key: 'cancelled', label: 'Cancelled', count: typeCounts.cancelled, isDanger: true }
+              ]
+            },
+            {
+              id: 'months',
+              title: 'Months',
+              selected: selectedMonths,
+              setter: setSelectedMonths,
+              allLabel: 'All Months',
+              options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, idx) => ({
+                key: String(idx),
+                label: m
+              }))
+            },
+            {
+              id: 'years',
+              title: 'Years',
+              selected: selectedYears,
+              setter: setSelectedYears,
+              allLabel: 'All Years',
+              options: availableYears.map((yr) => ({ key: yr, label: yr }))
+            },
+            {
+              id: 'checkpoints',
+              title: 'Checkpoints',
+              selected: selectedCheckpoints,
+              setter: setSelectedCheckpoints,
+              allLabel: 'All Checkpoints',
+              options: [
+                { key: 'gate_done', label: 'Gate Entry: Done' },
+                { key: 'gate_pending', label: 'Gate Entry: Pending' },
+                { key: 'mat_done', label: 'Material In: Received' },
+                { key: 'mat_pending', label: 'Material In: Pending' },
+                { key: 'sup_done', label: 'Supplier: Entered' },
+                { key: 'all_done', label: 'All 3 Completed' }
+              ]
+            },
+            {
+              id: 'vendors',
+              title: 'Vendors',
+              selected: selectedVendors,
+              setter: setSelectedVendors,
+              allLabel: 'All Vendors',
+              options: availableVendors.map((v) => ({ key: v, label: v }))
+            }
+          ].map((section) => {
+            const isOpen = openDropdown === section.id;
+            const selCount = section.selected.length;
+
+            return (
+              <div key={section.id} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => toggleDropdown(section.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '7px 11px',
+                    borderRadius: '8px',
+                    border: `1px solid ${selCount > 0 || isOpen ? THEME.burgundy : THEME.taupeBorder}`,
+                    background: selCount > 0 ? THEME.burgundy : (isOpen ? THEME.burgundyTint : THEME.taupeSurface),
+                    color: selCount > 0 ? '#FFFFFF' : THEME.burgundyDark,
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <span>{section.title}</span>
+                  <span style={{
+                    fontSize: '10.5px',
+                    fontWeight: '800',
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    background: selCount > 0 ? 'rgba(255,255,255,0.22)' : THEME.white,
+                    color: selCount > 0 ? '#FFFFFF' : THEME.taupeDark,
+                    border: selCount > 0 ? 'none' : `1px solid ${THEME.taupeBorder}`
+                  }}>
+                    {selCount > 0 ? `${selCount}` : 'All'}
+                  </span>
+                  <span style={{ fontSize: '10px', opacity: 0.8 }}>{isOpen ? '▴' : '▾'}</span>
+                </button>
+
+                {isOpen && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: 0,
+                    minWidth: '225px',
+                    maxWidth: '260px',
+                    background: THEME.white,
+                    border: `1px solid ${THEME.taupeBorder}`,
+                    borderRadius: '10px',
+                    boxShadow: '0 14px 30px rgba(74, 24, 31, 0.16)',
+                    padding: '8px',
+                    zIndex: 50,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    maxHeight: '280px',
+                    overflowY: 'auto'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => toggleArrayFilter(section.setter, 'all')}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        border: `1px solid ${selCount === 0 ? THEME.burgundy : THEME.taupeBorder}`,
+                        background: selCount === 0 ? THEME.burgundy : THEME.taupeSurface,
+                        color: selCount === 0 ? '#FFFFFF' : THEME.ink,
+                        fontSize: '11.5px',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{
+                          width: '13px',
+                          height: '13px',
+                          borderRadius: '3px',
+                          border: `1.5px solid ${selCount === 0 ? '#FFFFFF' : THEME.taupe}`,
+                          background: selCount === 0 ? '#FFFFFF' : 'transparent',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}>
+                          {selCount === 0 && <Check size={9} strokeWidth={3} color={THEME.burgundy} />}
+                        </span>
+                        <span>{section.allLabel}</span>
+                      </span>
+                      {section.allCount !== undefined && (
+                        <span style={{ fontSize: '10px', fontWeight: '800', opacity: 0.9 }}>{section.allCount}</span>
+                      )}
+                    </button>
+
+                    {section.options.map((opt) => {
+                      const checked = section.selected.includes(opt.key);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleArrayFilter(section.setter, opt.key)}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '6px',
+                            padding: '5px 8px',
+                            borderRadius: '6px',
+                            border: `1px solid ${checked ? (opt.isDanger ? '#FCA5A5' : THEME.burgundy) : THEME.taupeBorder}`,
+                            background: checked ? (opt.isDanger ? '#FEE2E2' : THEME.burgundyTint) : THEME.white,
+                            color: checked ? (opt.isDanger ? '#991B1B' : THEME.burgundyDark) : THEME.ink,
+                            fontSize: '11.5px',
+                            fontWeight: checked ? '700' : '600',
+                            cursor: 'pointer',
+                            textAlign: 'left'
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                            <span style={{
+                              width: '13px',
+                              height: '13px',
+                              borderRadius: '3px',
+                              border: `1.5px solid ${checked ? (opt.isDanger ? '#991B1B' : THEME.burgundy) : THEME.taupe}`,
+                              background: checked ? (opt.isDanger ? '#991B1B' : THEME.burgundy) : 'transparent',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              {checked && <Check size={9} strokeWidth={3} color="#FFFFFF" />}
+                            </span>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                          </span>
+                          {opt.count !== undefined && (
+                            <span style={{ fontSize: '10px', fontWeight: '700', color: THEME.taupeDark }}>{opt.count}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        {/* RGPs */}
-        <div style={{
-          padding: '16px',
-          background: '#faf5ff',
-          borderRadius: '12px',
-          border: '1px solid #e9d5ff',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#7e22ce', fontWeight: '700', textTransform: 'uppercase' }}>RGP Gate Passes</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#6b21a8', marginTop: '4px' }}>
-            {rgps.length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#a855f7', fontWeight: '600' }}>Dispatches & Returns</span>
-        </div>
-
-        {/* Standard POs */}
-        <div style={{
-          padding: '16px',
-          background: '#f0f9ff',
-          borderRadius: '12px',
-          border: '1px solid #bae6fd',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Standard POs</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#0284c7', marginTop: '4px' }}>
-            {pos.length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#0ea5e9', fontWeight: '600' }}>Purchase Orders</span>
-        </div>
-
-        {/* Dori POs */}
-        <div style={{
-          padding: '16px',
-          background: '#f0fdfa',
-          borderRadius: '12px',
-          border: '1px solid #99f6e4',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#0f766e', fontWeight: '700', textTransform: 'uppercase' }}>Dori POs</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#0d9488', marginTop: '4px' }}>
-            {dooriOrders.length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#14b8a6', fontWeight: '600' }}>Dori / Cord Orders</span>
-        </div>
-
-        {/* Zip POs */}
-        <div style={{
-          padding: '16px',
-          background: '#fff7ed',
-          borderRadius: '12px',
-          border: '1px solid #fed7aa',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#c2410c', fontWeight: '700', textTransform: 'uppercase' }}>Zip POs</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#ea580c', marginTop: '4px' }}>
-            {zipOrders.length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#f97316', fontWeight: '600' }}>Zipper Lot Orders</span>
-        </div>
-
-        {/* Scanner Checkpoints */}
-        <div style={{
-          padding: '16px',
-          background: '#fefce8',
-          borderRadius: '12px',
-          border: '1px solid #fef08a',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#a16207', fontWeight: '700', textTransform: 'uppercase' }}>Scanner Events</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#ca8a04', marginTop: '4px' }}>
-            {scans.length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#eab308', fontWeight: '600' }}>Gate & Security Scans</span>
-        </div>
-
-        {/* Cancelled Total */}
-        <div style={{
-          padding: '16px',
-          background: '#fef2f2',
-          borderRadius: '12px',
-          border: '1.5px solid #fecdd3',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-        }}>
-          <span style={{ fontSize: '11.5px', color: '#b91c1c', fontWeight: '700', textTransform: 'uppercase' }}>Cancelled Void</span>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#dc2626', marginTop: '4px' }}>
-            {normalizedTransactions.filter(t => t.isCancelled).length}
-          </div>
-          <span style={{ fontSize: '11px', color: '#ef4444', fontWeight: '700' }}>Audit Cancelled</span>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div style={{
-        background: '#ffffff',
-        padding: '16px 20px',
-        borderRadius: '12px',
-        border: '1px solid #e2e8f0',
-        marginBottom: '20px',
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '14px'
-      }}>
-        {/* Search Input */}
+        {/* Row 2: Status, Sort, Date Range, Reset & Shown Count */}
         <div style={{
           display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'center',
+          justifyContent: 'space-between',
           gap: '10px',
-          background: '#f8fafc',
-          border: '1px solid #cbd5e1',
-          borderRadius: '8px',
-          padding: '8px 12px',
-          minWidth: '320px',
-          flex: 1
+          paddingTop: '8px',
+          borderTop: `1px solid ${THEME.taupeBorder}`
         }}>
-          <Search size={16} color="#64748b" />
-          <input
-            type="text"
-            placeholder="Search by PO#, RGP#, Lot#, Vendor, Style, Operator..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              outline: 'none',
-              width: '100%',
-              fontSize: '13px',
-              color: '#0f172a'
-            }}
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {/* Record Status Toggle */}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: THEME.taupeSurface, padding: '3px', borderRadius: '7px', border: `1px solid ${THEME.taupeBorder}` }}>
+              {[
+                { key: 'all', label: 'All Status' },
+                { key: 'active', label: 'Active' },
+                { key: 'cancelled', label: 'Void' }
+              ].map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setStatusFilter(st.key)}
+                  style={{
+                    padding: '4px 9px',
+                    borderRadius: '5px',
+                    border: 'none',
+                    background: statusFilter === st.key ? THEME.burgundy : 'transparent',
+                    color: statusFilter === st.key ? '#FFFFFF' : THEME.inkMuted,
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
 
-        {/* Type Filter Tabs */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          {[
-            { key: 'all', label: 'All Combined' },
-            { key: 'rgp', label: 'RGP' },
-            { key: 'po', label: 'Standard PO' },
-            { key: 'dori', label: 'Dori PO' },
-            { key: 'zip', label: 'Zip PO' },
-            { key: 'scan', label: 'Scanners' },
-            { key: 'cancelled', label: '⛔ Cancelled' }
-          ].map(tab => (
-            <button
-              key={tab.key}
-              onClick={() => setTypeFilter(tab.key)}
+            {/* Latest / Sort Filter */}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
               style={{
-                padding: '6px 12px',
-                borderRadius: '6px',
-                border: '1px solid',
-                borderColor: typeFilter === tab.key ? '#0284c7' : '#e2e8f0',
-                background: typeFilter === tab.key ? '#0284c7' : '#ffffff',
-                color: typeFilter === tab.key ? '#ffffff' : '#475569',
-                fontSize: '12px',
+                padding: '6px 10px',
+                borderRadius: '7px',
+                border: `1px solid ${THEME.taupeBorder}`,
+                background: THEME.taupeSurface,
+                color: THEME.burgundyDark,
+                fontSize: '11.5px',
                 fontWeight: '700',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
+                outline: 'none',
+                cursor: 'pointer'
               }}
             >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+              <option value="latest">Sort: Latest First</option>
+              <option value="oldest">Sort: Oldest First</option>
+              <option value="qty_desc">Sort: Highest Qty</option>
+              <option value="amount_desc">Sort: Highest Amount</option>
+            </select>
 
-        {/* Date Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#64748b' }}>
-            <Calendar size={14} />
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              style={{
-                padding: '5px 8px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                fontSize: '12px',
-                outline: 'none'
-              }}
-            />
-            <span>to</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              style={{
-                padding: '5px 8px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                fontSize: '12px',
-                outline: 'none'
-              }}
-            />
+            {/* Date Range */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', color: THEME.taupeDark }}>
+              <Calendar size={13} />
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                style={{
+                  padding: '4px 7px',
+                  borderRadius: '6px',
+                  border: `1px solid ${THEME.taupeBorder}`,
+                  background: THEME.taupeSurface,
+                  color: THEME.ink,
+                  fontSize: '11.5px',
+                  outline: 'none'
+                }}
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                style={{
+                  padding: '4px 7px',
+                  borderRadius: '6px',
+                  border: `1px solid ${THEME.taupeBorder}`,
+                  background: THEME.taupeSurface,
+                  color: THEME.ink,
+                  fontSize: '11.5px',
+                  outline: 'none'
+                }}
+              />
+            </div>
+
+            {(searchTerm || selectedTypes.length > 0 || statusFilter !== 'all' || selectedMonths.length > 0 || selectedYears.length > 0 || selectedCheckpoints.length > 0 || selectedVendors.length > 0 || dateFrom || dateTo || sortBy !== 'latest') && (
+              <button
+                onClick={resetAllFilters}
+                style={{
+                  background: THEME.burgundyTint,
+                  border: `1px solid ${THEME.burgundyBorder}`,
+                  borderRadius: '7px',
+                  padding: '5px 10px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  color: THEME.burgundy
+                }}
+              >
+                Reset All
+              </button>
+            )}
           </div>
-          {(dateFrom || dateTo) && (
-            <button
-              onClick={() => { setDateFrom(''); setDateTo(''); }}
-              style={{
-                background: '#f1f5f9',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '5px 8px',
-                fontSize: '11px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                color: '#475569'
-              }}
-            >
-              Clear
-            </button>
-          )}
+
+          <div style={{ fontSize: '12px', color: THEME.inkMuted, fontWeight: '600' }}>
+            Showing <strong style={{ color: THEME.burgundyDark }}>{filteredTransactions.length}</strong> records
+          </div>
         </div>
       </div>
 
-      {/* Main Table */}
+      {/* Main Full-Width Structured Table */}
       <div style={{
-        background: '#ffffff',
+        background: THEME.white,
         borderRadius: '14px',
-        border: '1px solid #e2e8f0',
-        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.04)',
+        border: `1px solid ${THEME.taupeBorder}`,
+        boxShadow: '0 4px 16px rgba(74, 24, 31, 0.06)',
         overflow: 'hidden'
       }}>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
             <thead>
               <tr style={{
-                background: '#f8fafc',
-                borderBottom: '1.5px solid #e2e8f0',
-                color: '#475569',
-                fontSize: '11.5px',
+                background: `linear-gradient(90deg, ${THEME.burgundyDark} 0%, ${THEME.burgundy} 100%)`,
+                borderBottom: `2px solid ${THEME.taupe}`,
+                color: THEME.taupeSurface,
+                fontSize: '10.5px',
+                fontWeight: '800',
                 textTransform: 'uppercase',
-                letterSpacing: '0.5px'
+                letterSpacing: '0.4px'
               }}>
-                <th style={{ padding: '12px 14px' }}>Ref / Doc No</th>
-                <th style={{ padding: '12px 14px' }}>Type</th>
-                <th style={{ padding: '12px 14px' }}>Lot #</th>
-                <th style={{ padding: '12px 14px' }}>Party / Vendor</th>
-                <th style={{ padding: '12px 14px' }}>Style / Garment</th>
-                <th style={{ padding: '12px 14px', textAlign: 'right' }}>Quantity</th>
-                <th style={{ padding: '12px 14px' }}>Linked Scans</th>
-                <th style={{ padding: '12px 14px' }}>Date</th>
-                <th style={{ padding: '12px 14px' }}>Status</th>
-                <th style={{ padding: '12px 14px', textAlign: 'center' }}>Actions & Cancellation</th>
+                <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>ID / Ref No.</th>
+                <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Lot No.</th>
+                <th style={{ padding: '10px 8px', minWidth: '135px' }}>Material & Description</th>
+                <th style={{ padding: '10px 8px', minWidth: '105px' }}>Party / Date</th>
+                <th style={{ padding: '10px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Qty</th>
+                <th style={{ padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>Gate Entry</th>
+                <th style={{ padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>Material In</th>
+                <th style={{ padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>Supplier</th>
+                <th style={{ padding: '10px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>Status</th>
+                <th style={{ padding: '10px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-                    <RefreshCw size={24} className="spin" style={{ margin: '0 auto 8px' }} />
-                    <p style={{ margin: 0, fontWeight: '600' }}>Loading combined transactions and scanner checkpoints...</p>
+                  <td colSpan={10} style={{ padding: '44px', textAlign: 'center', color: THEME.inkMuted }}>
+                    <RefreshCw size={24} className="spin" color={THEME.burgundy} style={{ margin: '0 auto 8px' }} />
+                    <p style={{ margin: 0, fontWeight: '700', color: THEME.burgundyDark }}>Loading combined transactions and scanner checkpoints...</p>
                   </td>
                 </tr>
               ) : filteredTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>
-                    <AlertCircle size={28} style={{ margin: '0 auto 8px' }} />
-                    <p style={{ margin: 0, fontWeight: '700', fontSize: '14px', color: '#475569' }}>No transactions found</p>
+                  <td colSpan={10} style={{ padding: '44px', textAlign: 'center', color: THEME.inkMuted }}>
+                    <AlertCircle size={28} color={THEME.taupe} style={{ margin: '0 auto 8px' }} />
+                    <p style={{ margin: 0, fontWeight: '700', fontSize: '14px', color: THEME.burgundyDark }}>No transactions found</p>
                     <p style={{ margin: '4px 0 0', fontSize: '12px' }}>Try adjusting your search criteria or filters.</p>
                   </td>
                 </tr>
               ) : (
-                filteredTransactions.map((tx) => {
+                filteredTransactions.map((tx, rowIdx) => {
                   const relatedScans = getRelatedScans(tx);
                   const isCancelled = tx.isCancelled;
+                  const matSummary = getMaterialSummary(tx);
+                  const checkpoints = getCheckpointStatuses(tx, relatedScans);
+
+                  const renderCheckpointCell = (cp) => (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                      {cp.done ? (
+                        <>
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 9px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            background: '#F0FDF4',
+                            color: '#15803D',
+                            border: '1px solid #86EFAC'
+                          }}>
+                            <Check size={11} strokeWidth={3} />
+                            <span>{cp.label}</span>
+                          </span>
+                          <span style={{ fontSize: '10.5px', fontWeight: '600', color: THEME.ink, maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {cp.by}
+                          </span>
+                          {cp.date && (
+                            <span style={{ fontSize: '10px', color: THEME.inkMuted }}>{cp.date}</span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 9px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            background: '#FFFBEB',
+                            color: '#B45309',
+                            border: '1px solid #FCD34D'
+                          }}>
+                            <span style={{ fontSize: '8px' }}>●</span>
+                            <span>{cp.label}</span>
+                          </span>
+                          {cp.hint && (
+                            <span style={{ fontSize: '10px', color: THEME.inkMuted, maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {cp.hint}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
 
                   return (
                     <tr
                       key={tx.id}
                       style={{
-                        borderBottom: '1px solid #f1f5f9',
-                        background: isCancelled ? '#fff5f5' : '#ffffff',
+                        borderBottom: `1px solid ${THEME.taupeBorder}`,
+                        background: isCancelled
+                          ? '#FEF2F2'
+                          : (rowIdx % 2 === 0 ? THEME.white : THEME.taupeSurface),
                         transition: 'background 0.15s ease'
                       }}
                     >
-                      {/* Ref No */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {/* ID / Ref No. */}
+                      <td style={{ padding: '9px 8px', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                           <span style={{
-                            fontFamily: 'monospace',
-                            fontWeight: '800',
-                            fontSize: '13px',
-                            color: isCancelled ? '#991b1b' : '#0f172a'
+                            fontWeight: '700',
+                            fontSize: '11.5px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            whiteSpace: 'nowrap',
+                            border: `1px solid ${isCancelled ? '#FECACA' : THEME.taupeBorder}`,
+                            background: isCancelled ? '#FEE2E2' : THEME.taupeBg,
+                            color: isCancelled ? '#991B1B' : THEME.burgundyDark,
+                            letterSpacing: '0.1px'
                           }}>
                             {tx.refNo}
                           </span>
+                          {tx.version && (
+                            <span style={{
+                              fontSize: '10px',
+                              fontWeight: '700',
+                              padding: '2px 5px',
+                              borderRadius: '5px',
+                              background: THEME.burgundyTint,
+                              color: THEME.burgundy,
+                              border: `1px solid ${THEME.burgundyBorder}`
+                            }}>
+                              {tx.version}
+                            </span>
+                          )}
                         </div>
                       </td>
 
-                      {/* Type Badge */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <span style={{
-                          display: 'inline-block',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          background: tx.badgeBg,
-                          color: tx.badgeColor
-                        }}>
-                          {tx.typeLabel}
-                        </span>
-                      </td>
-
-                      {/* Lot No */}
-                      <td style={{ padding: '12px 14px', fontWeight: '700', color: '#0284c7' }}>
-                        {tx.lotNo ? `Lot #${tx.lotNo}` : '—'}
-                      </td>
-
-                      {/* Party / Vendor */}
-                      <td style={{ padding: '12px 14px', fontWeight: '600', color: '#334155' }}>
-                        {tx.partyName || '—'}
-                      </td>
-
-                      {/* Style / Garment */}
-                      <td style={{ padding: '12px 14px', color: '#64748b' }}>
-                        {tx.style || '—'}
-                      </td>
-
-                      {/* Quantity */}
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                        {tx.totalQty ? `${tx.totalQty} ${tx.unit || ''}` : '—'}
-                      </td>
-
-                      {/* Linked Scans */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        {relatedScans.length > 0 ? (
-                          <button
-                            onClick={() => setSelectedTxForDetails(tx)}
-                            style={{
-                              background: '#f3e8ff',
-                              border: '1px solid #d8b4fe',
-                              color: '#7e22ce',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: '800',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}
-                            title="Click to view linked scanner events"
-                          >
-                            <QrCode size={13} />
-                            <span>{relatedScans.length} Scanned</span>
-                          </button>
+                      {/* Lot No. */}
+                      <td style={{ padding: '9px 8px', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        {tx.lotNo ? (
+                          <span style={{
+                            display: 'inline-block',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            border: `1px solid ${THEME.taupeBorder}`,
+                            background: THEME.white,
+                            fontWeight: '700',
+                            fontSize: '11.5px',
+                            color: THEME.burgundy,
+                            whiteSpace: 'nowrap',
+                            maxWidth: '95px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            verticalAlign: 'middle'
+                          }} title={tx.lotNo}>
+                            {tx.lotNo}
+                          </span>
                         ) : (
-                          <span style={{ fontSize: '11px', color: '#94a3b8' }}>No scans</span>
+                          <span style={{ color: THEME.taupe, fontWeight: '600', fontSize: '11.5px' }}>—</span>
                         )}
                       </td>
 
-                      {/* Date */}
-                      <td style={{ padding: '12px 14px', fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
-                        {tx.date || '—'}
+                      {/* Material & Description */}
+                      <td style={{ padding: '9px 8px', maxWidth: '200px', verticalAlign: 'middle' }}>
+                        <div style={{ fontWeight: '700', color: THEME.ink, fontSize: '12px', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={matSummary.title}>
+                          {matSummary.title}
+                        </div>
+                        <div style={{
+                          fontSize: '11px',
+                          color: THEME.inkMuted,
+                          marginTop: '2px',
+                          lineHeight: 1.25,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }} title={matSummary.description}>
+                          {matSummary.description}
+                        </div>
+                      </td>
+
+                      {/* Party / Issue Info */}
+                      <td style={{ padding: '9px 8px', maxWidth: '140px', verticalAlign: 'middle' }}>
+                        <div style={{ fontWeight: '700', color: THEME.ink, fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={tx.partyName || '—'}>
+                          {tx.partyName || '—'}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: THEME.inkMuted, marginTop: '2px', whiteSpace: 'nowrap' }}>
+                          {tx.date || '—'}
+                        </div>
+                      </td>
+
+                      {/* Quantity & Value */}
+                      <td style={{ padding: '9px 8px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        <div style={{ fontWeight: '800', fontSize: '12px', color: THEME.burgundyDark }}>
+                          {tx.totalQty ? `${tx.totalQty} ${tx.unit || ''}` : '—'}
+                        </div>
+                        {Number(tx.totalAmount) > 0 && (
+                          <div style={{ fontSize: '10.5px', fontWeight: '700', color: THEME.taupeDark, marginTop: '1px' }}>
+                            {currencySymbol}{Number(tx.totalAmount).toLocaleString('en-IN')}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Gate Entry Checkpoint */}
+                      <td style={{ padding: '9px 6px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        {renderCheckpointCell(checkpoints.gate)}
+                      </td>
+
+                      {/* Material In Checkpoint */}
+                      <td style={{ padding: '9px 6px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        {renderCheckpointCell(checkpoints.material)}
+                      </td>
+
+                      {/* Supplier Checkpoint */}
+                      <td style={{ padding: '9px 6px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        {renderCheckpointCell(checkpoints.supplier)}
                       </td>
 
                       {/* Status */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '9px 6px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
                         {isCancelled ? (
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: '800',
-                            background: '#fee2e2',
-                            color: '#b91c1c',
-                            border: '1px solid #fecdd3'
-                          }}
-                          title={`Cancelled by ${tx.cancelledBy}: ${tx.cancellationReason}`}
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              fontSize: '10.5px',
+                              fontWeight: '800',
+                              background: '#FEE2E2',
+                              color: '#991B1B',
+                              border: '1px solid #FECACA'
+                            }}
+                            title={`Cancelled by ${tx.cancelledBy}: ${tx.cancellationReason}`}
                           >
-                            <Ban size={12} />
+                            <Ban size={10} />
                             <span>CANCELLED</span>
                           </span>
                         ) : (
                           <span style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
+                            gap: '3px',
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            fontSize: '10.5px',
                             fontWeight: '700',
-                            background: '#f0fdf4',
-                            color: '#15803d',
-                            border: '1px solid #bbf7d0'
+                            background: '#F0FDF4',
+                            color: '#15803D',
+                            border: '1px solid #BBF7D0'
                           }}>
-                            <CheckCircle2 size={12} />
+                            <CheckCircle2 size={10} />
                             <span>{tx.status}</span>
                           </span>
                         )}
                       </td>
 
                       {/* Actions */}
-                      <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                          {/* View Details */}
+                      <td style={{ padding: '9px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                           <button
                             onClick={() => setSelectedTxForDetails(tx)}
                             style={{
-                              padding: '5px 9px',
+                              padding: '4px 7px',
                               borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              background: '#ffffff',
-                              color: '#334155',
+                              border: `1px solid ${THEME.taupeBorder}`,
+                              background: THEME.white,
+                              color: THEME.ink,
                               cursor: 'pointer',
-                              display: 'flex',
+                              display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '4px',
-                              fontSize: '12px',
-                              fontWeight: '600'
+                              gap: '3px',
+                              fontSize: '11px',
+                              fontWeight: '700'
                             }}
                             title="View Full Details & Linked Scans"
                           >
-                            <Eye size={13} />
+                            <Eye size={11} color={THEME.burgundy} />
                             <span>Details</span>
                           </button>
 
-                          {/* View Bill */}
                           <button
                             onClick={() => setSelectedTxForBill(tx)}
                             style={{
-                              padding: '5px 9px',
+                              padding: '4px 7px',
                               borderRadius: '6px',
-                              border: '1px solid #bae6fd',
-                              background: '#f0f9ff',
-                              color: '#0284c7',
+                              border: `1px solid ${THEME.burgundyBorder}`,
+                              background: THEME.burgundyTint,
+                              color: THEME.burgundy,
                               cursor: 'pointer',
-                              display: 'flex',
+                              display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '4px',
-                              fontSize: '12px',
+                              gap: '3px',
+                              fontSize: '11px',
                               fontWeight: '700'
                             }}
-                            title="View & Print Official Bill Voucher"
+                            title="View & Download Official Bill PDF"
                           >
-                            <FileText size={13} />
+                            <FileText size={11} />
                             <span>Bill</span>
                           </button>
 
-                          {/* Cancellation Button */}
                           {!isCancelled ? (
                             <button
                               onClick={() => setSelectedTxForCancel(tx)}
                               style={{
-                                padding: '5px 9px',
+                                padding: '4px 7px',
                                 borderRadius: '6px',
-                                border: '1px solid #fca5a5',
-                                background: '#fee2e2',
-                                color: '#b91c1c',
+                                border: '1px solid #FCA5A5',
+                                background: '#FEE2E2',
+                                color: '#B91C1C',
                                 cursor: 'pointer',
-                                display: 'flex',
+                                display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '12px',
+                                gap: '3px',
+                                fontSize: '11px',
                                 fontWeight: '700'
                               }}
                               title="Cancel this transaction with reason"
                             >
-                              <Ban size={13} />
+                              <Ban size={11} />
                               <span>Cancel</span>
                             </button>
                           ) : (
                             <button
                               onClick={() => handleRestore(tx)}
                               style={{
-                                padding: '5px 8px',
+                                padding: '4px 7px',
                                 borderRadius: '6px',
-                                border: '1px solid #bbf7d0',
-                                background: '#f0fdf4',
-                                color: '#15803d',
+                                border: '1px solid #BBF7D0',
+                                background: '#F0FDF4',
+                                color: '#15803D',
                                 cursor: 'pointer',
-                                display: 'flex',
+                                display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
                                 fontSize: '11px',
@@ -2362,7 +2645,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
                               }}
                               title="Restore cancelled transaction"
                             >
-                              <Undo2 size={12} />
+                              <Undo2 size={11} />
                               <span>Restore</span>
                             </button>
                           )}

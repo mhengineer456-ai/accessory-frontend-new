@@ -396,10 +396,10 @@ export default function App() {
     if (action) {
       setScanAction(action);
     }
-    if (lot) {
-      setScanLot(lot);
-    } else if (po) {
+    if (po) {
       setScanLot(po);
+    } else if (lot) {
+      setScanLot(lot);
     } else if (rgp) {
       setScanLot(rgp);
     }
@@ -705,6 +705,8 @@ export default function App() {
   }, []);
 
   // Fetch synced lot lists from Google Sheet via backend
+  const [backendReadyTick, setBackendReadyTick] = useState(0);
+
   useEffect(() => {
     const fetchSyncedLots = async () => {
       try {
@@ -718,24 +720,41 @@ export default function App() {
       }
     };
     fetchSyncedLots();
-  }, []);
+  }, [backendReadyTick]);
 
-  // Continuous 5-minute (300 seconds) Keep-Alive Health Heartbeat to prevent backend sleep mode with minimal load
+  // Smart Health Heartbeat: fast 2.5s retry while backend is starting/offline, 5-min keep-alive once online
   useEffect(() => {
-    const keepAlivePing = () => {
-      fetch(`${getBackendUrl()}/api/health`, {
-        method: 'GET',
-        headers: { 'Cache-Control': 'no-cache' }
-      }).catch(() => { });
+    let retryTimer = null;
+    let wasOffline = false;
+    let cancelled = false;
+
+    const keepAlivePing = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch(`${getBackendUrl()}/api/health`, {
+          method: 'GET',
+          headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => ({}));
+        if (data.status === 'STARTING') {
+          wasOffline = true;
+          retryTimer = setTimeout(keepAlivePing, 2500);
+          return;
+        }
+        if (wasOffline) {
+          wasOffline = false;
+          setBackendReadyTick(t => t + 1);
+          window.dispatchEvent(new CustomEvent('backend-ready'));
+        }
+      } catch {
+        wasOffline = true;
+        retryTimer = setTimeout(keepAlivePing, 2500);
+      }
     };
 
-    // Ping once on mount / reload
     keepAlivePing();
-
-    // Ping every 5 minutes (300,000 ms = 300 seconds) continuously
     const keepAliveInterval = setInterval(keepAlivePing, 300 * 1000);
-
-    // Also ping when browser tab becomes active or phone wakes up
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         keepAlivePing();
@@ -744,6 +763,8 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       clearInterval(keepAliveInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -791,7 +812,7 @@ export default function App() {
       clearInterval(pollInterval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Fetch materials from database on mount & poll every 60 seconds only when active
   const fetchMaterials = async () => {
@@ -819,7 +840,7 @@ export default function App() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Fetch approval requests from database on mount & poll every 45 seconds
   useEffect(() => {
@@ -850,7 +871,7 @@ export default function App() {
       clearInterval(pollInterval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Pre-fetch warehouse locations on app launch to eliminate view flicker
   useEffect(() => {
@@ -1006,7 +1027,7 @@ export default function App() {
       clearInterval(poInterval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Fetch vendors from database with periodic sync (5 mins, active tab only)
   useEffect(() => {
@@ -1030,7 +1051,7 @@ export default function App() {
       clearInterval(vendorInterval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Fetch settings (accessories & designers lists, warehouse halls & racks) from database with periodic sync (5 mins, active tab only)
   useEffect(() => {
@@ -1075,7 +1096,7 @@ export default function App() {
       clearInterval(settingsInterval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [backendReadyTick]);
 
   // Fetch issue logs from database on mount
   useEffect(() => {
