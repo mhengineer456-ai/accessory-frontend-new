@@ -347,8 +347,8 @@ export const getChallanPiecesMetrics = (log, allMaterials = [], cuttingMap = {},
       varianceBadge = variance === 0
         ? 'BALANCED'
         : (variance > 0
-            ? 'CUTTING BALANCE'
-            : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
+          ? 'CUTTING BALANCE'
+          : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
     } else {
       hasVariance = false;
       varianceText = '—';
@@ -569,7 +569,7 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) customExcludedList = parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   const isCustomExcluded = customExcludedList && customExcludedList.some(item => {
     const term = String(item || '').trim().toLowerCase();
@@ -606,8 +606,8 @@ export const getMaterialItemMetrics = (m, log, allMaterials = [], cuttingMap = {
       varianceBadge = variance === 0
         ? 'BALANCED'
         : (variance > 0
-            ? 'CUTTING BALANCE'
-            : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
+          ? 'CUTTING BALANCE'
+          : (Math.abs(variance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED'));
     } else {
       hasVariance = false;
       varianceText = '—';
@@ -3413,10 +3413,10 @@ export default function WithoutBomMaterialIssueView({
         const varianceBadge = isExcluded
           ? 'NO VARIANCE (CONSUMABLE)'
           : (variance === 0
-              ? 'BALANCED'
-              : (variance > 0
-                  ? 'CUTTING BALANCE'
-                  : (Math.abs(variance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
+            ? 'BALANCED'
+            : (variance > 0
+              ? 'CUTTING BALANCE'
+              : (Math.abs(variance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
         const multDisplay = effectiveMult === 1 ? '1 / Pc' : (effectiveMult < 1 ? `÷ ${Math.round(1 / effectiveMult)}` : `× ${effectiveMult}`);
 
         catGroup.targetRequired = targetRequired;
@@ -5470,8 +5470,8 @@ export default function WithoutBomMaterialIssueView({
           const varDisplay = isItemExcluded
             ? '—\nNo Variance (Consumable)'
             : (matMetrics.hasVariance
-                ? `${matMetrics.varianceText}\n(${matMetrics.varianceBadge})`
-                : (matMetrics.varianceBadge ? `—\n(${matMetrics.varianceBadge})` : '—'));
+              ? `${matMetrics.varianceText}\n(${matMetrics.varianceBadge})`
+              : (matMetrics.varianceBadge ? `—\n(${matMetrics.varianceBadge})` : '—'));
 
           tableRows.push([
             matCount > 1 ? `${idx + 1}.${mIdx + 1}` : idx + 1,
@@ -5847,10 +5847,10 @@ export default function WithoutBomMaterialIssueView({
           const catVarianceBadge = isBatchExcluded
             ? 'NO VARIANCE (CONSUMABLE)'
             : (catVariance === 0
-                ? 'BALANCED'
-                : (catVariance > 0
-                    ? 'CUTTING BALANCE'
-                    : (Math.abs(catVariance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
+              ? 'BALANCED'
+              : (catVariance > 0
+                ? 'CUTTING BALANCE'
+                : (Math.abs(catVariance) <= catAllowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
 
           const challanRowBorder = isLastInChallan ? 'border-bottom: 2px solid #000000;' : (isLastInBatch ? 'border-bottom: 1px solid #000000;' : 'border-bottom: 1px dashed #000000;');
 
@@ -10315,10 +10315,10 @@ export default function WithoutBomMaterialIssueView({
                                 const categoryVarianceBadge = isBatchExcluded
                                   ? 'NO VARIANCE (CONSUMABLE)'
                                   : (categoryVariance === 0
-                                      ? 'BALANCED'
-                                      : (categoryVariance > 0
-                                          ? 'CUTTING BALANCE'
-                                          : (Math.abs(categoryVariance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
+                                    ? 'BALANCED'
+                                    : (categoryVariance > 0
+                                      ? 'CUTTING BALANCE'
+                                      : (Math.abs(categoryVariance) <= allowable1Pct ? 'WITH 1% VARIANCE' : 'OVER ISSUED')));
 
                                 return (
                                   <tr
@@ -10861,8 +10861,14 @@ export default function WithoutBomMaterialIssueView({
                     const screenTotalPieces = metricsList.reduce((sum, m) => sum + m.totalPieces, 0);
 
                     const grandUnitTotals = {};
+                    const uniqueLots = new Set();
                     let totalLineItems = 0;
                     withoutBomLogs.forEach(log => {
+                      const rawLot = String(log.lotId || '').trim();
+                      const cleanLot = rawLot.toLowerCase();
+                      const isDirect = !cleanLot || cleanLot === 'n/a' || cleanLot === 'na' || cleanLot === 'without lot' || cleanLot === 'general / direct';
+                      if (!isDirect) uniqueLots.add(rawLot);
+
                       const mats = (Array.isArray(log.materials) && log.materials.length > 0) ? log.materials : [null];
                       mats.forEach(m => {
                         if (!m) return;
@@ -10907,8 +10913,8 @@ export default function WithoutBomMaterialIssueView({
                             <td style={{ padding: '8px 6px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: '800' }}>
                               {screenTotalPieces > 0 && grandPcsIssued > 0 ? (
                                 pcsVariance === 0 ? <span style={{ color: '#059669' }}>Balanced</span> :
-                                pcsVariance > 0 ? <span style={{ color: '#d97706' }}>+{pcsVariance.toLocaleString('en-IN')} Pcs Bal</span> :
-                                <span style={{ color: '#dc2626' }}>{pcsVariance.toLocaleString('en-IN')} Pcs</span>
+                                  pcsVariance > 0 ? <span style={{ color: '#d97706' }}>+{pcsVariance.toLocaleString('en-IN')} Pcs Bal</span> :
+                                    <span style={{ color: '#dc2626' }}>{pcsVariance.toLocaleString('en-IN')} Pcs</span>
                               ) : '—'}
                             </td>
                             <td colSpan={3} style={{ padding: '8px 8px', fontSize: '10px', color: '#64748b', fontWeight: '700' }}>
@@ -10928,8 +10934,8 @@ export default function WithoutBomMaterialIssueView({
                             <td style={{ padding: '8px 6px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: '800' }}>
                               {screenTotalPieces > 0 && grandPcsIssued > 0 ? (
                                 pcsVariance === 0 ? <span style={{ color: '#059669' }}>Balanced</span> :
-                                pcsVariance > 0 ? <span style={{ color: '#d97706' }}>+{pcsVariance.toLocaleString('en-IN')} Pcs Bal</span> :
-                                <span style={{ color: '#dc2626' }}>{pcsVariance.toLocaleString('en-IN')} Pcs</span>
+                                  pcsVariance > 0 ? <span style={{ color: '#d97706' }}>+{pcsVariance.toLocaleString('en-IN')} Pcs Bal</span> :
+                                    <span style={{ color: '#dc2626' }}>{pcsVariance.toLocaleString('en-IN')} Pcs</span>
                               ) : '—'}
                             </td>
                             <td colSpan={4} style={{ padding: '8px 8px', fontSize: '10px', color: '#64748b', fontWeight: '700' }}>
