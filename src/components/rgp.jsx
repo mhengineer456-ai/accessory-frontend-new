@@ -200,7 +200,6 @@ export function generateRgpPDF({ payload, options = {} }) {
       ["RGP #", (payload.rgpNo || "").replace(/\s+/g, "")],
       ["Date", payload.date || ""],
       ["Type", payload.rgpType || ""],
-      ...(payload.supervisor ? [["Supervisor", payload.supervisor]] : []),
       ...(payload.expectedReturnDate ? [["Exp. Return", payload.expectedReturnDate]] : []),
       ...(payload.vehicleNo ? [["Vehicle No", payload.vehicleNo]] : []),
     ];
@@ -741,11 +740,8 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     vehicleNo: "",
     preparedBy: "",
     authorizedBy: "",
-    supervisor: "",
     remarks: "",
   });
-
-  const [lotSupervisorStatus, setLotSupervisorStatus] = useState(""); // "", "found", "not_found"
 
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -882,7 +878,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         vehicleNo: oldPayload.vehicleNo || prev.vehicleNo,
         preparedBy: oldPayload.preparedBy || prev.preparedBy,
         authorizedBy: oldPayload.authorizedBy || prev.authorizedBy,
-        supervisor: oldPayload.supervisor || oldPayload.supervisorName || prev.supervisor,
         remarks: oldPayload.remarks || prev.remarks,
       }));
 
@@ -1254,11 +1249,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     setShowDescriptionColumn(false);
     setCommonDescription("");
 
-    const cleanSup = (v) => {
-      const s = String(v || "").trim();
-      return (!s || s === "-" || s.toLowerCase() === "n/a" || s.toLowerCase() === "not found" || s.toLowerCase() === "null") ? "" : s;
-    };
-
     try {
       if (rgpMode === "without_bom") {
         const cleanLot = searchLotNo.trim();
@@ -1295,30 +1285,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             designData = await dRes.json();
           }
         } catch (_) { }
-
-        let resolvedSupervisor = cleanSup(
-          cuttingData?.supervisor ||
-          cuttingData?.header?.Supervisor ||
-          cuttingData?.submittedBy ||
-          headerFound?.supervisor ||
-          headerFound?.Supervisor ||
-          designData?.supervisor ||
-          designData?.Supervisor ||
-          designData?.submittedBy
-        );
-
-        if (!resolvedSupervisor) {
-          try {
-            const lotRes = await fetch(`${getBackendUrl()}/api/lot/${encodeURIComponent(cleanLot)}`);
-            if (lotRes.ok) {
-              const lotData = await lotRes.json();
-              resolvedSupervisor = cleanSup(lotData?.supervisor || lotData?.Supervisor || lotData?.submittedBy);
-            }
-          } catch (_) { }
-        }
-
-        update("supervisor", resolvedSupervisor);
-        setLotSupervisorStatus(resolvedSupervisor ? "found" : "not_found");
 
         const resolvedStyle = cuttingData?.style || cuttingData?.header?.Style || headerFound?.style || designData?.style || 'Garment Lot';
         const resolvedFabric = cuttingData?.fabric || cuttingData?.header?.Fabric || headerFound?.fabric || designData?.category || 'Without BOM';
@@ -1393,10 +1359,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
       }
 
       // 2. Fetch cutting matrix
-      let cuttingData = null;
       const cuttingRes = await fetch(`${getBackendUrl()}/api/cutting/${searchLotNo.trim()}`);
       if (cuttingRes.ok) {
-        cuttingData = await cuttingRes.json();
+        const cuttingData = await cuttingRes.json();
         setSearchedMatrix(cuttingData);
         if (cuttingData && cuttingData.rows && cuttingData.rows.length > 0) {
           const initialColors = new Set(cuttingData.rows.map(r => r.color));
@@ -1408,27 +1373,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
       } else {
         setUseMatrix(false);
       }
-
-      // Auto-fetch supervisor for BOM lot
-      let resolvedBomSupervisor = cleanSup(
-        designData?.supervisor ||
-        designData?.Supervisor ||
-        designData?.submittedBy ||
-        cuttingData?.supervisor ||
-        cuttingData?.header?.Supervisor ||
-        cuttingData?.submittedBy
-      );
-      if (!resolvedBomSupervisor) {
-        try {
-          const lotRes = await fetch(`${getBackendUrl()}/api/lot/${encodeURIComponent(searchLotNo.trim())}`);
-          if (lotRes.ok) {
-            const lotData = await lotRes.json();
-            resolvedBomSupervisor = cleanSup(lotData?.supervisor || lotData?.Supervisor || lotData?.submittedBy);
-          }
-        } catch (_) { }
-      }
-      update("supervisor", resolvedBomSupervisor);
-      setLotSupervisorStatus(resolvedBomSupervisor ? "found" : "not_found");
 
       if (designData) {
         setWizardStep(2);
@@ -1775,7 +1719,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
       vehicleNo: form.vehicleNo,
       preparedBy: finalPreparedBy,
       authorizedBy: finalAuthorizedBy,
-      supervisor: (form.supervisor || "").trim(),
       remarks: form.remarks,
       createdAt: new Date().toISOString(),
       meta: {
@@ -1935,10 +1878,8 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
       vehicleNo: "",
       preparedBy: "",
       authorizedBy: "",
-      supervisor: "",
       remarks: "",
     });
-    setLotSupervisorStatus("");
     setErrors({});
     setCustomRgpType("");
     setCustomDepartments({});
@@ -2136,27 +2077,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           <div style={styles.formGroup}>
             <label style={styles.label}>Vehicle Number</label>
             <input value={form.vehicleNo} onChange={(e) => update("vehicleNo", e.target.value)} placeholder="Optional - Vehicle registration" style={styles.input} />
-          </div>
-          <div style={styles.formGroup}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-              <label style={styles.label}>Supervisor Name</label>
-              {lotSupervisorStatus === "found" && (
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#15803d', background: '#dcfce7', padding: '1px 7px', borderRadius: '999px' }}>
-                  Auto-fetched
-                </span>
-              )}
-              {lotSupervisorStatus === "not_found" && (
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#b45309', background: '#fef3c7', padding: '1px 7px', borderRadius: '999px' }}>
-                  Not found — enter manually
-                </span>
-              )}
-            </div>
-            <input
-              value={form.supervisor}
-              onChange={(e) => update("supervisor", e.target.value)}
-              placeholder="Auto-fetched from lot or enter manually"
-              style={styles.input}
-            />
           </div>
         </div>
       </div>
