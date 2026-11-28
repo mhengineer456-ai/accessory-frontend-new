@@ -5245,10 +5245,11 @@ export function ZipDashboard({
         setError('');
         fetchNextPoPreview();
         try {
-            // Fetch Zip POs and designs list in parallel with timeouts so nothing hangs indefinitely
-            const [zipRes, designsRes] = await Promise.all([
+            // Fetch Zip POs, designs, and scan logs in parallel with timeouts so nothing hangs indefinitely
+            const [zipRes, designsRes, scansRes] = await Promise.all([
                 fetchWithTimeout(`${backendUrl}/api/zip-orders`, 15000),
-                fetchWithTimeout(`${backendUrl}/api/designs`, 6000).catch(() => null)
+                fetchWithTimeout(`${backendUrl}/api/designs`, 6000).catch(() => null),
+                fetchWithTimeout(`${backendUrl}/api/scans`, 6000).catch(() => null)
             ]);
             if (!zipRes.ok) throw new Error(`Failed to fetch Zip PO list (HTTP ${zipRes.status})`);
             const data = await zipRes.json();
@@ -5257,6 +5258,35 @@ export function ZipDashboard({
             if (designsRes && designsRes.ok) {
                 try { designsList = await designsRes.json(); } catch (_) { }
             }
+
+            let scansList = [];
+            if (scansRes && scansRes.ok) {
+                try {
+                    const sJson = await scansRes.json();
+                    if (Array.isArray(sJson)) scansList = sJson;
+                } catch (_) { }
+            }
+
+            const findLatestScanForOrder = (scanType, poNo, lotNo) => {
+                const pKey = String(poNo || '').trim().toLowerCase();
+                const lKey = String(lotNo || '').trim().toLowerCase();
+                if (pKey) {
+                    const byPo = scansList.find(s =>
+                        String(s.scan_type || '').toLowerCase() === scanType &&
+                        String(s.lot_number || '').trim().toLowerCase() === pKey
+                    );
+                    if (byPo) return byPo;
+                }
+                if (lKey) {
+                    return scansList.find(s => {
+                        if (String(s.scan_type || '').toLowerCase() !== scanType) return false;
+                        const sLot = String(s.lot_number || '').trim().toLowerCase();
+                        if (/^(zip-po-|dori-po-|po-|rgp-)/i.test(sLot)) return false;
+                        return sLot === lKey;
+                    }) || null;
+                }
+                return null;
+            };
 
             // Only show entries that have a PO number (newly created entries)
             const newEntries = (Array.isArray(data) ? data : []).filter(row => row.po_number && String(row.po_number).trim() !== '');
@@ -5282,26 +5312,36 @@ export function ZipDashboard({
                 const pieces = parseInt(row.Total_Pieces_CH || row.Total_Pieces || payload.totalPieces || payload.pieces || matchingDesign?.targetPieces) || 0;
                 const brand = row.Brand || payload.brand || matchingDesign?.brand || '';
 
-                // Gate entry from zip table columns (updated by scanner)
-                const gatePerson = row.Gate_Entry_Person || '';
-                const gateDate = row.Gate_Entry_Date
-                    ? new Date(row.Gate_Entry_Date).toLocaleDateString('en-GB')
+                const poNo = String(row.po_number || payload.poNumber || '').trim();
+                const gateScan = findLatestScanForOrder('gate_entry', poNo, lotNumber);
+                const matScan = findLatestScanForOrder('material_in', poNo, lotNumber);
+                const supScan = findLatestScanForOrder('supplier_entry', poNo, lotNumber);
+
+                // Gate entry from zip table columns or scans fallback
+                const gatePerson = row.Gate_Entry_Person || gateScan?.person_name || '';
+                const rawGateDate = row.Gate_Entry_Date || gateScan?.created_at || '';
+                const gateDate = rawGateDate
+                    ? new Date(rawGateDate).toLocaleDateString('en-GB')
                     : '';
                 const gateDone = !!gatePerson;
 
-                const matPerson = row.Material_Received_By || '';
-                const matDate = row.Material_Received_Date
-                    ? new Date(row.Material_Received_Date).toLocaleDateString('en-GB')
+                const matPerson = row.Material_Received_By || matScan?.person_name || '';
+                const rawMatDate = row.Material_Received_Date || matScan?.created_at || '';
+                const matDate = rawMatDate
+                    ? new Date(rawMatDate).toLocaleDateString('en-GB')
                     : '';
                 const matDone = !!matPerson;
 
-                const supDate = (row.Material_Entry_Date && String(row.Material_Entry_Date).trim() !== '')
-                    ? new Date(row.Material_Entry_Date).toLocaleDateString('en-GB')
+                const rawSupDate = (row.Material_Entry_Date && String(row.Material_Entry_Date).trim() !== '')
+                    ? row.Material_Entry_Date
+                    : (supScan?.created_at || '');
+                const supDate = rawSupDate
+                    ? new Date(rawSupDate).toLocaleDateString('en-GB')
                     : '';
                 const supPerson = (row.Supplier_Entry_Person && String(row.Supplier_Entry_Person).trim() !== '')
                     ? row.Supplier_Entry_Person
-                    : (row.Supplier_Name || '');
-                const supDone = Boolean(row.Material_Entry_Date && String(row.Material_Entry_Date).trim() !== '');
+                    : (supScan?.person_name || row.Supplier_Name || supScan?.supplier_name || '');
+                const supDone = Boolean(rawSupDate && String(rawSupDate).trim() !== '');
 
                 // Parse placements from zip table
                 let placementsStr = 'DEFAULT';

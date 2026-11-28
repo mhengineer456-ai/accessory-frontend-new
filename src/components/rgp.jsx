@@ -4991,7 +4991,7 @@ const styles = {
     overflowX: "hidden",
   },
   section: {
-    marginBottom: "32px",
+    marginBottom: "24px",
     "&:last-child": {
       marginBottom: 0,
     },
@@ -4999,8 +4999,8 @@ const styles = {
   sectionHeader: {
     display: "flex",
     alignItems: "center",
-    marginBottom: "20px",
-    paddingBottom: "12px",
+    marginBottom: "16px",
+    paddingBottom: "10px",
     borderBottom: "2px solid #ddd6fe",
   },
   sectionTitle: {
@@ -5074,13 +5074,25 @@ const styles = {
     color: "#581c87",
   },
   inputError: {
-    borderColor: "#dc2626",
+    height: "42px",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "0 12px",
+    border: "1.5px solid #dc2626",
+    borderRadius: "10px",
+    fontSize: "0.875rem",
+    transition: "all 0.2s ease",
     backgroundColor: "#fef2f2",
+    fontFamily: "inherit",
+    outline: "none",
+    color: "#0f172a",
+    boxShadow: "0 0 0 3px rgba(220, 38, 38, 0.08)",
   },
   errorText: {
     color: "#dc2626",
-    fontSize: "0.7rem",
-    marginTop: "6px",
+    fontSize: "0.75rem",
+    fontWeight: "600",
+    marginTop: "5px",
   },
   textarea: {
     padding: "12px 14px",

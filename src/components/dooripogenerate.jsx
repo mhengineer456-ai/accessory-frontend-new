@@ -5192,10 +5192,11 @@ export function DoriDashboard({
         setError('');
         fetchNextPoPreview();
         try {
-            // Fetch Dori POs and designs list in parallel with timeouts so nothing hangs indefinitely
-            const [poRes, designsRes] = await Promise.all([
+            // Fetch Dori POs, designs, and scan logs in parallel with timeouts so nothing hangs indefinitely
+            const [poRes, designsRes, scansRes] = await Promise.all([
                 fetchWithTimeout(`${backendUrl}/api/doori-orders`, 15000),
-                fetchWithTimeout(`${backendUrl}/api/designs`, 6000).catch(() => null)
+                fetchWithTimeout(`${backendUrl}/api/designs`, 6000).catch(() => null),
+                fetchWithTimeout(`${backendUrl}/api/scans`, 6000).catch(() => null)
             ]);
             if (!poRes.ok) throw new Error(`Failed to fetch Dori PO list (HTTP ${poRes.status})`);
             const data = await poRes.json();
@@ -5204,6 +5205,35 @@ export function DoriDashboard({
             if (designsRes && designsRes.ok) {
                 try { designsList = await designsRes.json(); } catch (_) { }
             }
+
+            let scansList = [];
+            if (scansRes && scansRes.ok) {
+                try {
+                    const sJson = await scansRes.json();
+                    if (Array.isArray(sJson)) scansList = sJson;
+                } catch (_) { }
+            }
+
+            const findLatestScanForOrder = (scanType, poNo, lotNo) => {
+                const pKey = String(poNo || '').trim().toLowerCase();
+                const lKey = String(lotNo || '').trim().toLowerCase();
+                if (pKey) {
+                    const byPo = scansList.find(s =>
+                        String(s.scan_type || '').toLowerCase() === scanType &&
+                        String(s.lot_number || '').trim().toLowerCase() === pKey
+                    );
+                    if (byPo) return byPo;
+                }
+                if (lKey) {
+                    return scansList.find(s => {
+                        if (String(s.scan_type || '').toLowerCase() !== scanType) return false;
+                        const sLot = String(s.lot_number || '').trim().toLowerCase();
+                        if (/^(zip-po-|dori-po-|po-|rgp-)/i.test(sLot)) return false;
+                        return sLot === lKey;
+                    }) || null;
+                }
+                return null;
+            };
 
             // Filter to only rows that have actual doori PO data (Supervisor or Dori_Selections set)
             const realEntries = (Array.isArray(data) ? data : []).filter(row =>
@@ -5237,24 +5267,32 @@ export function DoriDashboard({
                 const pieces = parseInt(row.Total_Pieces_CH || row.Total_Pieces || payload.totalPieces || payload.pieces || matchingDesign?.targetPieces) || 0;
                 const brand = row.Brand || payload.brand || matchingDesign?.brand || '';
 
-                // Gate entry directly from doori table columns
-                const gatePerson = cleanStr(row.Gate_Entry_Person);
-                const gateDate = cleanStr(row.Gate_Entry_Date)
-                    ? new Date(row.Gate_Entry_Date).toLocaleDateString('en-GB')
+                const poNo = String(row.po_number || payload.poNumber || '').trim();
+                const gateScan = findLatestScanForOrder('gate_entry', poNo, lotNumber);
+                const matScan = findLatestScanForOrder('material_in', poNo, lotNumber);
+                const supScan = findLatestScanForOrder('supplier_entry', poNo, lotNumber);
+
+                // Gate entry directly from doori table columns or scans fallback
+                const gatePerson = cleanStr(row.Gate_Entry_Person) || cleanStr(gateScan?.person_name);
+                const rawGateDate = cleanStr(row.Gate_Entry_Date) || cleanStr(gateScan?.created_at);
+                const gateDate = rawGateDate
+                    ? new Date(rawGateDate).toLocaleDateString('en-GB')
                     : '';
                 const gateDone = !!gatePerson;
 
-                const matPerson = cleanStr(row.Material_Received_By);
-                const matDate = cleanStr(row.Material_Received_Date)
-                    ? new Date(row.Material_Received_Date).toLocaleDateString('en-GB')
+                const matPerson = cleanStr(row.Material_Received_By) || cleanStr(matScan?.person_name);
+                const rawMatDate = cleanStr(row.Material_Received_Date) || cleanStr(matScan?.created_at);
+                const matDate = rawMatDate
+                    ? new Date(rawMatDate).toLocaleDateString('en-GB')
                     : '';
                 const matDone = !!matPerson;
 
-                const supDate = cleanStr(row.Material_Entry_Date)
-                    ? new Date(row.Material_Entry_Date).toLocaleDateString('en-GB')
+                const rawSupDate = cleanStr(row.Material_Entry_Date) || cleanStr(supScan?.created_at);
+                const supDate = rawSupDate
+                    ? new Date(rawSupDate).toLocaleDateString('en-GB')
                     : '';
-                const supPerson = cleanStr(row.Supplier_Entry_Person) || cleanStr(row.Supplier_Name);
-                const supDone = Boolean(cleanStr(row.Material_Entry_Date) !== '');
+                const supPerson = cleanStr(row.Supplier_Entry_Person) || cleanStr(supScan?.person_name) || cleanStr(row.Supplier_Name) || cleanStr(supScan?.supplier_name);
+                const supDone = Boolean(rawSupDate !== '');
 
                 // Parse placements from doori table
                 let placements = '';
