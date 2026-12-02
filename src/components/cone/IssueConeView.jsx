@@ -499,8 +499,9 @@ export default function IssueConeView({ currentUser }) {
       }
 
       const totalCones = finalStaged.reduce((acc, it) => acc + (parseFloat(it.issue_cone_pcs) || 0), 0);
+      const assignedPersonId = issuedRecords.find(r => r.person_id)?.person_id || '';
       setFormSuccess(
-        `Batch Issued Successfully! ${issuedRecords.length} Items (${totalCones} Cones) issued to ${receiverName.trim()}. Vouchers: ${issuedRecords.map(r => r.issue_no).join(', ')}`
+        `Batch Issued Successfully! ${issuedRecords.length} Items (${totalCones} Cones) issued to ${receiverName.trim()}${assignedPersonId ? ` (Person ID: ${assignedPersonId})` : ''}. Vouchers: ${issuedRecords.map(r => r.issue_no).join(', ')}`
       );
 
       // Save entered names to suggestions history
@@ -523,6 +524,7 @@ export default function IssueConeView({ currentUser }) {
         isBatch: true,
         items: issuedRecords,
         issue_no: issuedRecords.map(r => r.issue_no).join(', '),
+        person_id: issuedRecords.find(r => r.person_id)?.person_id || '',
         receiver_name: receiverName.trim(),
         supervisor_name: supervisorName.trim(),
         issue_name: issueName.trim(),

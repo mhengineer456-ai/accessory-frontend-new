@@ -11,8 +11,12 @@ import StaffAutoSuggestInput from './StaffAutoSuggestInput';
 import { getBackendUrl } from '../../utils/api';
 
 export default function ConeMaterialReturnView({ currentUser, preselectedIssue, onClearPreselectedIssue }) {
-  // Return Mode: 'item_code' (Item Code Wise - Default) vs 'issue_voucher' (Issue Voucher Wise)
+  // Return Mode: 'item_code' (Item Code Wise - Default) vs 'issue_voucher' (Issue Voucher Wise) vs 'person_wise' (Employee/Person Wise)
   const [returnMode, setReturnMode] = useState('item_code');
+  const [selectedPersonKey, setSelectedPersonKey] = useState('');
+  const [searchPersonQuery, setSearchPersonQuery] = useState('');
+  const [isPersonDropdownOpen, setIsPersonDropdownOpen] = useState(false);
+  const [personRowInputs, setPersonRowInputs] = useState({});
 
   // Materials & Issues records available for returning
   const [materials, setMaterials] = useState([]);
@@ -64,13 +68,14 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
       if (matDropdownRef.current && !matDropdownRef.current.contains(e.target)) {
         setIsItemCodeDropdownOpen(false);
         setIsDropdownOpen(false);
+        setIsPersonDropdownOpen(false);
       }
     };
-    if (isItemCodeDropdownOpen || isDropdownOpen) {
+    if (isItemCodeDropdownOpen || isDropdownOpen || isPersonDropdownOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isItemCodeDropdownOpen, isDropdownOpen]);
+  }, [isItemCodeDropdownOpen, isDropdownOpen, isPersonDropdownOpen]);
 
   // Clean deduplicated yarn material title
   const cleanYarnTitle = (rawName) => {
@@ -405,9 +410,108 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
       (i.issue_no || '').toLowerCase().includes(q) ||
       (i.cone_item_code || '').toLowerCase().includes(q) ||
       (i.cone_material_name || '').toLowerCase().includes(q) ||
-      (i.receiver_name || '').toLowerCase().includes(q)
+      (i.receiver_name || '').toLowerCase().includes(q) ||
+      (i.person_id || '').toLowerCase().includes(q)
     );
   }, [returnableIssues, searchIssueQuery]);
+
+  // Group open returnable issues by Employee / Person (with unique person_id)
+  const employeesWithIssues = useMemo(() => {
+    const map = new Map();
+    (returnableIssues || []).forEach(iss => {
+      const rawName = String(iss.receiver_name || '').trim();
+      if (!rawName) return;
+      const key = rawName.toUpperCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          personKey: key,
+          person_name: rawName,
+          person_id: iss.person_id || '',
+          openIssues: [],
+          totalRemainingCones: 0,
+          totalIssuedCones: 0
+        });
+      }
+      const entry = map.get(key);
+      if (!entry.person_id && iss.person_id) entry.person_id = iss.person_id;
+      entry.openIssues.push(iss);
+      entry.totalRemainingCones += parseFloat(iss.remaining_returnable_pcs) || 0;
+      entry.totalIssuedCones += parseFloat(iss.issue_cone_pcs) || 0;
+    });
+    return Array.from(map.values()).sort((a, b) => a.person_name.localeCompare(b.person_name));
+  }, [returnableIssues]);
+
+  const filteredEmployees = useMemo(() => {
+    const q = searchPersonQuery.toLowerCase().trim();
+    if (!q) return employeesWithIssues;
+    return employeesWithIssues.filter(emp =>
+      emp.person_name.toLowerCase().includes(q) ||
+      (emp.person_id || '').toLowerCase().includes(q)
+    );
+  }, [employeesWithIssues, searchPersonQuery]);
+
+  const selectedEmployee = useMemo(() => {
+    if (!selectedPersonKey) return null;
+    return employeesWithIssues.find(e => e.personKey === selectedPersonKey) || null;
+  }, [employeesWithIssues, selectedPersonKey]);
+
+  const handlePersonInputChange = (issueNo, field, val) => {
+    setPersonRowInputs(prev => ({
+      ...prev,
+      [issueNo]: {
+        ...(prev[issueNo] || { empty: '', partial: '' }),
+        [field]: val
+      }
+    }));
+  };
+
+  const handleAddPersonRowsToBatch = () => {
+    if (!selectedEmployee) return;
+    setFormError('');
+    const rowsToAdd = [];
+    for (const iss of selectedEmployee.openIssues) {
+      const inp = personRowInputs[iss.issue_no] || {};
+      const empVal = parseFloat(inp.empty) || 0;
+      const partVal = parseFloat(inp.partial) || 0;
+      const total = empVal + partVal;
+      if (total <= 0) continue;
+      const rem = parseFloat(iss.remaining_returnable_pcs) || 0;
+      if (total > rem) {
+        setFormError(`Cannot return ${total} cones for ${iss.issue_no} (${iss.cone_item_code}) — only ${rem} remaining.`);
+        return;
+      }
+      const matObj = (materials || []).find(m => (m.cone_item_code || '').trim().toUpperCase() === (iss.cone_item_code || '').trim().toUpperCase());
+      rowsToAdd.push({
+        id: `person-${iss.issue_no}-${Date.now()}-${Math.random()}`,
+        issue_no: iss.issue_no,
+        cone_item_code: iss.cone_item_code,
+        cone_material_name: iss.cone_material_name || iss.cone_item_code,
+        shade: iss.shade || matObj?.shade || '',
+        cone_no: iss.cone_no || matObj?.cone_no || '',
+        meter: iss.meter || selectedMeter,
+        empty_cone_pcs: empVal,
+        partial_cone_pcs: partVal,
+        return_cone_pcs: total,
+        return_type: empVal > 0 && partVal === 0 ? 'EMPTY_ONLY' : partVal > 0 && empVal === 0 ? 'PARTIAL_ONLY' : 'MIXED',
+        material_condition: materialCondition
+      });
+    }
+    if (rowsToAdd.length === 0) {
+      setFormError('Enter Empty or Partial Cone PCS on at least one issued yarn row for this employee.');
+      return;
+    }
+    setStagedItems(prev => {
+      const existingIssueNos = new Set(rowsToAdd.map(r => r.issue_no));
+      return [...prev.filter(p => !existingIssueNos.has(p.issue_no)), ...rowsToAdd];
+    });
+    const addedPersonLabel = `${selectedEmployee.person_name}${selectedEmployee.person_id ? ` (${selectedEmployee.person_id})` : ''}`;
+    setPersonRowInputs({});
+    setSelectedPersonKey('');
+    setSearchPersonQuery('');
+    setIsPersonDropdownOpen(false);
+    setFormSuccess(`Added ${rowsToAdd.length} item(s) for ${addedPersonLabel} to Return List!`);
+    setTimeout(() => setFormSuccess(''), 4000);
+  };
 
   // Current material name display
   const currentMaterialName = useMemo(() => {
@@ -733,6 +837,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
       setStagedItems([]);
       setSelectedItemCode('');
       setSelectedIssue(null);
+      setSelectedPersonKey('');
+      setPersonRowInputs({});
       setEmptyConePcs('');
       setPartialConePcs('');
       setReturnLocation('');
@@ -1416,12 +1522,264 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                   <FileText size={14} />
                   <span>By Issue Voucher No</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReturnMode('person_wise');
+                    setIsItemCodeDropdownOpen(false);
+                    setIsDropdownOpen(false);
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: returnMode === 'person_wise' ? '#7c3aed' : 'transparent',
+                    color: returnMode === 'person_wise' ? '#ffffff' : '#475569',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: returnMode === 'person_wise' ? '0 2px 6px rgba(124, 58, 237, 0.25)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <User size={14} />
+                  <span>Person / Employee Wise</span>
+                </button>
               </div>
             </div>
 
             {/* UPPER ROW: Full-width Interactive Selector Bar */}
             <div style={{ marginBottom: '16px', position: 'relative' }} ref={matDropdownRef}>
-              {returnMode === 'item_code' ? (
+              {returnMode === 'person_wise' ? (
+                <>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: '800', marginBottom: '6px', color: '#0f172a' }}>
+                    <span>Search & Select Employee / Person <span style={{ color: '#dc2626' }}>*</span></span>
+                    {selectedEmployee && (
+                      <span style={{ fontSize: '11px', color: '#7c3aed', fontWeight: '800' }}>
+                        {selectedEmployee.person_id ? `ID: ${selectedEmployee.person_id} • ` : ''}{selectedEmployee.person_name} ({selectedEmployee.totalRemainingCones} Cones Pending)
+                      </span>
+                    )}
+                  </label>
+
+                  <div
+                    onClick={() => setIsPersonDropdownOpen(!isPersonDropdownOpen)}
+                    style={{
+                      minHeight: '44px',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: selectedEmployee ? '2px solid #7c3aed' : '1.5px solid #cbd5e1',
+                      background: selectedEmployee ? '#faf5ff' : '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      boxShadow: selectedEmployee ? '0 0 0 3px rgba(124, 58, 237, 0.12)' : 'none'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+                      <User size={18} color={selectedEmployee ? '#7c3aed' : '#94a3b8'} />
+                      {selectedEmployee ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          {selectedEmployee.person_id && (
+                            <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '12px', background: '#7c3aed', color: '#fff', padding: '2px 8px', borderRadius: '5px' }}>
+                              {selectedEmployee.person_id}
+                            </span>
+                          )}
+                          <span style={{ fontWeight: '800', fontSize: '13.5px', color: '#0f172a' }}>
+                            {selectedEmployee.person_name}
+                          </span>
+                          <span style={{ fontSize: '11.5px', color: '#6b7280', fontWeight: '600' }}>
+                            • {selectedEmployee.openIssues.length} Open Issue(s) • {selectedEmployee.totalRemainingCones} Cones Remaining
+                          </span>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '500' }}>
+                          Click to search employee name or Person ID (EMP-0001) with issued yarn...
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {selectedEmployee && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setSelectedPersonKey(''); setPersonRowInputs({}); }}
+                          style={{ background: '#f3e8ff', border: 'none', color: '#7c3aed', borderRadius: '4px', padding: '2px 6px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <ChevronDown size={16} color="#64748b" />
+                    </div>
+                  </div>
+
+                  {isPersonDropdownOpen && (
+                    <div style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      backgroundColor: '#ffffff',
+                      borderRadius: '10px',
+                      boxShadow: '0 10px 25px rgba(0, 0, 0, 0.14)',
+                      border: '1px solid #e2e8f0',
+                      zIndex: 1000,
+                      padding: '10px'
+                    }}>
+                      <div style={{ position: 'relative', marginBottom: '8px' }}>
+                        <input
+                          type="text"
+                          placeholder="Search employee name or Person ID (e.g. Ayush, EMP-0001)..."
+                          value={searchPersonQuery}
+                          onChange={(e) => setSearchPersonQuery(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          autoFocus
+                          style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1.5px solid #7c3aed', fontSize: '13px', boxSizing: 'border-box', outline: 'none' }}
+                        />
+                        <Search size={16} color="#7c3aed" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+                      </div>
+                      <div style={{ maxHeight: '260px', overflowY: 'auto' }}>
+                        {filteredEmployees.length > 0 ? filteredEmployees.map(emp => {
+                          const isSel = selectedPersonKey === emp.personKey;
+                          return (
+                            <div
+                              key={emp.personKey}
+                              onClick={() => {
+                                setSelectedPersonKey(emp.personKey);
+                                setReturnByName(emp.person_name);
+                                setPersonRowInputs({});
+                                setIsPersonDropdownOpen(false);
+                              }}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: '8px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                backgroundColor: isSel ? '#f3e8ff' : 'transparent',
+                                borderBottom: '1px solid #f1f5f9'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '11.5px', color: '#7c3aed', background: '#faf5ff', padding: '3px 8px', borderRadius: '6px', border: '1px solid #ddd6fe' }}>
+                                  {emp.person_id || 'EMP'}
+                                </span>
+                                <div>
+                                  <div style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{emp.person_name}</div>
+                                  <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                    {emp.openIssues.length} Open Issue(s) • Total Issued: {emp.totalIssuedCones} Cones
+                                  </div>
+                                </div>
+                              </div>
+                              <span style={{ fontSize: '11px', fontWeight: '800', padding: '3px 10px', borderRadius: '14px', background: '#f3e8ff', color: '#6d28d9', border: '1px solid #ddd6fe' }}>
+                                Remaining: {emp.totalRemainingCones} CONE
+                              </span>
+                            </div>
+                          );
+                        }) : (
+                          <div style={{ padding: '16px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>
+                            No employees with pending issued yarn found.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedEmployee && (
+                    <div style={{ marginTop: '14px', border: '1.5px solid #ddd6fe', borderRadius: '10px', background: '#ffffff', overflow: 'hidden' }}>
+                      <div style={{ padding: '10px 14px', background: '#faf5ff', borderBottom: '1px solid #e9d5ff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#4c1d95' }}>
+                          Issued Yarn for {selectedEmployee.person_name} {selectedEmployee.person_id ? `(${selectedEmployee.person_id})` : ''} — Enter Empty / Partial Cones PCS
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddPersonRowsToBatch}
+                          style={{ padding: '6px 14px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#ffffff', fontSize: '12px', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        >
+                          <Plus size={14} /> Add Entered to Return List
+                        </button>
+                      </div>
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                          <thead>
+                            <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
+                              <th style={{ padding: '8px 10px' }}>Issue No</th>
+                              <th style={{ padding: '8px 10px' }}>Item & Material</th>
+                              <th style={{ padding: '8px 10px', textAlign: 'right' }}>Issued</th>
+                              <th style={{ padding: '8px 10px', textAlign: 'right' }}>Remaining</th>
+                              <th style={{ padding: '8px 10px', width: '115px' }}>Empty PCS</th>
+                              <th style={{ padding: '8px 10px', width: '115px' }}>Partial PCS</th>
+                              <th style={{ padding: '8px 10px', textAlign: 'center' }}>Quick Fill</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedEmployee.openIssues.map(iss => {
+                              const inp = personRowInputs[iss.issue_no] || { empty: '', partial: '' };
+                              const rem = parseFloat(iss.remaining_returnable_pcs) || 0;
+                              return (
+                                <tr key={iss.issue_no} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                  <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: '800', color: '#7c3aed', whiteSpace: 'nowrap' }}>{iss.issue_no}</td>
+                                  <td style={{ padding: '8px 10px' }}>
+                                    <div style={{ fontWeight: '700', color: '#0f172a' }}>{cleanYarnTitle(iss.cone_material_name || iss.cone_item_code)}</div>
+                                    <div style={{ fontSize: '11px', color: '#64748b', fontFamily: 'monospace' }}>{iss.cone_item_code}</div>
+                                  </td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '600' }}>{iss.issue_cone_pcs}</td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#c2410c' }}>{rem}</td>
+                                  <td style={{ padding: '8px 10px' }}>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={rem}
+                                      placeholder="0"
+                                      value={inp.empty}
+                                      onChange={(e) => handlePersonInputChange(iss.issue_no, 'empty', e.target.value)}
+                                      style={{ width: '90px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', fontWeight: '700' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '8px 10px' }}>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max={rem}
+                                      placeholder="0"
+                                      value={inp.partial}
+                                      onChange={(e) => handlePersonInputChange(iss.issue_no, 'partial', e.target.value)}
+                                      style={{ width: '90px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', fontWeight: '700' }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                    <div style={{ display: 'inline-flex', gap: '4px' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPersonRowInputs(prev => ({ ...prev, [iss.issue_no]: { empty: String(rem), partial: '' } }))}
+                                        style={{ padding: '3px 7px', borderRadius: '5px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '10.5px', fontWeight: '700', cursor: 'pointer' }}
+                                      >
+                                        All Empty
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPersonRowInputs(prev => ({ ...prev, [iss.issue_no]: { empty: '', partial: String(rem) } }))}
+                                        style={{ padding: '3px 7px', borderRadius: '5px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '10.5px', fontWeight: '700', cursor: 'pointer' }}
+                                      >
+                                        All Partial
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : returnMode === 'item_code' ? (
                 <>
                   <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: '800', marginBottom: '6px', color: '#0f172a' }}>
                     <span>Select Yarn Item Code <span style={{ color: '#dc2626' }}>*</span></span>
@@ -1847,6 +2205,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
               )}
             </div>
 
+            {returnMode !== 'person_wise' && (
+            <>
             {/* LOWER SECTION: Standardized Auto-Fetched Details (4 Columns, Exactly 42px height) */}
             <div style={{
               display: 'grid',
@@ -2370,6 +2730,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                 </button>
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {/* ── SECTION 2: PACKING LIST ITEMS / STAGED RETURN CONES (MATCHING ISSUE DESIGN) ── */}

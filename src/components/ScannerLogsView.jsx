@@ -3,9 +3,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Search, RotateCcw, Calendar, User, Package, Truck, ShieldAlert, Download, FileSpreadsheet, QrCode, ShieldCheck, Check } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import ScannerDetailsView from './ScannerDetailsView';
 
 export default function ScannerLogsView({ currencySymbol = 'R' }) {
   const [logs, setLogs] = useState([]);
+  const [scanAppLogs, setScanAppLogs] = useState([]);
+  const [scanTableMode, setScanTableMode] = useState('all'); // 'all' | 'scan_app'
+  const [expandedRowId, setExpandedRowId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all');
@@ -15,14 +19,79 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
   const fetchLogs = () => {
     setLoading(true);
     const backendUrl = getBackendUrl();
-    fetch(`${backendUrl}/api/scans`)
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data)) {
-          setLogs(data);
-        } else {
-          setLogs([]);
-        }
+    Promise.all([
+      fetch(`${backendUrl}/api/scans`).then(r => r.ok ? r.json() : []).catch(() => []),
+      fetch(`${backendUrl}/api/scan-app`).then(r => r.ok ? r.json() : []).catch(() => [])
+    ])
+      .then(([scansData, scanAppData]) => {
+        const scansArr = Array.isArray(scansData) ? scansData : [];
+        const scanAppArr = Array.isArray(scanAppData) ? scanAppData : [];
+        setScanAppLogs(scanAppArr.map(sa => {
+          const saTs = sa.updated_at || sa.update_at || sa.scanned_at || sa.created_at;
+          return {
+            id: `app-${sa.id ?? sa.reference_no ?? Math.random()}`,
+            lot_number: sa.reference_no || sa.po_number || sa.lot_number || sa.rgp_no || '',
+            scan_type: sa.scan_type || sa.stage || '',
+            module_type: sa.module_type || 'APP',
+            person_name: sa.person_name || sa.scanned_by || sa.user_name || '',
+            material_name: sa.material_name || '',
+            quantity: sa.quantity || 0,
+            supplier_name: sa.supplier_name || '',
+            scanned_at: sa.scanned_at || saTs,
+            updated_at: saTs,
+            status: sa.status || 'Updated'
+          };
+        }));
+        const appMap = new Map();
+        scanAppArr.forEach(sa => {
+          const ref = String(sa.reference_no || sa.po_number || sa.lot_number || sa.rgp_no || '').trim();
+          const st = String(sa.scan_type || sa.stage || '').trim();
+          if (!ref) return;
+          const k = `${ref.toLowerCase()}::${st.toLowerCase()}`;
+          appMap.set(k, sa);
+        });
+
+        const enriched = scansArr.map(s => {
+          const k = `${String(s.lot_number || '').trim().toLowerCase()}::${String(s.scan_type || '').trim().toLowerCase()}`;
+          const sa = appMap.get(k);
+          const saTs = sa?.updated_at || sa?.update_at || sa?.scanned_at || sa?.created_at;
+          return {
+            ...s,
+            updated_at: s.updated_at || saTs || s.scanned_at,
+            module_type: s.module_type || sa?.module_type || ''
+          };
+        });
+
+        // Also include any scan_app entries not yet present in scans
+        const existingKeys = new Set(enriched.map(s => `${String(s.lot_number || '').trim().toLowerCase()}::${String(s.scan_type || '').trim().toLowerCase()}`));
+        scanAppArr.forEach(sa => {
+          const ref = String(sa.reference_no || sa.po_number || sa.lot_number || sa.rgp_no || '').trim();
+          const st = String(sa.scan_type || sa.stage || '').trim();
+          if (!ref) return;
+          const k = `${ref.toLowerCase()}::${st.toLowerCase()}`;
+          if (!existingKeys.has(k)) {
+            const saTs = sa.updated_at || sa.update_at || sa.scanned_at || sa.created_at;
+            enriched.push({
+              id: `app-${sa.id ?? k}`,
+              lot_number: ref,
+              scan_type: st,
+              module_type: sa.module_type || '',
+              person_name: sa.person_name || sa.scanned_by || sa.user_name || '',
+              material_name: sa.material_name || '',
+              quantity: sa.quantity || 0,
+              supplier_name: sa.supplier_name || '',
+              scanned_at: sa.scanned_at || saTs,
+              updated_at: saTs
+            });
+          }
+        });
+
+        enriched.sort((a, b) => {
+          const tB = new Date(b.updated_at || b.scanned_at || 0).getTime() || 0;
+          const tA = new Date(a.updated_at || a.scanned_at || 0).getTime() || 0;
+          return tB - tA;
+        });
+        setLogs(enriched);
       })
       .catch(err => {
         console.error('Failed to fetch scans logs:', err);
@@ -35,6 +104,10 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
 
   useEffect(() => {
     fetchLogs();
+    const poll = setInterval(() => {
+      if (!document.hidden) fetchLogs();
+    }, 30000);
+    return () => clearInterval(poll);
   }, []);
 
   const formatScanType = (type) => {
@@ -68,8 +141,10 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
   };
 
   // Filtering Logic
+  const activeSourceLogs = scanTableMode === 'scan_app' ? scanAppLogs : logs;
+
   const filteredLogs = useMemo(() => {
-    return logs.filter(log => {
+    return activeSourceLogs.filter(log => {
       const q = searchTerm.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -97,7 +172,7 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
 
       return matchesSearch && matchesType && matchesDate;
     });
-  }, [logs, searchTerm, filterType, dateFrom, dateTo]);
+  }, [activeSourceLogs, searchTerm, filterType, dateFrom, dateTo]);
 
   // Export Excel / CSV
   const handleExportExcel = () => {
@@ -235,6 +310,65 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
           </div>
         ))}
       </div>
+
+      {/* Switch Tabs: All Scanner Logs vs Mobile App (scan_app) */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'inline-flex', background: '#f1f5f9', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '4px', gap: '4px' }}>
+          <button
+            type="button"
+            onClick={() => { setScanTableMode('all'); setExpandedRowId(null); }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              fontSize: '12.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              background: scanTableMode === 'all' ? '#004b87' : 'transparent',
+              color: scanTableMode === 'all' ? '#ffffff' : '#334155'
+            }}
+          >
+            All Scanner Logs ({logs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => { setScanTableMode('scan_app'); setExpandedRowId(null); }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              fontSize: '12.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              background: scanTableMode === 'scan_app' ? '#004b87' : 'transparent',
+              color: scanTableMode === 'scan_app' ? '#ffffff' : '#334155'
+            }}
+          >
+            Mobile App Updates (scan_app: {scanAppLogs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => { setScanTableMode('scanner_details_app'); setExpandedRowId(null); }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              fontSize: '12.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              background: scanTableMode === 'scanner_details_app' ? '#004b87' : 'transparent',
+              color: scanTableMode === 'scanner_details_app' ? '#ffffff' : '#334155'
+            }}
+          >
+            Scanner Details (scanner_details_app)
+          </button>
+        </div>
+      </div>
+
+      {scanTableMode === 'scanner_details_app' ? (
+        <ScannerDetailsView />
+      ) : (
+      <>
 
       {/* Search & Filter Bar */}
       <div style={{
@@ -403,20 +537,27 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
             <thead>
               <tr style={{ textAlign: 'left', backgroundColor: '#004b87', color: '#ffffff' }}>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Scan Time</th>
-                <th style={{ padding: '12px 10px', fontSize: '12px' }}>Lot Number</th>
+                <th style={{ padding: '12px 10px', fontSize: '12px' }}>Updated At</th>
+                <th style={{ padding: '12px 10px', fontSize: '12px' }}>Lot / Ref No</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Scan Type</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Person / Officer</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Material Name</th>
                 <th style={{ padding: '12px 10px', textAlign: 'right', fontSize: '12px' }}>Quantity</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Supplier / Destination</th>
                 <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '12px' }}>Status</th>
+                <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '12px' }}>Detail</th>
               </tr>
             </thead>
             <tbody>
               {filteredLogs.map((log) => {
                 const typeStyle = formatScanType(log.scan_type);
+                const isRowOpen = expandedRowId === log.id;
                 return (
-                  <tr key={log.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.2s' }}>
+                  <React.Fragment key={log.id}>
+                  <tr
+                    onClick={() => setExpandedRowId(isRowOpen ? null : log.id)}
+                    style={{ borderBottom: isRowOpen ? 'none' : '1px solid var(--border-color)', transition: 'background-color 0.2s', cursor: 'pointer', backgroundColor: isRowOpen ? '#f0f9ff' : undefined }}
+                  >
                     {/* Timestamp */}
                     <td style={{ padding: '10px 10px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -425,11 +566,23 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
                       </div>
                     </td>
 
-                    {/* Lot Number */}
+                    {/* Updated At (from scan_app) */}
+                    <td style={{ padding: '10px 10px', color: '#0f766e', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                      <span>{formatDate(log.updated_at || log.scanned_at)}</span>
+                    </td>
+
+                    {/* Lot / Ref Number */}
                     <td style={{ padding: '10px 10px', fontWeight: '700' }}>
-                      <span className="badge badge-accent">
-                        {log.lot_number || 'N/A'}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span className="badge badge-accent">
+                          {log.lot_number || 'N/A'}
+                        </span>
+                        {log.module_type && (
+                          <span style={{ fontSize: '10px', fontWeight: '700', padding: '1px 5px', borderRadius: '4px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' }}>
+                            {log.module_type}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Scan Type */}
@@ -479,15 +632,55 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
                     {/* Status */}
                     <td style={{ padding: '10px 10px', textAlign: 'center' }}>
                       <span className="status-badge verified" style={{ fontSize: '10px' }}>
-                        ✓ Logged
+                        ✓ {log.status || 'Logged'}
                       </span>
                     </td>
+
+                    {/* Detail Toggle */}
+                    <td style={{ padding: '10px 10px', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setExpandedRowId(isRowOpen ? null : log.id); }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: isRowOpen ? '#004b87' : '#f8fafc',
+                          color: isRowOpen ? '#ffffff' : '#0f172a',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isRowOpen ? 'Hide' : 'View'}
+                      </button>
+                    </td>
                   </tr>
+                  {isRowOpen && (
+                    <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' }}>
+                      <td colSpan={10} style={{ padding: '12px 16px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '10px 14px', fontSize: '12px' }}>
+                          <div><strong>Ref / Lot No:</strong> {log.lot_number || 'N/A'}</div>
+                          <div><strong>Module:</strong> {log.module_type || 'GENERAL'}</div>
+                          <div><strong>Scan Type:</strong> {typeStyle.text} ({log.scan_type || '—'})</div>
+                          <div><strong>Person / Officer:</strong> {log.person_name || '—'}</div>
+                          <div><strong>Material:</strong> {log.material_name || '—'}</div>
+                          <div><strong>Quantity:</strong> {log.quantity ?? 0} pcs</div>
+                          <div><strong>Supplier:</strong> {log.supplier_name || '—'}</div>
+                          <div><strong>Scan Time:</strong> {formatDate(log.scanned_at)}</div>
+                          <div><strong>Updated At:</strong> {formatDate(log.updated_at || log.scanned_at)}</div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
+      )}
+      </>
       )}
 
       <style>{`

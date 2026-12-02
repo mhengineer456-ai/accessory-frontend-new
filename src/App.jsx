@@ -40,6 +40,7 @@ const PuneetZip = lazy(() => import('./components/pogenerate'));
 const HistoryView = lazy(() => import('./components/HistoryView'));
 const PublicScanView = lazy(() => import('./components/PublicScanView'));
 const ScannerLogsView = lazy(() => import('./components/ScannerLogsView'));
+const ScannerDetailsView = lazy(() => import('./components/ScannerDetailsView'));
 const FabricRgpForm = lazy(() => import('./components/rgp'));
 const RgpWithoutBom = lazy(() => import('./components/RgpWithoutBom'));
 const ReDownloadView = lazy(() => import('./components/ReDownloadView'));
@@ -89,7 +90,8 @@ const hasTabAccess = (tabName, role) => {
       'elastic_tape_issue',
       'generate_po',
       'history',
-      'scanner_logs',
+      'scanner_logs', 'scanner_details',
+      'scanner_details',
       'weight_capture',
       'manually_weight_capture',
       'material_issue',
@@ -138,7 +140,8 @@ const hasTabAccess = (tabName, role) => {
       'without_bom_material_issue',
       'generate_po',
       'history',
-      'scanner_logs',
+      'scanner_logs', 'scanner_details',
+      'scanner_details',
       'po_verification',
       'warehouse_locations',
       'approval_queue',
@@ -173,7 +176,8 @@ const hasTabAccess = (tabName, role) => {
       'material_transfer',
       'warehouse_locations',
       'history',
-      'scanner_logs',
+      'scanner_logs', 'scanner_details',
+      'scanner_details',
       'po_verification',
       'approval_queue',
       'rgp',
@@ -235,6 +239,7 @@ const TAB_ROUTES = {
   approval_queue: '/approval-queue',
   history: '/history',
   scanner_logs: '/scanner-logs',
+  scanner_details: '/scanner-details',
   rgp: '/rgp',
   rgp_without_bom: '/rgp-without-bom',
   weight_capture: '/weight-capture',
@@ -652,6 +657,7 @@ export default function App() {
       generate_po: 'Generate PO',
       history: 'Production Work',
       scanner_logs: 'Scanner Log',
+      scanner_details: 'Scanner Details',
       weight_capture: 'Material Add',
       material_issue: 'Material Issue',
       barcode_material_issue: 'Barcode Material Issue',
@@ -770,108 +776,76 @@ export default function App() {
     };
   }, []);
 
-  // Fetch designs from database via backend on mount & relaxed sync
-  useEffect(() => {
-    const fetchDesigns = async () => {
-      if (document.hidden) return;
-      try {
-        const response = await fetch(`${getBackendUrl()}/api/designs`);
-        if (response.ok) {
-          const data = await response.json();
-          const sorted = data.sort((a, b) => {
-            const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
-            const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
-            if (timeA !== timeB) {
-              return timeB - timeA;
-            }
-            const numA = parseInt(a.id, 10);
-            const numB = parseInt(b.id, 10);
-            if (!isNaN(numA) && !isNaN(numB)) {
-              return numB - numA;
-            }
-            return b.id.localeCompare(a.id);
-          });
-          setDesigns(prev => {
-            if (JSON.stringify(prev) === JSON.stringify(sorted)) {
-              return prev;
-            }
-            return sorted;
-          });
-        }
-      } catch (err) {
-        console.error('Failed to fetch designs from DB:', err);
-      }
-    };
-    fetchDesigns();
+  const inFlightFetchesRef = useRef({});
+  const lastFetchTimesRef = useRef({});
 
-    // Poll every 90 seconds only when tab is active (saves CPU & database egress)
-    const pollInterval = setInterval(fetchDesigns, 90000);
-    const onVisibility = () => { if (!document.hidden) fetchDesigns(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(pollInterval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
+  const dedupedJsonFetch = async (key, url, minIntervalMs = 30000, force = false) => {
+    const now = Date.now();
+    if (!force && lastFetchTimesRef.current[key] && (now - lastFetchTimesRef.current[key] < minIntervalMs)) {
+      return null;
+    }
+    if (inFlightFetchesRef.current[key]) {
+      return inFlightFetchesRef.current[key];
+    }
+    const reqPromise = fetch(url)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json();
+        lastFetchTimesRef.current[key] = Date.now();
+        return data;
+      })
+      .finally(() => {
+        delete inFlightFetchesRef.current[key];
+      });
+    inFlightFetchesRef.current[key] = reqPromise;
+    return reqPromise;
+  };
 
-  // Fetch materials from database on mount & poll every 60 seconds only when active
-  const fetchMaterials = async () => {
-    if (document.hidden) return;
+  const fetchDesigns = async (force = false, full = false) => {
+    if (document.hidden && !force) return;
     try {
-      const response = await fetch(`${getBackendUrl()}/api/materials`);
-      if (response.ok) {
-        const data = await response.json();
-        const mats = Array.isArray(data) ? data : [];
-        setMaterials(mats);
-        clientDSA.loadDataset(mats);
-      }
+      const url = full
+        ? `${getBackendUrl()}/api/designs`
+        : `${getBackendUrl()}/api/designs?limit=400`;
+      const data = await dedupedJsonFetch(full ? 'designs_full' : 'designs', url, 60000, force);
+      if (!Array.isArray(data)) return;
+      const sorted = data.sort((a, b) => {
+        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        if (timeA !== timeB) return timeB - timeA;
+        const numA = parseInt(a.id, 10);
+        const numB = parseInt(b.id, 10);
+        if (!isNaN(numA) && !isNaN(numB)) return numB - numA;
+        return String(b.id).localeCompare(String(a.id));
+      });
+      setDesigns(prev => (JSON.stringify(prev) === JSON.stringify(sorted) ? prev : sorted));
+    } catch (err) {
+      console.error('Failed to fetch designs from DB:', err);
+    }
+  };
+
+  const fetchMaterials = async (force = true) => {
+    if (document.hidden && !force) return;
+    try {
+      const data = await dedupedJsonFetch('materials', `${getBackendUrl()}/api/materials`, 45000, force);
+      if (!Array.isArray(data)) return;
+      setMaterials(data);
+      clientDSA.loadDataset(data);
     } catch (err) {
       console.error('Failed to fetch materials from DB:', err);
     }
   };
 
-  useEffect(() => {
-    fetchMaterials();
-
-    const interval = setInterval(fetchMaterials, 60000);
-    const onVisibility = () => { if (!document.hidden) fetchMaterials(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
-
-  // Fetch approval requests from database on mount & poll every 45 seconds
-  useEffect(() => {
-    const fetchApprovalRequests = async () => {
-      if (document.hidden) return;
-      try {
-        const response = await fetch(`${getBackendUrl()}/api/approval-requests`);
-        if (response.ok) {
-          const data = await response.json();
-          setApprovalRequests(prev => {
-            if (JSON.stringify(prev) === JSON.stringify(data)) {
-              return prev;
-            }
-            return data;
-          });
-        }
-      } catch (err) {
-        console.error('Failed to fetch approval requests from DB:', err);
-      }
-    };
-    fetchApprovalRequests();
-
-    // Poll every 45 seconds only when tab is active
-    const pollInterval = setInterval(fetchApprovalRequests, 45000);
-    const onVisibility = () => { if (!document.hidden) fetchApprovalRequests(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(pollInterval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
+  const fetchApprovalRequests = async (force = false) => {
+    if (document.hidden && !force) return;
+    try {
+      const data = await dedupedJsonFetch('approvals', `${getBackendUrl()}/api/approval-requests`, 45000, force);
+      if (!Array.isArray(data)) return;
+      setApprovalRequests(prev => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
+    } catch (err) {
+      console.error('Failed to fetch approval requests from DB:', err);
+    }
+  };
 
   // Pre-fetch warehouse locations on app launch to eliminate view flicker
   useEffect(() => {
@@ -1005,114 +979,96 @@ export default function App() {
     prevRequestsRef.current = approvalRequests;
   }, [approvalRequests, currentUser]);
 
-  // Fetch purchase orders from database with periodic sync (30s, active tab only)
-  useEffect(() => {
-    const fetchPOs = async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch(`${getBackendUrl()}/api/pos`);
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) setPOs(data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch POs from DB:', err);
-      }
-    };
-    fetchPOs();
-    const poInterval = setInterval(fetchPOs, 120000); // 2 minutes (saves network & CPU)
-    const onVisibility = () => { if (!document.hidden) fetchPOs(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(poInterval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
+  const fetchPOs = async (force = false) => {
+    if (document.hidden && !force) return;
+    try {
+      const data = await dedupedJsonFetch('pos', `${getBackendUrl()}/api/pos`, 90000, force);
+      if (Array.isArray(data)) setPOs(data);
+    } catch (err) {
+      console.error('Failed to fetch POs from DB:', err);
+    }
+  };
 
-  // Fetch vendors from database with periodic sync (5 mins, active tab only)
-  useEffect(() => {
-    const fetchVendors = async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch(`${getBackendUrl()}/api/vendors`);
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) setVendors(data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch vendors from DB:', err);
-      }
-    };
-    fetchVendors();
-    const vendorInterval = setInterval(fetchVendors, 300000); // 5 minutes (rarely changes)
-    const onVisibility = () => { if (!document.hidden) fetchVendors(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(vendorInterval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
+  const fetchVendors = async (force = false) => {
+    if (document.hidden && !force) return;
+    try {
+      const data = await dedupedJsonFetch('vendors', `${getBackendUrl()}/api/vendors`, 300000, force);
+      if (Array.isArray(data)) setVendors(data);
+    } catch (err) {
+      console.error('Failed to fetch vendors from DB:', err);
+    }
+  };
 
-  // Fetch settings (accessories & designers lists, warehouse halls & racks) from database with periodic sync (5 mins, active tab only)
-  useEffect(() => {
-    const fetchSettings = async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch(`${getBackendUrl()}/api/settings`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.accessoriesList && data.accessoriesList.length > 0)
-            setAccessoriesList(data.accessoriesList);
-          if (data.designersList && data.designersList.length > 0) {
-            const cleaned = data.designersList.filter(d => !['sarah connor', 'michael scott'].includes(String(d).toLowerCase().trim()));
-            setDesignersList(cleaned.length > 0 ? (cleaned.includes('Admin') ? cleaned : ['Admin', ...cleaned]) : ['Admin']);
-          }
-          if (data.warehouseHalls && data.warehouseHalls.length > 0) {
-            lastSyncedHallsRef.current = JSON.stringify(data.warehouseHalls);
-            setHalls(data.warehouseHalls);
-          }
-          if (data.warehouseRacks && data.warehouseRacks.length > 0) {
-            lastSyncedRacksRef.current = JSON.stringify(data.warehouseRacks);
-            setRacks(data.warehouseRacks);
-          }
-          if (data.allowMaterialPhotoEdit !== undefined)
-            setAllowMaterialPhotoEdit(Boolean(data.allowMaterialPhotoEdit));
-          if (data.allowWarehouseAddRack !== undefined) {
-            setAllowWarehouseAddRack(Boolean(data.allowWarehouseAddRack));
-            localStorage.setItem('gpdms_allow_warehouse_add_rack', Boolean(data.allowWarehouseAddRack).toString());
-          }
-        }
-      } catch (err) {
-        console.error('Failed to fetch settings from DB:', err);
-      } finally {
-        settingsHydratedRef.current = true;
+  const fetchSettings = async (force = false) => {
+    if (document.hidden && !force) return;
+    try {
+      const data = await dedupedJsonFetch('settings', `${getBackendUrl()}/api/settings`, 300000, force);
+      if (!data) return;
+      if (data.accessoriesList && data.accessoriesList.length > 0)
+        setAccessoriesList(data.accessoriesList);
+      if (data.designersList && data.designersList.length > 0) {
+        const cleaned = data.designersList.filter(d => !['sarah connor', 'michael scott'].includes(String(d).toLowerCase().trim()));
+        setDesignersList(cleaned.length > 0 ? (cleaned.includes('Admin') ? cleaned : ['Admin', ...cleaned]) : ['Admin']);
       }
-    };
-    fetchSettings();
-    const settingsInterval = setInterval(fetchSettings, 300000); // 5 minutes (rarely changes)
-    const onVisibility = () => { if (!document.hidden) fetchSettings(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(settingsInterval);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [backendReadyTick]);
+      if (data.warehouseHalls && data.warehouseHalls.length > 0) {
+        lastSyncedHallsRef.current = JSON.stringify(data.warehouseHalls);
+        setHalls(data.warehouseHalls);
+      }
+      if (data.warehouseRacks && data.warehouseRacks.length > 0) {
+        lastSyncedRacksRef.current = JSON.stringify(data.warehouseRacks);
+        setRacks(data.warehouseRacks);
+      }
+      if (data.allowMaterialPhotoEdit !== undefined)
+        setAllowMaterialPhotoEdit(Boolean(data.allowMaterialPhotoEdit));
+      if (data.allowWarehouseAddRack !== undefined) {
+        setAllowWarehouseAddRack(Boolean(data.allowWarehouseAddRack));
+        localStorage.setItem('gpdms_allow_warehouse_add_rack', Boolean(data.allowWarehouseAddRack).toString());
+      }
+    } catch (err) {
+      console.error('Failed to fetch settings from DB:', err);
+    } finally {
+      settingsHydratedRef.current = true;
+    }
+  };
 
-  // Fetch issue logs from database on mount
+  const fetchIssueLogs = async (force = false, full = false) => {
+    if (document.hidden && !force) return;
+    try {
+      const url = full
+        ? `${getBackendUrl()}/api/issue-logs`
+        : `${getBackendUrl()}/api/issue-logs?limit=250`;
+      const data = await dedupedJsonFetch(full ? 'issue_logs_full' : 'issue_logs', url, 60000, force);
+      if (Array.isArray(data)) setIssueLogs(data);
+    } catch (err) {
+      console.error('Failed to fetch issue logs from DB:', err);
+    }
+  };
+
+  // Lazy-load only the datasets required by the active tab after authentication (never load everything at login)
   useEffect(() => {
-    const fetchIssueLogs = async () => {
-      try {
-        const res = await fetch(`${getBackendUrl()}/api/issue-logs`);
-        if (res.ok) {
-          const data = await res.json();
-          setIssueLogs(data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch issue logs from DB:', err);
-      }
+    if (!currentUser) return;
+
+    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'lot_costing', 'zip_po', 'dori_po', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
+    const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue']);
+    const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
+    const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
+    const ISSUE_TABS = new Set(['dashboard', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
+    const FULL_HISTORY_TABS = new Set(['reports', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
+
+    const loadActiveTabDatasets = () => {
+      fetchSettings(false);
+      fetchApprovalRequests(false);
+      if (DESIGN_TABS.has(activeTab)) fetchDesigns(false, FULL_HISTORY_TABS.has(activeTab));
+      if (MATERIAL_TABS.has(activeTab)) fetchMaterials(false);
+      if (PO_TABS.has(activeTab)) fetchPOs(false);
+      if (VENDOR_TABS.has(activeTab)) fetchVendors(false);
+      if (ISSUE_TABS.has(activeTab)) fetchIssueLogs(false, FULL_HISTORY_TABS.has(activeTab));
     };
-    fetchIssueLogs();
-  }, []);
+
+    loadActiveTabDatasets();
+    const refreshInterval = setInterval(loadActiveTabDatasets, 120000);
+    return () => clearInterval(refreshInterval);
+  }, [currentUser, activeTab, backendReadyTick]);
 
   useEffect(() => {
     // Session token validation check on mount (enforces 12-hour expiration)
@@ -2356,7 +2312,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'scanner_details', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2414,6 +2370,9 @@ export default function App() {
                     <li className={`sidebar-subitem ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
                       <span className="sidebar-text">Scanner Log</span>
                     </li>
+                    <li className={`sidebar-subitem ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
+                      <span className="sidebar-text">Scanner Details</span>
+                    </li>
                     <li className={`sidebar-subitem ${activeTab === 'only_cutting' ? 'active' : ''}`} onClick={() => handleTabClick('only_cutting')} title="Only Cutting">
                       <span className="sidebar-text">Only Cutting</span>
                     </li>
@@ -2426,7 +2385,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['weight_capture', 'manually_weight_capture', 'material_issue', 'barcode_material_issue', 'without_bom_material_issue', 'extra_material_issue', 'return_material', 'material_details', 'material_transfer', 'warehouse_locations', 'history', 'scanner_logs', 'po_verification', 'rgp', 'generate_po', 'item_codes', 'cone_item_codes', 'challan', 'movement_report'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['weight_capture', 'manually_weight_capture', 'material_issue', 'barcode_material_issue', 'without_bom_material_issue', 'extra_material_issue', 'return_material', 'material_details', 'material_transfer', 'warehouse_locations', 'history', 'scanner_logs', 'scanner_details', 'po_verification', 'rgp', 'generate_po', 'item_codes', 'cone_item_codes', 'challan', 'movement_report'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2507,6 +2466,9 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
                       <span className="sidebar-text">Scanner Log</span>
+                    </li>
+                    <li className={`sidebar-subitem ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
+                      <span className="sidebar-text">Scanner Details</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'po_verification' ? 'active' : ''}`} onClick={() => handleTabClick('po_verification')} title="PO Verification">
                       <span className="sidebar-text">PO Verification</span>
@@ -2646,6 +2608,10 @@ export default function App() {
                   <QrCode size={18} />
                   <span className="sidebar-text">Scanner Log</span>
                 </li>
+                <li className={`sidebar-item ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
+                  <QrCode size={18} />
+                  <span className="sidebar-text">Scanner Details</span>
+                </li>
                 <li className={`sidebar-item ${activeTab === 'po_verification' ? 'active' : ''}`} onClick={() => handleTabClick('po_verification')} title="PO Verification">
                   <CheckCircle size={18} />
                   <span className="sidebar-text">PO Verification</span>
@@ -2761,6 +2727,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
                   <QrCode size={18} />
                   <span className="sidebar-text">Scanner Log</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
+                  <QrCode size={18} />
+                  <span className="sidebar-text">Scanner Details</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'po_verification' ? 'active' : ''}`} onClick={() => handleTabClick('po_verification')} title="PO Verification">
                   <CheckCircle size={18} />
@@ -2923,6 +2893,7 @@ export default function App() {
                 {activeTab === 'cone_material_return' && 'Yarn Material Return'}
                 {activeTab === 'history' && 'Production Work'}
                 {activeTab === 'scanner_logs' && 'Scanner Log'}
+                {activeTab === 'scanner_details' && 'Scanner Details'}
                 {activeTab === 'weight_capture' && 'Material Add (Scale Inward)'}
                 {activeTab === 'manually_weight_capture' && 'Manual Material Inward Entry'}
                 {(activeTab === 'material_issue' || activeTab === 'bone_issue' || activeTab === 'bone_po') && 'Material Issue'}
@@ -3593,6 +3564,10 @@ export default function App() {
 
               {activeTab === 'scanner_logs' && currentUser && (
                 <ScannerLogsView currencySymbol={currencySymbol} />
+              )}
+
+              {activeTab === 'scanner_details' && currentUser && (
+                <ScannerDetailsView currencySymbol={currencySymbol} />
               )}
 
               {activeTab === 'rgp' && currentUser && (

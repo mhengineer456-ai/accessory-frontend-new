@@ -5546,6 +5546,46 @@ export default function GeneratePOView({
                                 </div>
                               );
                             })}
+                            {(() => {
+                              const doneCount = [po.gate_scanned, po.material_scanned, po.store_scanned].filter(v => v && String(v).trim() !== '').length;
+                              const recStatus = doneCount === 3 || (po.totalOrdered > 0 && po.totalReceived >= po.totalOrdered)
+                                ? 'Full Received'
+                                : doneCount > 0 || (po.totalReceived > 0)
+                                  ? 'Partial'
+                                  : 'Pending';
+                              const latestAt = po.store_scanned_at || po.material_scanned_at || po.gate_scanned_at || '';
+                              let latestFormatted = '';
+                              if (latestAt) {
+                                const dt = new Date(String(latestAt).replace(' ', 'T'));
+                                latestFormatted = !isNaN(dt.getTime())
+                                  ? `${dt.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : String(latestAt).slice(0, 16);
+                              }
+                              const recStyle = recStatus === 'Full Received'
+                                ? { bg: '#dcfce7', color: '#15803d', border: '#86efac' }
+                                : recStatus === 'Partial'
+                                  ? { bg: '#fef3c7', color: '#b45309', border: '#fcd34d' }
+                                  : null;
+                              return recStyle ? (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                  <span style={{
+                                    padding: '2px 7px',
+                                    borderRadius: '10px',
+                                    fontSize: '10px',
+                                    fontWeight: '800',
+                                    backgroundColor: recStyle.bg,
+                                    color: recStyle.color,
+                                    border: `1px solid ${recStyle.border}`,
+                                    whiteSpace: 'nowrap'
+                                  }}>
+                                    {recStatus} ({doneCount}/3)
+                                  </span>
+                                  {latestFormatted && (
+                                    <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{latestFormatted}</span>
+                                  )}
+                                </div>
+                              ) : null;
+                            })()}
                             <button
                               type="button"
                               onClick={() => handleOpenScanModal(po)}
