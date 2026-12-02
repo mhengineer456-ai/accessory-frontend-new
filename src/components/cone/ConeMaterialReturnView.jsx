@@ -13,6 +13,7 @@ import { getBackendUrl } from '../../utils/api';
 export default function ConeMaterialReturnView({ currentUser, preselectedIssue, onClearPreselectedIssue }) {
   // Return Mode: 'item_code' (Item Code Wise - Default) vs 'issue_voucher' (Issue Voucher Wise) vs 'person_wise' (Employee/Person Wise)
   const [returnMode, setReturnMode] = useState('item_code');
+  const [personSearchScope, setPersonSearchScope] = useState('receiver'); // 'receiver' | 'supervisor'
   const [selectedPersonKey, setSelectedPersonKey] = useState('');
   const [searchPersonQuery, setSearchPersonQuery] = useState('');
   const [isPersonDropdownOpen, setIsPersonDropdownOpen] = useState(false);
@@ -415,38 +416,50 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
     );
   }, [returnableIssues, searchIssueQuery]);
 
-  // Group open returnable issues by Employee / Person (with unique person_id)
+  // Group open returnable issues by Receiver Name OR Supervisor Name
   const employeesWithIssues = useMemo(() => {
     const map = new Map();
     (returnableIssues || []).forEach(iss => {
-      const rawName = String(iss.receiver_name || '').trim();
+      const rawName = personSearchScope === 'supervisor'
+        ? String(iss.supervisor_name || iss.material_cone_detail || '').trim()
+        : String(iss.receiver_name || '').trim();
       if (!rawName) return;
       const key = rawName.toUpperCase();
       if (!map.has(key)) {
         map.set(key, {
           personKey: key,
           person_name: rawName,
-          person_id: iss.person_id || '',
+          person_id: personSearchScope === 'supervisor' ? 'SUP' : (iss.person_id || ''),
           openIssues: [],
+          receiversSet: new Set(),
           totalRemainingCones: 0,
-          totalIssuedCones: 0
+          totalIssuedCones: 0,
+          totalReturnedCones: 0
         });
       }
       const entry = map.get(key);
-      if (!entry.person_id && iss.person_id) entry.person_id = iss.person_id;
+      if (personSearchScope === 'receiver' && !entry.person_id && iss.person_id) entry.person_id = iss.person_id;
+      if (iss.receiver_name) entry.receiversSet.add(String(iss.receiver_name).trim());
       entry.openIssues.push(iss);
-      entry.totalRemainingCones += parseFloat(iss.remaining_returnable_pcs) || 0;
-      entry.totalIssuedCones += parseFloat(iss.issue_cone_pcs) || 0;
+      const issued = parseFloat(iss.issue_cone_pcs) || 0;
+      const rem = parseFloat(iss.remaining_returnable_pcs) || 0;
+      const ret = parseFloat(iss.already_returned_pcs) || Math.max(0, issued - rem);
+      entry.totalRemainingCones += rem;
+      entry.totalIssuedCones += issued;
+      entry.totalReturnedCones += ret;
     });
-    return Array.from(map.values()).sort((a, b) => a.person_name.localeCompare(b.person_name));
-  }, [returnableIssues]);
+    return Array.from(map.values())
+      .map(e => ({ ...e, receiversCount: e.receiversSet.size }))
+      .sort((a, b) => (personSearchScope === 'supervisor' ? b.totalRemainingCones - a.totalRemainingCones : a.person_name.localeCompare(b.person_name)));
+  }, [returnableIssues, personSearchScope]);
 
   const filteredEmployees = useMemo(() => {
     const q = searchPersonQuery.toLowerCase().trim();
     if (!q) return employeesWithIssues;
     return employeesWithIssues.filter(emp =>
       emp.person_name.toLowerCase().includes(q) ||
-      (emp.person_id || '').toLowerCase().includes(q)
+      (emp.person_id || '').toLowerCase().includes(q) ||
+      Array.from(emp.receiversSet || []).some(r => r.toLowerCase().includes(q))
     );
   }, [employeesWithIssues, searchPersonQuery]);
 
@@ -454,6 +467,16 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
     if (!selectedPersonKey) return null;
     return employeesWithIssues.find(e => e.personKey === selectedPersonKey) || null;
   }, [employeesWithIssues, selectedPersonKey]);
+
+  const handleFillAllPersonEmpty = () => {
+    if (!selectedEmployee) return;
+    const next = {};
+    selectedEmployee.openIssues.forEach(iss => {
+      const rem = parseFloat(iss.remaining_returnable_pcs) || 0;
+      if (rem > 0) next[iss.issue_no] = { empty: String(rem), partial: '' };
+    });
+    setPersonRowInputs(next);
+  };
 
   const handlePersonInputChange = (issueNo, field, val) => {
     setPersonRowInputs(prev => ({
@@ -1556,13 +1579,68 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
             <div style={{ marginBottom: '16px', position: 'relative' }} ref={matDropdownRef}>
               {returnMode === 'person_wise' ? (
                 <>
-                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: '800', marginBottom: '6px', color: '#0f172a' }}>
-                    <span>Search & Select Employee / Person <span style={{ color: '#dc2626' }}>*</span></span>
+                  {/* Sub-switcher: Receiver Name Wise vs Supervisor Name Wise */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '8px', gap: '4px', border: '1px solid #e2e8f0' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPersonSearchScope('receiver');
+                          setSelectedPersonKey('');
+                          setSearchPersonQuery('');
+                          setPersonRowInputs({});
+                          setIsPersonDropdownOpen(false);
+                        }}
+                        style={{
+                          padding: '5px 12px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: personSearchScope === 'receiver' ? '#7c3aed' : 'transparent',
+                          color: personSearchScope === 'receiver' ? '#ffffff' : '#475569',
+                          fontSize: '11.5px',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Receiver Name Wise
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPersonSearchScope('supervisor');
+                          setSelectedPersonKey('');
+                          setSearchPersonQuery('');
+                          setPersonRowInputs({});
+                          setIsPersonDropdownOpen(false);
+                        }}
+                        style={{
+                          padding: '5px 12px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: personSearchScope === 'supervisor' ? '#7c3aed' : 'transparent',
+                          color: personSearchScope === 'supervisor' ? '#ffffff' : '#475569',
+                          fontSize: '11.5px',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Supervisor Name Wise
+                      </button>
+                    </div>
+
                     {selectedEmployee && (
                       <span style={{ fontSize: '11px', color: '#7c3aed', fontWeight: '800' }}>
-                        {selectedEmployee.person_id ? `ID: ${selectedEmployee.person_id} • ` : ''}{selectedEmployee.person_name} ({selectedEmployee.totalRemainingCones} Cones Pending)
+                        {selectedEmployee.person_id ? `${selectedEmployee.person_id} • ` : ''}{selectedEmployee.person_name} — Issued: {selectedEmployee.totalIssuedCones} | Returned: {selectedEmployee.totalReturnedCones} | Pending: {selectedEmployee.totalRemainingCones}
                       </span>
                     )}
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', fontWeight: '800', marginBottom: '6px', color: '#0f172a' }}>
+                    <span>
+                      {personSearchScope === 'supervisor'
+                        ? 'Search & Select Supervisor Name'
+                        : 'Search & Select Receiver / Employee'} <span style={{ color: '#dc2626' }}>*</span>
+                    </span>
                   </label>
 
                   <div
@@ -1598,7 +1676,9 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                         </div>
                       ) : (
                         <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '500' }}>
-                          Click to search employee name or Person ID (EMP-0001) with issued yarn...
+                          {personSearchScope === 'supervisor'
+                            ? 'Click to search supervisor name (e.g. KRISHNA, SONU, AMAN) to view all issued yarn...'
+                            : 'Click to search receiver name or Person ID (EMP-0001) with issued yarn...'}
                         </span>
                       )}
                     </div>
@@ -1633,7 +1713,9 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                       <div style={{ position: 'relative', marginBottom: '8px' }}>
                         <input
                           type="text"
-                          placeholder="Search employee name or Person ID (e.g. Ayush, EMP-0001)..."
+                          placeholder={personSearchScope === 'supervisor'
+                            ? 'Search supervisor name or receiver under supervisor...'
+                            : 'Search receiver name or Person ID (e.g. Ayush, EMP-0001)...'}
                           value={searchPersonQuery}
                           onChange={(e) => setSearchPersonQuery(e.target.value)}
                           onClick={(e) => e.stopPropagation()}
@@ -1672,7 +1754,9 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                                 <div>
                                   <div style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{emp.person_name}</div>
                                   <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                    {emp.openIssues.length} Open Issue(s) • Total Issued: {emp.totalIssuedCones} Cones
+                                    {emp.openIssues.length} Open Issue(s)
+                                    {personSearchScope === 'supervisor' ? ` • ${emp.receiversCount} Receiver(s)` : ''}
+                                    {` • Issued: ${emp.totalIssuedCones} • Returned: ${emp.totalReturnedCones}`}
                                   </div>
                                 </div>
                               </div>
@@ -1694,15 +1778,24 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                     <div style={{ marginTop: '14px', border: '1.5px solid #ddd6fe', borderRadius: '10px', background: '#ffffff', overflow: 'hidden' }}>
                       <div style={{ padding: '10px 14px', background: '#faf5ff', borderBottom: '1px solid #e9d5ff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                         <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#4c1d95' }}>
-                          Issued Yarn for {selectedEmployee.person_name} {selectedEmployee.person_id ? `(${selectedEmployee.person_id})` : ''} — Enter Empty / Partial Cones PCS
+                          {personSearchScope === 'supervisor' ? 'Supervisor' : 'Receiver'}: {selectedEmployee.person_name} {selectedEmployee.person_id ? `(${selectedEmployee.person_id})` : ''} — Total Issued: {selectedEmployee.totalIssuedCones} | Returned: {selectedEmployee.totalReturnedCones} | Pending: {selectedEmployee.totalRemainingCones}
                         </div>
-                        <button
-                          type="button"
-                          onClick={handleAddPersonRowsToBatch}
-                          style={{ padding: '6px 14px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#ffffff', fontSize: '12px', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                        >
-                          <Plus size={14} /> Add Entered to Return List
-                        </button>
+                        <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={handleFillAllPersonEmpty}
+                            style={{ padding: '6px 12px', borderRadius: '7px', border: '1px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '11.5px', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            Fill All Empty
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleAddPersonRowsToBatch}
+                            style={{ padding: '6px 14px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#ffffff', fontSize: '12px', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                          >
+                            <Plus size={14} /> Add Entered to Return List
+                          </button>
+                        </div>
                       </div>
                       <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
@@ -1710,6 +1803,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                             <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
                               <th style={{ padding: '8px 10px' }}>Issue No</th>
                               <th style={{ padding: '8px 10px' }}>Item & Material</th>
+                              <th style={{ padding: '8px 10px' }}>{personSearchScope === 'supervisor' ? 'Receiver' : 'Supervisor'}</th>
                               <th style={{ padding: '8px 10px', textAlign: 'right' }}>Issued</th>
                               <th style={{ padding: '8px 10px', textAlign: 'right' }}>Remaining</th>
                               <th style={{ padding: '8px 10px', width: '115px' }}>Empty PCS</th>
@@ -1727,6 +1821,11 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                                   <td style={{ padding: '8px 10px' }}>
                                     <div style={{ fontWeight: '700', color: '#0f172a' }}>{cleanYarnTitle(iss.cone_material_name || iss.cone_item_code)}</div>
                                     <div style={{ fontSize: '11px', color: '#64748b', fontFamily: 'monospace' }}>{iss.cone_item_code}</div>
+                                  </td>
+                                  <td style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: '700', color: '#334155', whiteSpace: 'nowrap' }}>
+                                    {personSearchScope === 'supervisor'
+                                      ? `${iss.receiver_name || '—'}${iss.person_id ? ` (${iss.person_id})` : ''}`
+                                      : (iss.supervisor_name || iss.material_cone_detail || '—')}
                                   </td>
                                   <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '600' }}>{iss.issue_cone_pcs}</td>
                                   <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#c2410c' }}>{rem}</td>
