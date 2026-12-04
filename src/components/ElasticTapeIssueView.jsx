@@ -12,6 +12,7 @@ import {
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getBackendUrl } from '../utils/api';
+import { upsertIssueInCache, confirmIssueInCache, failIssueInCache } from '../utils/issueCache';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import SmartSelectWithManual from './SmartSelectWithManual';
 
@@ -1441,23 +1442,21 @@ export default function ElasticTapeIssueView({
     });
   };
 
-  // ── Instant Real Material Issue Core (Executes in <100ms) ────────────────
-  const executeRealMaterialIssue = (bill, itemsToDeduct, receiverName = 'ROHIT', receiverDept = 'CUTTING') => {
+  // ── Cache-First + Atomic DB Transaction Real Material Issue ────────────────
+  const executeRealMaterialIssue = async (bill, itemsToDeduct, receiverName = 'ROHIT', receiverDept = 'CUTTING') => {
     if (!bill || !itemsToDeduct || itemsToDeduct.length === 0) {
       showToast('No material selected to issue.', 'error');
       return;
     }
 
-    // 1. Instant UI update & close modal immediately (0ms delay!)
-    setIssueModalBill(null);
-    setIsIssuing(false);
-    playVictorySound();
-
+    setIsIssuing(true);
     const issueTimestamp = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     const issuedSummaryStr = itemsToDeduct.map(i => `${i.materialName} (-${i.totalRequired} ${i.unit})`).join(', ');
+    const logId = `REAL-MI-${bill.billNo}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const newIssuedRecord = {
+    const pendingRecord = {
       isIssued: true,
+      syncStatus: 'saving',
       issuedAt: issueTimestamp,
       issuedBy: currentUser?.name || 'Store Incharge',
       issuedReceiver: receiverName,
@@ -1465,113 +1464,116 @@ export default function ElasticTapeIssueView({
       deductedItems: itemsToDeduct
     };
 
-    // 2. Immediate local storage & in-memory state update
-    const updatedMap = {
-      ...realIssuedMap,
-      [bill.billNo]: newIssuedRecord
-    };
-    setRealIssuedMap(updatedMap);
-    try {
-      localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(updatedMap));
-    } catch (_) {}
+    // 1. Store optimistically in cache FIRST as 'saving'
+    const savingMap = { ...realIssuedMap, [bill.billNo]: pendingRecord };
+    setRealIssuedMap(savingMap);
+    try { localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(savingMap)); } catch (_) {}
 
-    // 3. Immediately update materials in memory
     const changedMaterials = [];
-    const updatedMaterials = materials.map(m => {
+    const materialDeductions = [];
+    materials.forEach(m => {
       const matched = itemsToDeduct.find(i => String(i.materialId) === String(m.id));
       if (matched) {
-        const newStock = Math.max(0, Math.round(((m.stock || 0) - matched.totalRequired) * 100) / 100);
+        const deductQty = Math.max(0, Number(matched.totalRequired) || 0);
+        const newStock = Math.max(0, Math.round(((m.stock || 0) - deductQty) * 100) / 100);
         const updated = { ...m, stock: newStock };
         changedMaterials.push(updated);
-        if (typeof onUpdateMaterial === 'function') {
-          onUpdateMaterial(updated);
-        }
-        return updated;
+        materialDeductions.push({ id: m.id, deductQty, stock: newStock });
       }
-      return m;
     });
 
-    // Notify parent ONLY with changed items (not the entire 2000-material list!)
-    if (typeof syncMaterialsToDb === 'function' && changedMaterials.length > 0) {
-      syncMaterialsToDb(changedMaterials);
-    }
+    const issueLogPayload = {
+      id: logId,
+      lotId: bill.lotNo || 'Direct Floor',
+      isReissue: false,
+      isReturn: false,
+      category: `ACTUAL ${bill.typeLabel.toUpperCase()}`,
+      volume: bill.quantity || bill.elasticRolls || 1,
+      personName: currentUser?.name || 'Store Incharge',
+      receiverName: receiverName || 'Cutting Floor',
+      receiverDept: receiverDept || 'CUTTING',
+      date: issueTimestamp,
+      materials: itemsToDeduct.map(i => ({
+        name: i.materialName,
+        materialId: i.materialId,
+        bomItemName: i.bomItemName,
+        qty: i.totalRequired,
+        unit: i.unit,
+        billNo: bill.billNo,
+        location: i.location,
+        remainingStock: i.stockAfter
+      }))
+    };
 
-    showToast(`⚡ Bill #${bill.billNo} Issued! Stock deducted.`, 'success');
+    upsertIssueInCache({ ...issueLogPayload, slipNo: bill.billNo }, 'saving');
 
-    // 4. Background non-blocking network sync (fire-and-forget)
-    (async () => {
-      try {
-        // Send PUT to MySQL for only the 1-2 changed items
-        for (const cm of changedMaterials) {
-          fetch(`${getBackendUrl()}/api/materials/${cm.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(cm)
-          }).catch(() => {});
-        }
+    const confirmedIssuedRecord = { ...pendingRecord, syncStatus: 'confirmed' };
+    const updatedPayload = {
+      ...(bill.payload || {}),
+      realMaterialIssued: true,
+      ...confirmedIssuedRecord
+    };
+    const dedicatedPayload = {
+      slipNo: bill.billNo,
+      lotNo: bill.lotNo || 'W/O LOT',
+      rolls: bill.elasticRolls || bill.boneRolls || 1,
+      issuerName: bill.issuerName,
+      receiverName: receiverName,
+      supervisorName: bill.supervisorName,
+      issueDate: bill.date,
+      style: bill.style,
+      brand: bill.brand,
+      garmentType: bill.garmentType,
+      fabric: bill.fabric,
+      quantity: bill.quantity,
+      shade: bill.shade,
+      size: bill.size,
+      elasticWidth: bill.elasticWidth,
+      remarks: `${bill.remarks || ''} [ACTUAL_STOCK_DEDUCTED: ${issueTimestamp}]`,
+      payload: JSON.stringify(updatedPayload)
+    };
 
-        // Post to issue_logs
-        fetch(`${getBackendUrl()}/api/issue-logs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: `REAL-MI-${bill.billNo}-${Math.floor(100 + Math.random() * 900)}`,
-            lotId: bill.lotNo || 'Direct Floor',
-            isReissue: false,
-            isReturn: false,
-            category: `ACTUAL ${bill.typeLabel.toUpperCase()}`,
-            volume: bill.quantity || bill.elasticRolls || 1,
-            personName: currentUser?.name || 'Store Incharge',
-            receiverName: receiverName || 'Cutting Floor',
-            receiverDept: receiverDept || 'CUTTING',
-            date: issueTimestamp,
-            materials: itemsToDeduct.map(i => ({
-              name: i.materialName,
-              materialId: i.materialId,
-              bomItemName: i.bomItemName,
-              qty: i.totalRequired,
-              unit: i.unit,
-              billNo: bill.billNo,
-              location: i.location,
-              remainingStock: i.stockAfter
-            }))
-          })
-        }).catch(() => {});
+    try {
+      // 2. Execute atomic DB transaction & wait for 200/201 OK BEFORE confirming
+      const txBody = {
+        materialDeductions,
+        issueLog: issueLogPayload,
+        ...(bill.sourceTable === 'elastic_issue' ? { elasticIssue: dedicatedPayload } : { boneIssue: dedicatedPayload })
+      };
 
-        // Save status in DB payload
-        const updatedPayload = {
-          ...(bill.payload || {}),
-          realMaterialIssued: true,
-          ...newIssuedRecord
-        };
-        const endpoint = bill.sourceTable === 'elastic_issue' ? '/api/elastic-issues' : '/api/bone-issues';
-        fetch(`${getBackendUrl()}${endpoint}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            slipNo: bill.billNo,
-            lotNo: bill.lotNo,
-            rolls: bill.elasticRolls || bill.boneRolls || 1,
-            issuerName: bill.issuerName,
-            receiverName: receiverName,
-            supervisorName: bill.supervisorName,
-            issueDate: bill.date,
-            style: bill.style,
-            brand: bill.brand,
-            garmentType: bill.garmentType,
-            fabric: bill.fabric,
-            quantity: bill.quantity,
-            shade: bill.shade,
-            size: bill.size,
-            elasticWidth: bill.elasticWidth,
-            remarks: `${bill.remarks || ''} [ACTUAL_STOCK_DEDUCTED: ${issueTimestamp}]`,
-            payload: JSON.stringify(updatedPayload)
-          })
-        }).catch(() => {});
-      } catch (err) {
-        console.warn('Background sync error (non-fatal):', err);
+      const txRes = await fetch(`${getBackendUrl()}/api/issues/commit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(txBody)
+      });
+      const txJson = await txRes.json().catch(() => ({}));
+      if (!txRes.ok || txJson.ok === false) {
+        throw new Error(txJson.error || `Server returned ${txRes.status}`);
       }
-    })();
+
+      // 3. DB Transaction committed -> mark confirmed in cache, update stock & show confirmation
+      confirmIssueInCache({ ...issueLogPayload, slipNo: bill.billNo }, txJson);
+      const confirmedMap = { ...realIssuedMap, [bill.billNo]: confirmedIssuedRecord };
+      setRealIssuedMap(confirmedMap);
+      try { localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(confirmedMap)); } catch (_) {}
+
+      changedMaterials.forEach(updated => {
+        if (typeof onUpdateMaterial === 'function') onUpdateMaterial(updated);
+      });
+
+      playVictorySound();
+      setIssueModalBill(null);
+      showToast(`✓ Saved in DB: Bill #${bill.billNo} committed & Stock deducted!`, 'success');
+    } catch (err) {
+      failIssueInCache({ id: logId, slipNo: bill.billNo }, err?.message || 'Database commit failed');
+      const failedMap = { ...realIssuedMap, [bill.billNo]: { ...pendingRecord, isIssued: false, syncStatus: 'failed' } };
+      setRealIssuedMap(failedMap);
+      try { localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(failedMap)); } catch (_) {}
+      console.error('Database issue transaction failed:', err);
+      showToast(`❌ DB Save Failed — Bill #${bill.billNo} NOT confirmed: ${err?.message || 'Server error'}`, 'error');
+    } finally {
+      setIsIssuing(false);
+    }
   };
 
   // ── 1-Click Fast Issue (Opens Verification Modal with Photo, Category & Chooser) ──

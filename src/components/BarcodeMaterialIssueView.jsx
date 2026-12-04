@@ -932,8 +932,11 @@ export default function BarcodeMaterialIssueView({
                 <CheckCircle2 size={20} />
               </div>
               <div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#065f46' }}>
-                  Material Successfully Issued! (Slip: {successNotice.slipNo})
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#065f46', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span>Material Successfully Issued! (Slip: {successNotice.slipNo})</span>
+                  <span style={{ fontSize: '11px', fontWeight: '800', background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '999px' }}>
+                    ✓ Saved in DB
+                  </span>
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#047857' }}>
                   Issued to <strong>{successNotice.receiverName}</strong> ({successNotice.receiverDept}) | Lot: <strong>{successNotice.lotId}</strong> | Date: {successNotice.date}

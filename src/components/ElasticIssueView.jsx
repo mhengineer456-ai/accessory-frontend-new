@@ -10,6 +10,14 @@ import {
 import { jsPDF } from 'jspdf';
 import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl, computeEffectiveFactor, getMultiplierFormulaText } from '../utils/designHelpers';
+import {
+  upsertIssueInCache,
+  confirmIssueInCache,
+  failIssueInCache,
+  markDbRecordsConfirmedInCache,
+  getDbSyncBadgeInfo,
+  getIssueSyncStatus
+} from '../utils/issueCache';
 import SmartSelectWithManual from './SmartSelectWithManual';
 import { SearchableMaterialDropdown, getMaterialBrand } from './WithoutBomMaterialIssueView';
 
@@ -39,28 +47,33 @@ export const cleanMaterialName = (name) => {
     .trim();
 };
 
-// ── Item Code Formatter: guarantees Item Code (ST...) is used, NEVER internal MT ID ──
+// ── Item Code Formatter: guarantees Item Code (ST...) is used, NEVER [object Object] or internal MT ID ──
 export const formatItemCode = (val, matObj = null, materialsList = []) => {
-  let code = '';
-  if (matObj && (matObj.itemCode || matObj.stCode)) {
-    code = String(matObj.itemCode || matObj.stCode).trim();
-  } else if (val && typeof val === 'object' && (val.itemCode || val.stCode)) {
-    code = String(val.itemCode || val.stCode).trim();
-  } else if (val) {
+  const pickCode = (obj) => {
+    if (!obj || typeof obj !== 'object') return '';
+    return String(obj.itemCode || obj.stCode || obj.materialCode || obj.code || obj.id || '').trim();
+  };
+
+  let code = pickCode(matObj);
+  if (!code && val && typeof val === 'object') {
+    code = pickCode(val);
+    if (!code && val.id) {
+      const list = Array.isArray(materialsList) ? materialsList : [];
+      const match = list.find(m => String(m.id || '').toLowerCase() === String(val.id).toLowerCase());
+      code = pickCode(match);
+    }
+  } else if (!code && val && typeof val !== 'object') {
+    const strVal = String(val).trim();
     const list = Array.isArray(materialsList) ? materialsList : [];
     const match = list.find(m =>
-      String(m.id).toLowerCase() === String(val).toLowerCase() ||
-      String(m.itemCode || '').toLowerCase() === String(val).toLowerCase() ||
-      String(m.stCode || '').toLowerCase() === String(val).toLowerCase()
+      String(m.id || '').toLowerCase() === strVal.toLowerCase() ||
+      String(m.itemCode || '').toLowerCase() === strVal.toLowerCase() ||
+      String(m.stCode || '').toLowerCase() === strVal.toLowerCase()
     );
-    if (match && (match.itemCode || match.stCode)) {
-      code = String(match.itemCode || match.stCode).trim();
-    } else {
-      code = String(val).trim();
-    }
+    code = pickCode(match) || strVal;
   }
 
-  if (!code) return '';
+  if (!code || code === '[object Object]') return '';
 
   // Clean out any MT prefix: MT1222 -> ST1222, MT0014 -> ST0014
   if (code.toUpperCase().startsWith('MT')) {
@@ -272,19 +285,24 @@ function SearchableMaterialSelect({
               );
             })()}
 
-            <span style={{
-              fontFamily: 'monospace',
-              fontWeight: '800',
-              fontSize: '11px',
-              color: themeColor,
-              background: `${themeColor}15`,
-              border: `1px solid ${themeColor}30`,
-              padding: '2px 6px',
-              borderRadius: '4px',
-              flexShrink: 0
-            }}>
-              {formatItemCode(selectedMaterial, null, materials)}
-            </span>
+            {(() => {
+              const selCode = formatItemCode(selectedMaterial, null, materials);
+              return selCode ? (
+                <span style={{
+                  fontFamily: 'monospace',
+                  fontWeight: '800',
+                  fontSize: '11px',
+                  color: themeColor,
+                  background: `${themeColor}15`,
+                  border: `1px solid ${themeColor}30`,
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  flexShrink: 0
+                }}>
+                  {selCode}
+                </span>
+              ) : null;
+            })()}
 
             <span style={{
               fontSize: compact ? '12px' : '13px',
@@ -634,18 +652,23 @@ function SearchableMaterialSelect({
                     {/* Material Information */}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span style={{
-                          fontSize: '11px',
-                          fontFamily: 'monospace',
-                          fontWeight: '800',
-                          color: themeColor,
-                          background: `${themeColor}15`,
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                          border: `1px solid ${themeColor}30`
-                        }}>
-                          {formatItemCode(m, null, materials)}
-                        </span>
+                        {(() => {
+                          const itemCodeLabel = formatItemCode(m, null, materials);
+                          return itemCodeLabel ? (
+                            <span style={{
+                              fontSize: '11px',
+                              fontFamily: 'monospace',
+                              fontWeight: '800',
+                              color: themeColor,
+                              background: `${themeColor}15`,
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              border: `1px solid ${themeColor}30`
+                            }}>
+                              {itemCodeLabel}
+                            </span>
+                          ) : null;
+                        })()}
                         <span style={{
                           fontSize: '12.5px',
                           fontWeight: '800',
@@ -1028,14 +1051,14 @@ export default function ElasticIssueView({
       .then(data => {
         if (Array.isArray(data)) setFetchedIssueLogs(data);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     fetch(`${getBackendUrl()}/api/extra-material-issues`)
       .then(res => res.ok ? res.json() : [])
       .then(data => {
         if (Array.isArray(data)) setDbExtraIssues(data);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Previously issued materials for the currently entered Lot Number (matches Without BOM view)
@@ -1081,7 +1104,7 @@ export default function ElasticIssueView({
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     // Deduplicate allLogs by id
     const dedupeLogs = [];
@@ -2153,7 +2176,7 @@ export default function ElasticIssueView({
               let p = {};
               try {
                 if (r.payload) p = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
-              } catch (_) {}
+              } catch (_) { }
               const mStr = r.multiplier !== undefined && r.multiplier !== null && r.multiplier !== ''
                 ? String(r.multiplier).trim()
                 : (p.multiplier !== undefined && p.multiplier !== null ? String(p.multiplier).trim() : (r.otherItems?.[0]?.multiplier ? String(r.otherItems[0].multiplier).trim() : ''));
@@ -2169,11 +2192,19 @@ export default function ElasticIssueView({
                 multiplierOp: op,
                 multiplier_op: op,
                 otherItems: cleanOtherItems,
-                other_items: cleanOtherItems
+                other_items: cleanOtherItems,
+                syncStatus: 'confirmed'
               };
             });
-            setIssueHistory(normalized);
-            localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(normalized.slice(0, 100)));
+            markDbRecordsConfirmedInCache(normalized.map(n => ({ ...n, id: n.slipNo })));
+            // Keep any unsynced local entries ('saving' / 'failed') visible alongside DB records
+            const pendingLocal = localList.filter(l => {
+              const s = normalizeSlipNo(l.slipNo);
+              return s && (l.syncStatus === 'failed' || l.syncStatus === 'saving') && !normalized.some(n => n.slipNo === s);
+            });
+            const mergedList = [...pendingLocal, ...normalized];
+            setIssueHistory(mergedList);
+            localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(mergedList.slice(0, 100)));
             setLoadingHistory(false);
             return;
           }
@@ -2331,7 +2362,7 @@ export default function ElasticIssueView({
         if (Array.isArray(chParsed) && chParsed.length > 0) {
           challanTotal = Number(chParsed[0]?.totalQty) || 0;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const memoryTotal = (challanTotal > 0 && Math.abs(challanTotal - Number(headerMatch?.Cutting_Qty)) > 50)
@@ -2608,65 +2639,39 @@ export default function ElasticIssueView({
         }
       }
 
-      // 2. Direct stock subtraction (total stock - issue stock)
+      // 2. Prepare stock deduction payload (do NOT finalize UI stock until DB commits)
       const changedMaterials = [];
+      const materialDeductions = [];
       const updatedMaterials = (materials || []).map(m => {
         const matched = itemsToDeduct.find(i => String(i.materialId) === String(m.id) || (m.itemCode && String(i.itemCode) === String(m.itemCode)));
         if (matched) {
           const oldStock = Number(m.stock) || 0;
-          const newStock = Math.max(0, Math.round((oldStock - matched.totalRequired) * 100) / 100);
+          const deductQty = Math.max(0, Number(matched.totalRequired) || 0);
+          const newStock = Math.max(0, Math.round((oldStock - deductQty) * 100) / 100);
           matched.stockAfter = newStock;
           const updatedMat = { ...m, stock: newStock };
           changedMaterials.push(updatedMat);
-          if (typeof onUpdateMaterial === 'function') {
-            try { onUpdateMaterial(updatedMat); } catch (_) { }
-          }
+          materialDeductions.push({ id: m.id, deductQty, stock: newStock });
           return updatedMat;
         }
         return m;
       });
 
-      // Update local state in ElasticIssueView immediately
-      setMaterials(updatedMaterials);
-
-      if (typeof syncMaterialsToDb === 'function' && changedMaterials.length > 0) {
-        try { syncMaterialsToDb(changedMaterials); } catch (_) { }
-      }
-
-      // Send PUT requests to MySQL
-      changedMaterials.forEach(cm => {
-        fetch(`${getBackendUrl()}/api/materials/${cm.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cm)
-        }).catch(err => console.warn('Failed to PUT material stock update:', err));
-      });
-
-      // Update realIssuedMap in localStorage so all components know stock is deducted
       const issueTimestamp = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-      try {
-        const realMap = JSON.parse(localStorage.getItem('gpdms_real_material_issued_bills') || '{}');
-        realMap[record.slipNo] = {
-          isIssued: true,
-          issuedAt: issueTimestamp,
-          issuedBy: record.issuerName || currentUser?.name || 'Store Staff',
-          issuedReceiver: record.receiverName,
-          deductedItems: itemsToDeduct
-        };
-        localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(realMap));
-      } catch (_) { }
 
-      const recordWithDeduction = {
+      const pendingRecord = {
         ...record,
         realMaterialIssued: true,
         deductedItems: itemsToDeduct,
-        issuedAt: issueTimestamp
+        issuedAt: issueTimestamp,
+        syncStatus: 'saving'
       };
 
+      // Cache-first: show immediately in local history & unified cache as 'saving'
       const current = [...issueHistory];
-      const updated = [recordWithDeduction, ...current.filter(c => c.slipNo !== record.slipNo)];
-      setIssueHistory(updated);
-      localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(updated.slice(0, 100)));
+      const pendingList = [pendingRecord, ...current.filter(c => c.slipNo !== record.slipNo)];
+      setIssueHistory(pendingList);
+      localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(pendingList.slice(0, 100)));
 
       // Multiplier / Divide support for Other Accessories
       const primaryItem = (Array.isArray(record.otherItems) && record.otherItems.length > 0)
@@ -2680,127 +2685,172 @@ export default function ElasticIssueView({
         ? record.otherItems
         : otherItems;
 
-      // 3. Save directly into dedicated elastic_issue MySQL table
-      await fetch(`${getBackendUrl()}/api/elastic-issues`, {
+      const issueCat = (record.materialMode === 'other' || materialMode === 'other')
+        ? 'OTHER ACCESSORIES'
+        : (record.materialMode === 'tape' || materialMode === 'tape')
+          ? 'TAPE'
+          : (record.materialMode === 'bone' || materialMode === 'bone')
+            ? 'BONE'
+            : 'ELASTIC / WAISTBAND';
+
+      const unifiedIssueLog = {
+        id: record.slipNo,
+        lotId: record.lotNo || 'W/O LOT',
+        isReissue: false,
+        isReturn: false,
+        isWithoutBom: Boolean(record.isWithoutLot || record.isWithoutPo || String(record.slipNo || '').toLowerCase().includes('-w/o-')),
+        category: issueCat,
+        volume: record.rolls,
+        personName: record.issuerName,
+        receiverName: record.receiverName,
+        receiverDept: 'CUTTING',
+        remarks: record.remarks || '',
+        date: record.date,
+        materials: itemsToDeduct.length > 0
+          ? itemsToDeduct.map(i => ({
+            name: i.materialName,
+            materialId: i.materialId,
+            bomItemName: i.bomItemName,
+            baseQty: i.baseQty,
+            multiplier: i.multiplier,
+            multiplierOp: i.multiplierOp,
+            perPcMult: i.perPcMult,
+            qty: i.totalRequired,
+            unit: i.unit,
+            billNo: record.slipNo,
+            location: i.location,
+            remainingStock: i.stockAfter
+          }))
+          : [
+            (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') ? {
+              name: record.elasticMaterialName || elasticMaterialName || 'Elastic Waistband Roll',
+              materialId: record.selectedElasticMaterialId || selectedElasticMaterialId || '',
+              rolls: record.rolls,
+              shade: record.shade,
+              width: record.width,
+              elasticPerPcMtr: calcResult.elasticPerPcMtr,
+              totalElasticMtr: calcResult.totalElasticMtr
+            } : null,
+            (materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') ? {
+              name: record.tapeMaterialName || tapeMaterialName || 'Tape Roll',
+              materialId: record.selectedTapeMaterialId || selectedTapeMaterialId || '',
+              rolls: record.tapeRollCount || 1,
+              width: record.tapeWidth,
+              tapePerPcMtr: calcResult.tapePerPcMtr,
+              totalTapeMtr: calcResult.totalTapeMtr
+            } : null,
+            (materialMode === 'bone' || materialMode === 'all') ? {
+              name: record.boneMaterialName || boneMaterialName || 'Bone Pocketing Roll',
+              materialId: record.selectedBoneMaterialId || selectedBoneMaterialId || '',
+              rolls: record.boneRolls || boneRollCount || 1,
+              width: record.boneWidth
+            } : null,
+            (materialMode === 'other') ? {
+              name: record.otherMaterialName || otherMaterialName || 'Other Accessory',
+              materialId: record.selectedOtherMaterialId || selectedOtherMaterialId || '',
+              rolls: record.otherRollCount || otherRollCount || 1,
+              unit: record.otherUnit || otherUnit || 'Roll'
+            } : null
+          ].filter(Boolean)
+      };
+
+      upsertIssueInCache({ ...unifiedIssueLog, slipNo: record.slipNo }, 'saving');
+
+      const confirmedRecord = {
+        ...pendingRecord,
+        syncStatus: 'confirmed'
+      };
+
+      const elasticPayload = {
+        slipNo: record.slipNo,
+        lotNo: record.lotNo || 'W/O LOT',
+        isWithoutLot: Boolean(record.isWithoutLot || record.isWithoutPo),
+        rolls: record.rolls,
+        issuerName: record.issuerName,
+        receiverName: record.receiverName,
+        supervisorName: record.supervisorName || lotDetails?.supervisor || '',
+        issueDate: record.date,
+        style: record.style,
+        brand: record.brand,
+        garmentType: record.garmentType,
+        fabric: record.fabric,
+        quantity: record.quantity,
+        shade: record.shade,
+        size: record.size,
+        elasticWidth: record.width,
+        unitType: elasticUnit,
+        elasticSizeInput: parseFloat(elasticSizeInput) || 0,
+        elasticPerPcMtr: calcResult.elasticPerPcMtr,
+        totalElasticMtr: calcResult.totalElasticMtr,
+        tapePerPcMtr: calcResult.tapePerPcMtr,
+        totalTapeMtr: calcResult.totalTapeMtr,
+        materialMode: record.materialMode || materialMode,
+        multiplier: primaryMultiplier,
+        multiplierOp: primaryMultiplierOp,
+        multiplier_op: primaryMultiplierOp,
+        otherItems: cleanOtherItems,
+        other_items: cleanOtherItems,
+        otherMaterialName: record.otherMaterialName || otherMaterialName,
+        otherUnit: record.otherUnit || otherUnit,
+        otherRollCount: record.otherRollCount || otherRollCount,
+        selectedOtherMaterialId: record.selectedOtherMaterialId || selectedOtherMaterialId,
+        otherItemCode: record.otherItemCode,
+        remarks: record.remarks,
+        payload: JSON.stringify(confirmedRecord)
+      };
+
+      // 3. Execute atomic DB transaction (materials stock + elastic_issue + issue_logs) & wait for 200/201 OK
+      const txRes = await fetch(`${getBackendUrl()}/api/issues/commit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          slipNo: record.slipNo,
-          lotNo: record.lotNo,
-          rolls: record.rolls,
-          issuerName: record.issuerName,
-          receiverName: record.receiverName,
-          supervisorName: record.supervisorName || lotDetails?.supervisor || '',
-          issueDate: record.date,
-          style: record.style,
-          brand: record.brand,
-          garmentType: record.garmentType,
-          fabric: record.fabric,
-          quantity: record.quantity,
-          shade: record.shade,
-          size: record.size,
-          elasticWidth: record.width,
-          unitType: elasticUnit,
-          elasticSizeInput: parseFloat(elasticSizeInput) || 0,
-          elasticPerPcMtr: calcResult.elasticPerPcMtr,
-          totalElasticMtr: calcResult.totalElasticMtr,
-          tapePerPcMtr: calcResult.tapePerPcMtr,
-          totalTapeMtr: calcResult.totalTapeMtr,
-          materialMode: record.materialMode || materialMode,
-          multiplier: primaryMultiplier,
-          multiplierOp: primaryMultiplierOp,
-          multiplier_op: primaryMultiplierOp,
-          otherItems: cleanOtherItems,
-          other_items: cleanOtherItems,
-          otherMaterialName: record.otherMaterialName || otherMaterialName,
-          otherUnit: record.otherUnit || otherUnit,
-          otherRollCount: record.otherRollCount || otherRollCount,
-          selectedOtherMaterialId: record.selectedOtherMaterialId || selectedOtherMaterialId,
-          otherItemCode: record.otherItemCode,
-          remarks: record.remarks,
-          payload: JSON.stringify(recordWithDeduction)
+          materialDeductions,
+          elasticIssue: elasticPayload,
+          issueLog: unifiedIssueLog
         })
       });
+      const txJson = await txRes.json().catch(() => ({}));
+      if (!txRes.ok || txJson.ok === false) {
+        throw new Error(txJson.error || `Database save rejected (HTTP ${txRes.status})`);
+      }
 
-      // 4. Also sync to global issue_logs with deducted materials details
+      // 4. DB Transaction succeeded -> commit stock updates, mark cache 'confirmed' & return
+      setMaterials(updatedMaterials);
+      changedMaterials.forEach(updatedMat => {
+        if (typeof onUpdateMaterial === 'function') {
+          try { onUpdateMaterial(updatedMat); } catch (_) { }
+        }
+      });
+
       try {
-        const issueCat = (record.materialMode === 'other' || materialMode === 'other')
-          ? 'OTHER ACCESSORIES'
-          : (record.materialMode === 'tape' || materialMode === 'tape')
-            ? 'TAPE'
-            : (record.materialMode === 'bone' || materialMode === 'bone')
-              ? 'BONE'
-              : 'ELASTIC / WAISTBAND';
-
-        await fetch(`${getBackendUrl()}/api/issue-logs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: record.slipNo,
-            lotId: record.lotNo,
-            isReissue: false,
-            isReturn: false,
-            category: issueCat,
-            volume: record.rolls,
-            personName: record.issuerName,
-            receiverName: record.receiverName,
-            receiverDept: 'CUTTING',
-            remarks: record.remarks || '',
-            date: record.date,
-            materials: itemsToDeduct.length > 0
-              ? itemsToDeduct.map(i => ({
-                name: i.materialName,
-                materialId: i.materialId,
-                bomItemName: i.bomItemName,
-                baseQty: i.baseQty,
-                multiplier: i.multiplier,
-                multiplierOp: i.multiplierOp,
-                perPcMult: i.perPcMult,
-                qty: i.totalRequired,
-                unit: i.unit,
-                billNo: record.slipNo,
-                location: i.location,
-                remainingStock: i.stockAfter
-              }))
-              : [
-                (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') ? {
-                  name: record.elasticMaterialName || elasticMaterialName || 'Elastic Waistband Roll',
-                  materialId: record.selectedElasticMaterialId || selectedElasticMaterialId || '',
-                  rolls: record.rolls,
-                  shade: record.shade,
-                  width: record.width,
-                  elasticPerPcMtr: calcResult.elasticPerPcMtr,
-                  totalElasticMtr: calcResult.totalElasticMtr
-                } : null,
-                (materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') ? {
-                  name: record.tapeMaterialName || tapeMaterialName || 'Tape Roll',
-                  materialId: record.selectedTapeMaterialId || selectedTapeMaterialId || '',
-                  rolls: record.tapeRollCount || 1,
-                  width: record.tapeWidth,
-                  tapePerPcMtr: calcResult.tapePerPcMtr,
-                  totalTapeMtr: calcResult.totalTapeMtr
-                } : null,
-                (materialMode === 'bone' || materialMode === 'all') ? {
-                  name: record.boneMaterialName || boneMaterialName || 'Bone Pocketing Roll',
-                  materialId: record.selectedBoneMaterialId || selectedBoneMaterialId || '',
-                  rolls: record.boneRolls || boneRollCount || 1,
-                  width: record.boneWidth
-                } : null,
-                (materialMode === 'other') ? {
-                  name: record.otherMaterialName || otherMaterialName || 'Other Accessory',
-                  materialId: record.selectedOtherMaterialId || selectedOtherMaterialId || '',
-                  rolls: record.otherRollCount || otherRollCount || 1,
-                  unit: record.otherUnit || otherUnit || 'Roll'
-                } : null
-              ].filter(Boolean)
-          })
-        });
+        const realMap = JSON.parse(localStorage.getItem('gpdms_real_material_issued_bills') || '{}');
+        realMap[record.slipNo] = {
+          isIssued: true,
+          issuedAt: issueTimestamp,
+          issuedBy: record.issuerName || currentUser?.name || 'Store Staff',
+          issuedReceiver: record.receiverName,
+          deductedItems: itemsToDeduct
+        };
+        localStorage.setItem('gpdms_real_material_issued_bills', JSON.stringify(realMap));
       } catch (_) { }
+
+      confirmIssueInCache({ ...unifiedIssueLog, slipNo: record.slipNo }, txJson);
+      setIssueHistory(prev => {
+        const confirmedList = [confirmedRecord, ...prev.filter(c => c.slipNo !== record.slipNo)];
+        localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(confirmedList.slice(0, 100)));
+        return confirmedList;
+      });
 
       return itemsToDeduct;
     } catch (e) {
-      console.warn('Backend sync warning:', e);
-      return [];
+      failIssueInCache({ id: record?.slipNo, slipNo: record?.slipNo }, e?.message || 'Database transaction failed');
+      setIssueHistory(prev => {
+        const failedList = prev.map(c => c.slipNo === record?.slipNo ? { ...c, syncStatus: 'failed', errorMsg: e?.message || 'DB error' } : c);
+        try { localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(failedList.slice(0, 100))); } catch (_) { }
+        return failedList;
+      });
+      console.error('Database issue transaction failed:', e);
+      throw e;
     }
   };
 
@@ -3321,12 +3371,12 @@ export default function ElasticIssueView({
       const itemsList = Array.isArray(data.otherItems) && data.otherItems.length > 0
         ? data.otherItems
         : [{
-            materialName: data.otherMaterialName || otherMaterialName || 'Other Accessory',
-            materialId: data.selectedOtherMaterialId || selectedOtherMaterialId,
-            itemCode: data.otherItemCode,
-            totalQty: data.rolls || otherRollCount || 1,
-            unit: data.otherUnit || otherUnit || 'Roll'
-          }];
+          materialName: data.otherMaterialName || otherMaterialName || 'Other Accessory',
+          materialId: data.selectedOtherMaterialId || selectedOtherMaterialId,
+          itemCode: data.otherItemCode,
+          totalQty: data.rolls || otherRollCount || 1,
+          unit: data.otherUnit || otherUnit || 'Roll'
+        }];
 
       itemsList.forEach(it => {
         const rowH = 24;
@@ -3809,7 +3859,7 @@ export default function ElasticIssueView({
     setActiveLotCutting(null);
     setLotError('');
     if (typeof setPrefilledLotNo === 'function') {
-      try { setPrefilledLotNo(''); } catch (_) {}
+      try { setPrefilledLotNo(''); } catch (_) { }
     }
     setBomStatus('idle');
     setBomDesign(null);
@@ -3875,7 +3925,7 @@ export default function ElasticIssueView({
     fetchNextIssueSlipNo(withoutLotActive, materialMode);
     setTimeout(() => {
       if (searchInputRef?.current) {
-        try { searchInputRef.current.focus(); } catch (_) {}
+        try { searchInputRef.current.focus(); } catch (_) { }
       }
     }, 150);
   }, [allOtherComponentTypes, setPrefilledLotNo, withoutLotActive, materialMode]);
@@ -3888,17 +3938,17 @@ export default function ElasticIssueView({
     try {
       const deducted = await saveToHistory(generatedSlipData);
       await fetchNextIssueSlipNo(withoutLotActive, materialMode);
-      setGeneratedSlipData(prev => prev ? { ...prev, isSaved: true } : null);
+      setGeneratedSlipData(prev => prev ? { ...prev, isSaved: true, syncStatus: 'confirmed' } : null);
       if (Array.isArray(deducted) && deducted.length > 0) {
         const summary = deducted.map(d => `${d.materialName}: -${d.totalRequired} ${d.unit} (Stock: ${d.stockAfter})`).join(', ');
-        showToast(`Original Bill ${generatedSlipData.slipNo} saved & Stock Deducted! [${summary}]`, 'success');
+        showToast(`✓ Saved in DB: Bill ${generatedSlipData.slipNo} committed & Stock Deducted! [${summary}]`, 'success');
       } else {
-        showToast(`Original Material Issue Bill ${generatedSlipData.slipNo} confirmed and saved successfully!`);
+        showToast(`✓ Saved in DB: Bill ${generatedSlipData.slipNo} committed to database!`);
       }
       handleResetForm();
     } catch (err) {
       console.error('Save error:', err);
-      showToast('Failed to save bill details.', 'error');
+      showToast(`❌ DB Save Failed — Issue was NOT confirmed: ${err?.message || 'Server error'}`, 'error');
     } finally {
       setSavingSlip(false);
     }
@@ -4549,9 +4599,7 @@ export default function ElasticIssueView({
                 Internal Floor Issue
               </span>
             </div>
-            <p style={{ margin: '3px 0 0 0', fontSize: '12.5px', color: 'var(--text-muted, #64748b)', fontWeight: '600' }}>
-              Search Lot Number, specify quantity of rolls, width, enter Issuer & Receiver names, and generate official Issue Voucher.
-            </p>
+
           </div>
         </div>
 
@@ -6003,346 +6051,346 @@ export default function ElasticIssueView({
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                     {/* Row 1: Component Selector OR Custom Type Input */}
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  {item.isCustomType ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                                        <input
-                                          type="text"
-                                          placeholder="Type name (e.g. BUTTON)..."
-                                          value={item.customComponentType || ''}
-                                          onChange={(e) => handleUpdateOtherItem(item.id, 'customComponentType', e.target.value)}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              e.preventDefault();
-                                              commitOtherCustomType(item.id, item.customComponentType);
-                                            } else if (e.key === 'Escape') {
+                                      {item.isCustomType ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                                            <input
+                                              type="text"
+                                              placeholder="Type name (e.g. BUTTON)..."
+                                              value={item.customComponentType || ''}
+                                              onChange={(e) => handleUpdateOtherItem(item.id, 'customComponentType', e.target.value)}
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                  e.preventDefault();
+                                                  commitOtherCustomType(item.id, item.customComponentType);
+                                                } else if (e.key === 'Escape') {
+                                                  handleUpdateOtherItem(item.id, 'isCustomType', false);
+                                                  handleUpdateOtherItem(item.id, 'customComponentType', '');
+                                                }
+                                              }}
+                                              onBlur={() => {
+                                                if (item.customComponentType && item.customComponentType.trim()) {
+                                                  commitOtherCustomType(item.id, item.customComponentType);
+                                                }
+                                              }}
+                                              style={{
+                                                width: '100%',
+                                                height: '36px',
+                                                padding: '0 8px',
+                                                borderRadius: '6px',
+                                                border: '1.5px solid #ea580c',
+                                                background: '#fff7ed',
+                                                fontSize: '12px',
+                                                fontWeight: '700',
+                                                color: '#0f172a',
+                                                boxSizing: 'border-box'
+                                              }}
+                                              autoFocus
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() => commitOtherCustomType(item.id, item.customComponentType)}
+                                              title="Save and add to list"
+                                              style={{
+                                                background: '#059669',
+                                                color: '#ffffff',
+                                                border: 'none',
+                                                borderRadius: '5px',
+                                                cursor: 'pointer',
+                                                padding: '0 10px',
+                                                height: '36px',
+                                                fontSize: '11px',
+                                                fontWeight: '800',
+                                                whiteSpace: 'nowrap',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '2px',
+                                                boxSizing: 'border-box'
+                                              }}
+                                            >
+                                              ✓ Add
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                handleUpdateOtherItem(item.id, 'isCustomType', false);
+                                                handleUpdateOtherItem(item.id, 'customComponentType', '');
+                                                handleUpdateOtherItem(item.id, 'componentType', allOtherComponentTypes[0] || 'DORI');
+                                              }}
+                                              title="Cancel"
+                                              style={{
+                                                background: '#f1f5f9',
+                                                border: '1px solid #cbd5e1',
+                                                borderRadius: '5px',
+                                                cursor: 'pointer',
+                                                padding: '0 8px',
+                                                height: '36px',
+                                                fontSize: '12px',
+                                                color: '#64748b',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                boxSizing: 'border-box'
+                                              }}
+                                            >
+                                              ✕
+                                            </button>
+                                          </div>
+                                          <span style={{ fontSize: '10px', color: '#ea580c', fontWeight: '600' }}>
+                                            ↵ Enter or click ✓ Add to save
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <select
+                                          value={item.componentType}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            if (val === '__custom__') {
+                                              handleUpdateOtherItem(item.id, { isCustomType: true, customComponentType: '' });
+                                            } else if (val === '__manage__') {
+                                              setShowManageOtherTypesModal(true);
+                                            } else {
+                                              handleUpdateOtherItem(item.id, 'componentType', val);
                                               handleUpdateOtherItem(item.id, 'isCustomType', false);
-                                              handleUpdateOtherItem(item.id, 'customComponentType', '');
-                                            }
-                                          }}
-                                          onBlur={() => {
-                                            if (item.customComponentType && item.customComponentType.trim()) {
-                                              commitOtherCustomType(item.id, item.customComponentType);
+                                              handleUpdateOtherItem(item.id, 'materialId', '');
+                                              handleUpdateOtherItem(item.id, 'materialName', '');
+                                              handleUpdateOtherItem(item.id, 'itemCode', '');
+                                              handleUpdateOtherItem(item.id, 'imageUrl', '');
+                                              handleUpdateOtherItem(item.id, 'availableStock', 0);
+                                              if (val === 'DORI' || val === 'ELASTIC' || val === 'TAPE' || val === 'LACE') {
+                                                handleUpdateOtherItem(item.id, 'unit', 'Mtr');
+                                              } else {
+                                                handleUpdateOtherItem(item.id, 'unit', 'Pcs');
+                                              }
                                             }
                                           }}
                                           style={{
                                             width: '100%',
                                             height: '36px',
+                                            minHeight: '36px',
                                             padding: '0 8px',
                                             borderRadius: '6px',
-                                            border: '1.5px solid #ea580c',
-                                            background: '#fff7ed',
+                                            border: !item.componentType ? '1.5px dashed #ea580c' : '1.5px solid #cbd5e1',
                                             fontSize: '12px',
                                             fontWeight: '700',
-                                            color: '#0f172a',
-                                            boxSizing: 'border-box'
-                                          }}
-                                          autoFocus
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => commitOtherCustomType(item.id, item.customComponentType)}
-                                          title="Save and add to list"
-                                          style={{
-                                            background: '#059669',
-                                            color: '#ffffff',
-                                            border: 'none',
-                                            borderRadius: '5px',
-                                            cursor: 'pointer',
-                                            padding: '0 10px',
-                                            height: '36px',
-                                            fontSize: '11px',
-                                            fontWeight: '800',
-                                            whiteSpace: 'nowrap',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '2px',
-                                            boxSizing: 'border-box'
+                                            background: !item.componentType ? '#fff7ed' : '#ffffff',
+                                            color: !item.componentType ? '#c2410c' : '#0f172a',
+                                            boxSizing: 'border-box',
+                                            cursor: 'pointer'
                                           }}
                                         >
-                                          ✓ Add
-                                        </button>
+                                          {otherComponentTypeOptions.map(opt => (
+                                            <option
+                                              key={opt.value}
+                                              value={opt.value}
+                                              style={{
+                                                fontWeight: opt.value.startsWith('__') ? '600' : '700',
+                                                color: opt.value === '__custom__' ? '#c2410c' : opt.value === '__manage__' ? '#475569' : '#0f172a'
+                                              }}
+                                            >
+                                              {opt.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      )}
+                                    </div>
+
+                                    {/* Row 2: Searchable Material Dropdown OR Manual Entry OR Selected Material Card */}
+                                    {item.entryMode === 'manual' ? (
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                          <input
+                                            type="text"
+                                            placeholder="✏️ Type Material Name (e.g. 5mm White Dori)..."
+                                            value={item.materialName || ''}
+                                            onChange={(e) => handleUpdateOtherItem(item.id, 'materialName', e.target.value)}
+                                            style={{
+                                              flex: 1,
+                                              height: '32px',
+                                              padding: '0 8px',
+                                              borderRadius: '6px',
+                                              border: '1.5px solid #ea580c',
+                                              background: '#fff7ed',
+                                              fontSize: '12px',
+                                              fontWeight: '700',
+                                              color: '#0f172a',
+                                              boxSizing: 'border-box'
+                                            }}
+                                            autoFocus
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              handleUpdateOtherItem(item.id, 'entryMode', 'choose');
+                                              handleUpdateOtherItem(item.id, 'materialName', '');
+                                              handleUpdateOtherItem(item.id, 'materialId', '');
+                                              handleUpdateOtherItem(item.id, 'itemCode', '');
+                                            }}
+                                            title="Switch back to Store Inventory"
+                                            style={{
+                                              padding: '0 8px',
+                                              height: '32px',
+                                              fontSize: '10.5px',
+                                              borderRadius: '5px',
+                                              border: '1.5px solid #cbd5e1',
+                                              background: '#ffffff',
+                                              color: '#0284c7',
+                                              cursor: 'pointer',
+                                              fontWeight: '700',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                          >
+                                            📋 Choose Stock
+                                          </button>
+                                        </div>
+                                        <div style={{ display: 'flex', gap: '4px' }}>
+                                          <input
+                                            type="text"
+                                            placeholder="Color / Shade (optional)"
+                                            value={item.color || ''}
+                                            onChange={(e) => handleUpdateOtherItem(item.id, 'color', e.target.value)}
+                                            style={{
+                                              flex: 1,
+                                              padding: '4px 6px',
+                                              borderRadius: '4px',
+                                              border: '1px solid #cbd5e1',
+                                              fontSize: '11px',
+                                              background: '#ffffff',
+                                              boxSizing: 'border-box'
+                                            }}
+                                          />
+                                          <input
+                                            type="text"
+                                            placeholder="Item Code (optional)"
+                                            value={item.itemCode || ''}
+                                            onChange={(e) => handleUpdateOtherItem(item.id, 'itemCode', e.target.value)}
+                                            style={{
+                                              flex: 1,
+                                              padding: '4px 6px',
+                                              borderRadius: '4px',
+                                              border: '1px solid #cbd5e1',
+                                              fontSize: '11px',
+                                              background: '#ffffff',
+                                              boxSizing: 'border-box'
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    ) : item.materialId ? (
+                                      <div style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        background: '#f8fafc',
+                                        border: '1px solid #cbd5e1',
+                                        borderRadius: '6px',
+                                        padding: '4px 8px',
+                                        gap: '8px'
+                                      }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                                          {photoUrl ? (
+                                            <img
+                                              src={photoUrl}
+                                              alt={item.materialName}
+                                              style={{ width: '28px', height: '28px', borderRadius: '4px', objectFit: 'cover', border: '1px solid #cbd5e1' }}
+                                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                            />
+                                          ) : (
+                                            <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', flexShrink: 0 }}>
+                                              <Package size={14} />
+                                            </div>
+                                          )}
+                                          <div style={{ minWidth: 0, flex: 1 }}>
+                                            <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                              {item.materialName}
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                              {item.itemCode && (
+                                                <span style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px', fontFamily: 'monospace', fontWeight: '700' }}>
+                                                  {item.itemCode}
+                                                </span>
+                                              )}
+                                              {(item.brand || getMaterialBrand(item)) && (
+                                                <span style={{ fontSize: '10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
+                                                  🏢 {item.brand || getMaterialBrand(item)}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </div>
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            handleUpdateOtherItem(item.id, 'isCustomType', false);
-                                            handleUpdateOtherItem(item.id, 'customComponentType', '');
-                                            handleUpdateOtherItem(item.id, 'componentType', allOtherComponentTypes[0] || 'DORI');
+                                            handleUpdateOtherItem(item.id, 'materialId', '');
+                                            handleUpdateOtherItem(item.id, 'materialName', '');
+                                            handleUpdateOtherItem(item.id, 'itemCode', '');
+                                            handleUpdateOtherItem(item.id, 'imageUrl', '');
+                                            handleUpdateOtherItem(item.id, 'availableStock', 0);
                                           }}
-                                          title="Cancel"
+                                          title="Change material"
                                           style={{
-                                            background: '#f1f5f9',
+                                            fontSize: '10.5px',
+                                            padding: '2px 6px',
+                                            borderRadius: '4px',
                                             border: '1px solid #cbd5e1',
-                                            borderRadius: '5px',
+                                            background: '#ffffff',
+                                            color: '#0284c7',
                                             cursor: 'pointer',
-                                            padding: '0 8px',
+                                            fontWeight: '700',
+                                            flexShrink: 0
+                                          }}
+                                        >
+                                          Change
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <SearchableMaterialDropdown
+                                            materials={materials}
+                                            value={item.materialId}
+                                            componentType={item.isCustomType ? (item.customComponentType || '') : item.componentType}
+                                            onChange={(matId) => handleSelectOtherRowMaterial(item.id, matId)}
+                                            onSwitchToManual={() => {
+                                              handleUpdateOtherItem(item.id, 'entryMode', 'manual');
+                                              handleUpdateOtherItem(item.id, 'materialId', '');
+                                              handleUpdateOtherItem(item.id, 'availableStock', 0);
+                                            }}
+                                            placeholder={item.componentType ? `🔍 Select ${item.componentType}...` : "⚠️ Choose Category / Component First..."}
+                                          />
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            handleUpdateOtherItem(item.id, 'entryMode', 'manual');
+                                            handleUpdateOtherItem(item.id, 'materialId', '');
+                                            handleUpdateOtherItem(item.id, 'availableStock', 0);
+                                          }}
+                                          title="Type custom material manually"
+                                          style={{
+                                            padding: '0 10px',
                                             height: '36px',
-                                            fontSize: '12px',
-                                            color: '#64748b',
+                                            fontSize: '11px',
+                                            borderRadius: '6px',
+                                            border: '1.5px dashed #ea580c',
+                                            background: '#fff7ed',
+                                            color: '#c2410c',
+                                            cursor: 'pointer',
+                                            fontWeight: '700',
+                                            whiteSpace: 'nowrap',
+                                            flexShrink: 0,
                                             display: 'flex',
                                             alignItems: 'center',
-                                            justifyContent: 'center',
+                                            gap: '4px',
                                             boxSizing: 'border-box'
                                           }}
                                         >
-                                          ✕
+                                          ✏️ Manual
                                         </button>
                                       </div>
-                                      <span style={{ fontSize: '10px', color: '#ea580c', fontWeight: '600' }}>
-                                        ↵ Enter or click ✓ Add to save
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <select
-                                      value={item.componentType}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (val === '__custom__') {
-                                          handleUpdateOtherItem(item.id, { isCustomType: true, customComponentType: '' });
-                                        } else if (val === '__manage__') {
-                                          setShowManageOtherTypesModal(true);
-                                        } else {
-                                          handleUpdateOtherItem(item.id, 'componentType', val);
-                                          handleUpdateOtherItem(item.id, 'isCustomType', false);
-                                          handleUpdateOtherItem(item.id, 'materialId', '');
-                                          handleUpdateOtherItem(item.id, 'materialName', '');
-                                          handleUpdateOtherItem(item.id, 'itemCode', '');
-                                          handleUpdateOtherItem(item.id, 'imageUrl', '');
-                                          handleUpdateOtherItem(item.id, 'availableStock', 0);
-                                          if (val === 'DORI' || val === 'ELASTIC' || val === 'TAPE' || val === 'LACE') {
-                                            handleUpdateOtherItem(item.id, 'unit', 'Mtr');
-                                          } else {
-                                            handleUpdateOtherItem(item.id, 'unit', 'Pcs');
-                                          }
-                                        }
-                                      }}
-                                      style={{
-                                        width: '100%',
-                                        height: '36px',
-                                        minHeight: '36px',
-                                        padding: '0 8px',
-                                        borderRadius: '6px',
-                                        border: !item.componentType ? '1.5px dashed #ea580c' : '1.5px solid #cbd5e1',
-                                        fontSize: '12px',
-                                        fontWeight: '700',
-                                        background: !item.componentType ? '#fff7ed' : '#ffffff',
-                                        color: !item.componentType ? '#c2410c' : '#0f172a',
-                                        boxSizing: 'border-box',
-                                        cursor: 'pointer'
-                                      }}
-                                    >
-                                      {otherComponentTypeOptions.map(opt => (
-                                        <option
-                                          key={opt.value}
-                                          value={opt.value}
-                                          style={{
-                                            fontWeight: opt.value.startsWith('__') ? '600' : '700',
-                                            color: opt.value === '__custom__' ? '#c2410c' : opt.value === '__manage__' ? '#475569' : '#0f172a'
-                                          }}
-                                        >
-                                          {opt.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  )}
-                                </div>
-
-                                {/* Row 2: Searchable Material Dropdown OR Manual Entry OR Selected Material Card */}
-                                {item.entryMode === 'manual' ? (
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                      <input
-                                        type="text"
-                                        placeholder="✏️ Type Material Name (e.g. 5mm White Dori)..."
-                                        value={item.materialName || ''}
-                                        onChange={(e) => handleUpdateOtherItem(item.id, 'materialName', e.target.value)}
-                                        style={{
-                                          flex: 1,
-                                          height: '32px',
-                                          padding: '0 8px',
-                                          borderRadius: '6px',
-                                          border: '1.5px solid #ea580c',
-                                          background: '#fff7ed',
-                                          fontSize: '12px',
-                                          fontWeight: '700',
-                                          color: '#0f172a',
-                                          boxSizing: 'border-box'
-                                        }}
-                                        autoFocus
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          handleUpdateOtherItem(item.id, 'entryMode', 'choose');
-                                          handleUpdateOtherItem(item.id, 'materialName', '');
-                                          handleUpdateOtherItem(item.id, 'materialId', '');
-                                          handleUpdateOtherItem(item.id, 'itemCode', '');
-                                        }}
-                                        title="Switch back to Store Inventory"
-                                        style={{
-                                          padding: '0 8px',
-                                          height: '32px',
-                                          fontSize: '10.5px',
-                                          borderRadius: '5px',
-                                          border: '1.5px solid #cbd5e1',
-                                          background: '#ffffff',
-                                          color: '#0284c7',
-                                          cursor: 'pointer',
-                                          fontWeight: '700',
-                                          whiteSpace: 'nowrap'
-                                        }}
-                                      >
-                                        📋 Choose Stock
-                                      </button>
-                                    </div>
-                                    <div style={{ display: 'flex', gap: '4px' }}>
-                                      <input
-                                        type="text"
-                                        placeholder="Color / Shade (optional)"
-                                        value={item.color || ''}
-                                        onChange={(e) => handleUpdateOtherItem(item.id, 'color', e.target.value)}
-                                        style={{
-                                          flex: 1,
-                                          padding: '4px 6px',
-                                          borderRadius: '4px',
-                                          border: '1px solid #cbd5e1',
-                                          fontSize: '11px',
-                                          background: '#ffffff',
-                                          boxSizing: 'border-box'
-                                        }}
-                                      />
-                                      <input
-                                        type="text"
-                                        placeholder="Item Code (optional)"
-                                        value={item.itemCode || ''}
-                                        onChange={(e) => handleUpdateOtherItem(item.id, 'itemCode', e.target.value)}
-                                        style={{
-                                          flex: 1,
-                                          padding: '4px 6px',
-                                          borderRadius: '4px',
-                                          border: '1px solid #cbd5e1',
-                                          fontSize: '11px',
-                                          background: '#ffffff',
-                                          boxSizing: 'border-box'
-                                        }}
-                                      />
-                                    </div>
+                                    )}
                                   </div>
-                                ) : item.materialId ? (
-                                  <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    background: '#f8fafc',
-                                    border: '1px solid #cbd5e1',
-                                    borderRadius: '6px',
-                                    padding: '4px 8px',
-                                    gap: '8px'
-                                  }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                                      {photoUrl ? (
-                                        <img
-                                          src={photoUrl}
-                                          alt={item.materialName}
-                                          style={{ width: '28px', height: '28px', borderRadius: '4px', objectFit: 'cover', border: '1px solid #cbd5e1' }}
-                                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                        />
-                                      ) : (
-                                        <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', flexShrink: 0 }}>
-                                          <Package size={14} />
-                                        </div>
-                                      )}
-                                      <div style={{ minWidth: 0, flex: 1 }}>
-                                        <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                          {item.materialName}
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
-                                          {item.itemCode && (
-                                            <span style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px', fontFamily: 'monospace', fontWeight: '700' }}>
-                                              {item.itemCode}
-                                            </span>
-                                          )}
-                                          {(item.brand || getMaterialBrand(item)) && (
-                                            <span style={{ fontSize: '10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
-                                              🏢 {item.brand || getMaterialBrand(item)}
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handleUpdateOtherItem(item.id, 'materialId', '');
-                                        handleUpdateOtherItem(item.id, 'materialName', '');
-                                        handleUpdateOtherItem(item.id, 'itemCode', '');
-                                        handleUpdateOtherItem(item.id, 'imageUrl', '');
-                                        handleUpdateOtherItem(item.id, 'availableStock', 0);
-                                      }}
-                                      title="Change material"
-                                      style={{
-                                        fontSize: '10.5px',
-                                        padding: '2px 6px',
-                                        borderRadius: '4px',
-                                        border: '1px solid #cbd5e1',
-                                        background: '#ffffff',
-                                        color: '#0284c7',
-                                        cursor: 'pointer',
-                                        fontWeight: '700',
-                                        flexShrink: 0
-                                      }}
-                                    >
-                                      Change
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                      <SearchableMaterialDropdown
-                                        materials={materials}
-                                        value={item.materialId}
-                                        componentType={item.isCustomType ? (item.customComponentType || '') : item.componentType}
-                                        onChange={(matId) => handleSelectOtherRowMaterial(item.id, matId)}
-                                        onSwitchToManual={() => {
-                                          handleUpdateOtherItem(item.id, 'entryMode', 'manual');
-                                          handleUpdateOtherItem(item.id, 'materialId', '');
-                                          handleUpdateOtherItem(item.id, 'availableStock', 0);
-                                        }}
-                                        placeholder={item.componentType ? `🔍 Select ${item.componentType}...` : "⚠️ Choose Category / Component First..."}
-                                      />
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handleUpdateOtherItem(item.id, 'entryMode', 'manual');
-                                        handleUpdateOtherItem(item.id, 'materialId', '');
-                                        handleUpdateOtherItem(item.id, 'availableStock', 0);
-                                      }}
-                                      title="Type custom material manually"
-                                      style={{
-                                        padding: '0 10px',
-                                        height: '36px',
-                                        fontSize: '11px',
-                                        borderRadius: '6px',
-                                        border: '1.5px dashed #ea580c',
-                                        background: '#fff7ed',
-                                        color: '#c2410c',
-                                        cursor: 'pointer',
-                                        fontWeight: '700',
-                                        whiteSpace: 'nowrap',
-                                        flexShrink: 0,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '4px',
-                                        boxSizing: 'border-box'
-                                      }}
-                                    >
-                                      ✏️ Manual
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
+                                </td>
 
                                 {/* Current Stock */}
                                 <td style={{ verticalAlign: 'middle', padding: '10px 8px', textAlign: 'center' }}>
@@ -6708,1527 +6756,1543 @@ export default function ElasticIssueView({
                       background: '#f8fafc',
                       border: '1px solid #e2e8f0'
                     }}>
-                    {/* BONE POCKETING SPECIFICATION CARD */}
-                    {materialMode === 'bone' && (
-                      <div style={{
-                        padding: '18px 20px',
-                        borderRadius: '14px',
-                        background: 'linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%)',
-                        border: '2px solid #38bdf8',
-                        boxShadow: '0 4px 16px rgba(2, 132, 199, 0.09)'
-                      }}>
-                        {/* Card Header with Dual-Mode Toggle */}
+                      {/* BONE POCKETING SPECIFICATION CARD */}
+                      {materialMode === 'bone' && (
                         <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          marginBottom: '14px',
-                          flexWrap: 'wrap',
-                          gap: '10px'
+                          padding: '18px 20px',
+                          borderRadius: '14px',
+                          background: 'linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%)',
+                          border: '2px solid #38bdf8',
+                          boxShadow: '0 4px 16px rgba(2, 132, 199, 0.09)'
                         }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
-                            <div style={{
-                              width: '32px', height: '32px', borderRadius: '8px',
-                              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              color: '#ffffff', boxShadow: '0 2px 6px rgba(2, 132, 199, 0.35)'
-                            }}>
-                              <Package size={17} />
-                            </div>
-                            <div>
-                              <label style={{ fontSize: '13.5px', fontWeight: '800', color: '#0369a1', margin: 0, display: 'block', letterSpacing: '0.2px' }}>
-                                BONE / POCKETING SPECIFICATION
-                              </label>
-                              <span style={{ fontSize: '11px', color: '#0284c7' }}>
-                                Pick bone roll / pocketing from live stock or enter custom material name
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Dual Mode Toggle: Choose Material vs Add Manually */}
+                          {/* Card Header with Dual-Mode Toggle */}
                           <div style={{
                             display: 'flex',
                             alignItems: 'center',
-                            background: '#e0f2fe',
-                            padding: '3px',
-                            borderRadius: '8px',
-                            border: '1.5px solid #7dd3fc',
-                            gap: '3px'
+                            justifyContent: 'space-between',
+                            marginBottom: '14px',
+                            flexWrap: 'wrap',
+                            gap: '10px'
                           }}>
-                            <button
-                              type="button"
-                              onClick={() => setBoneEntryMode('choose')}
-                              style={{
-                                padding: '6px 14px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: boneEntryMode === 'choose' ? '#0284c7' : 'transparent',
-                                color: boneEntryMode === 'choose' ? '#ffffff' : '#0369a1',
-                                fontSize: '11.5px',
-                                fontWeight: '800',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                boxShadow: boneEntryMode === 'choose' ? '0 2px 6px rgba(2, 132, 199, 0.35)' : 'none',
-                                transition: 'all 0.15s ease'
-                              }}
-                            >
-                              <Box size={13} />
-                              📦 Choose Material ({boneMaterials.length})
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setBoneEntryMode('manual')}
-                              style={{
-                                padding: '6px 14px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: boneEntryMode === 'manual' ? '#0284c7' : 'transparent',
-                                color: boneEntryMode === 'manual' ? '#ffffff' : '#0369a1',
-                                fontSize: '11.5px',
-                                fontWeight: '800',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                boxShadow: boneEntryMode === 'manual' ? '0 2px 6px rgba(2, 132, 199, 0.35)' : 'none',
-                                transition: 'all 0.15s ease'
-                              }}
-                            >
-                              <Edit2 size={13} />
-                              ✍️ + Add Manually
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* 2-Column Specification Controls */}
-                        <div style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                          gap: '14px',
-                          background: '#ffffff',
-                          padding: '16px',
-                          borderRadius: '10px',
-                          border: '1px solid #bae6fd',
-                          boxShadow: '0 2px 8px rgba(2, 132, 199, 0.04)'
-                        }}>
-                          {/* Col 1: Material Selection */}
-                          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                                <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                                  1. {boneEntryMode === 'choose' ? 'CHOOSE BONE MATERIAL FROM INVENTORY:' : 'ENTER BONE MATERIAL NAME:'}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setBoneEntryMode(boneEntryMode === 'choose' ? 'manual' : 'choose')}
-                                  style={{
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: '#0284c7',
-                                    fontSize: '10px',
-                                    fontWeight: '700',
-                                    cursor: 'pointer',
-                                    textDecoration: 'underline',
-                                    padding: 0
-                                  }}
-                                >
-                                  {boneEntryMode === 'choose' ? '✍️ Type Custom Name' : '📋 Pick from Inventory'}
-                                </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                              <div style={{
+                                width: '32px', height: '32px', borderRadius: '8px',
+                                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                color: '#ffffff', boxShadow: '0 2px 6px rgba(2, 132, 199, 0.35)'
+                              }}>
+                                <Package size={17} />
                               </div>
-
-                              {boneEntryMode === 'choose' ? (
-                                <div>
-                                  <div style={{ marginBottom: '10px' }}>
-                                    <SearchableMaterialSelect
-                                      materials={boneMaterials}
-                                      value={selectedBoneMaterialId}
-                                      onChange={handleSelectBoneMaterial}
-                                      placeholder="🔍 Search & Choose Bone Material (with Photos)..."
-                                      themeColor="#0284c7"
-                                      componentHint="Bone"
-                                      onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
-                                      showCategoryFilter={false}
-                                    />
-                                  </div>
-
-                                  {/* Selected Material Card with Image Swatch */}
-                                  {currentBoneMaterial && (
-                                    <div style={{
-                                      display: 'flex',
-                                      gap: '10px',
-                                      alignItems: 'center',
-                                      background: '#f8fafc',
-                                      padding: '10px 12px',
-                                      borderRadius: '8px',
-                                      border: '1px solid #e2e8f0'
-                                    }}>
-                                      {(() => {
-                                        const rawImg = currentBoneMaterial.imageUrl || currentBoneMaterial.image || currentBoneMaterial.photo;
-                                        const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                        return cleanImg ? (
-                                          <img
-                                            src={cleanImg}
-                                            alt={currentBoneMaterial.name}
-                                            onClick={() => {
-                                              setPreviewPhotoUrl({
-                                                url: cleanImg,
-                                                title: currentBoneMaterial.name || boneMaterialName || 'Bone Material',
-                                                code: formatItemCode(currentBoneMaterial, null, materials),
-                                                stock: `${currentBoneMaterial.stock || 0} ${currentBoneMaterial.unit || 'Kg'}`,
-                                                location: currentBoneMaterial.location || ''
-                                              });
-                                            }}
-                                            style={{ width: '48px', height: '48px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #cbd5e1', cursor: 'zoom-in' }}
-                                            title="Click to view & zoom material photo"
-                                          />
-                                        ) : (
-                                          <div style={{ width: '48px', height: '48px', borderRadius: '6px', background: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7' }}>
-                                            <Package size={22} />
-                                          </div>
-                                        );
-                                      })()}
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                          {currentBoneMaterial.name}
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '3px', flexWrap: 'wrap' }}>
-                                          <span style={{ fontSize: '10.5px', background: '#e0f2fe', color: '#0369a1', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
-                                            ITEM CODE: {formatItemCode(currentBoneMaterial, null, materials)}
-                                          </span>
-                                          <span style={{ fontSize: '10.5px', background: (parseFloat(currentBoneMaterial.stock) > 0 ? '#dcfce7' : '#fee2e2'), color: (parseFloat(currentBoneMaterial.stock) > 0 ? '#166534' : '#991b1b'), padding: '1px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                            Stock: {currentBoneMaterial.stock} {currentBoneMaterial.unit || 'Kg/Roll'}
-                                          </span>
-                                          {currentBoneMaterial.location && (
-                                            <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>
-                                              📍 {currentBoneMaterial.location}
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              ) : (
-                                <div>
-                                  <input
-                                    type="text"
-                                    value={boneMaterialName}
-                                    onChange={(e) => setBoneMaterialName(e.target.value)}
-                                    placeholder="e.g. Bone Chinese 1.5 Inch (Beige)..."
-                                    style={{
-                                      width: '100%',
-                                      padding: '9px 12px',
-                                      borderRadius: '8px',
-                                      border: '1.5px solid #0284c7',
-                                      background: '#ffffff',
-                                      fontSize: '13px',
-                                      fontWeight: '700',
-                                      color: '#0f172a',
-                                      outline: 'none',
-                                      boxSizing: 'border-box'
-                                    }}
-                                  />
-                                  <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                                    Manually type the name of the bone / pocketing roll to issue.
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Col 2: Weight, Roll Count, and Summary */}
-                          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                            <div>
-                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: '6px' }}>
-                                2. ISSUE WEIGHT &amp; ROLL METRICS:
-                              </span>
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                                <div>
-                                  <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
-                                    TARGET WEIGHT (KG) <span style={{ color: '#ef4444' }}>*</span>
-                                  </label>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0.01"
-                                    value={boneWeightKg}
-                                    onChange={(e) => setBoneWeightKg(e.target.value)}
-                                    placeholder="e.g. 2.50"
-                                    style={{
-                                      width: '100%',
-                                      padding: '8px 10px',
-                                      borderRadius: '6px',
-                                      border: '1px solid #cbd5e1',
-                                      fontSize: '13px',
-                                      fontWeight: '800',
-                                      color: '#0369a1',
-                                      boxSizing: 'border-box'
-                                    }}
-                                  />
-                                </div>
-                                <div>
-                                  <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
-                                    ROLL COUNT (ROLLS)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={boneRollCount}
-                                    onChange={(e) => setBoneRollCount(e.target.value ? Number(e.target.value) : 1)}
-                                    placeholder="1"
-                                    style={{
-                                      width: '100%',
-                                      padding: '8px 10px',
-                                      borderRadius: '6px',
-                                      border: '1px solid #cbd5e1',
-                                      fontSize: '13px',
-                                      fontWeight: '800',
-                                      color: '#0369a1',
-                                      boxSizing: 'border-box'
-                                    }}
-                                  />
-                                </div>
-                              </div>
-
-                              <div style={{ marginTop: '10px' }}>
-                                <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
-                                  WIDTH / SPECIFICATION
+                              <div>
+                                <label style={{ fontSize: '13.5px', fontWeight: '800', color: '#0369a1', margin: 0, display: 'block', letterSpacing: '0.2px' }}>
+                                  BONE / POCKETING SPECIFICATION
                                 </label>
-                                <select
-                                  value={boneWidth}
-                                  onChange={(e) => setBoneWidth(e.target.value)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '7px 10px',
-                                    borderRadius: '6px',
-                                    border: '1px solid #cbd5e1',
-                                    fontSize: '12px',
-                                    fontWeight: '700',
-                                    color: '#0f172a',
-                                    background: '#ffffff',
-                                    boxSizing: 'border-box'
-                                  }}
-                                >
-                                  <option value="1.5 Inch (Standard)">1.5 Inch (Standard)</option>
-                                  <option value="1 Inch">1 Inch</option>
-                                  <option value="1.25 Inch">1.25 Inch</option>
-                                  <option value="1.75 Inch">1.75 Inch</option>
-                                  <option value="2 Inch">2 Inch</option>
-                                  <option value="Custom">Custom Width</option>
-                                </select>
+                                <span style={{ fontSize: '11px', color: '#0284c7' }}>
+                                  Pick bone roll / pocketing from live stock or enter custom material name
+                                </span>
                               </div>
                             </div>
 
-                            {/* Real-time Summary Badge */}
+                            {/* Dual Mode Toggle: Choose Material vs Add Manually */}
                             <div style={{
-                              marginTop: '12px',
-                              padding: '10px 12px',
-                              borderRadius: '8px',
-                              background: '#e0f2fe',
-                              border: '1px solid #bae6fd',
                               display: 'flex',
                               alignItems: 'center',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: '6px'
+                              background: '#e0f2fe',
+                              padding: '3px',
+                              borderRadius: '8px',
+                              border: '1.5px solid #7dd3fc',
+                              gap: '3px'
                             }}>
-                              <span style={{ fontSize: '11px', fontWeight: '800', color: '#0369a1' }}>
-                                📦 ISSUE SUMMARY:
-                              </span>
-                              <span style={{ fontSize: '12px', fontWeight: '900', color: '#0284c7' }}>
-                                {boneWeightKg || '2.50'} Kg &bull; {boneRollCount || 1} Roll(s) &bull; {boneMaterialName || 'Bone Pocketing'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* ELASTIC INPUT: WITHOUT BOM DIRECT PIECE DIVISION BY INCH DIVISOR */}
-                    {withoutLotActive && (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                      <div style={{
-                        padding: '14px 16px',
-                        borderRadius: '10px',
-                        background: '#ecfdf5',
-                        border: '1.5px solid #86efac',
-                        boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
-                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
-                            ELASTIC ALLOCATION
-                          </label>
-                          <span style={{ fontSize: '11px', background: '#dcfce7', color: '#047857', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
-                            Selected: {effectiveWidth} &bull; Rule: Pcs ÷ {effectiveDivisor}
-                          </span>
-                        </div>
-
-                        <div style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                          gap: '12px',
-                          background: '#ffffff',
-                          padding: '12px 14px',
-                          borderRadius: '8px',
-                          border: '1px solid #bbf7d0',
-                          alignItems: 'center'
-                        }}>
-                          {/* 1. Pieces Input */}
-                          <div>
-                            <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                              1. ENTER / VERIFY PIECES:
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="number"
-                                min="1"
-                                value={issuePcs}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setIssuePcs(val === '' ? '' : Math.max(1, parseInt(val, 10) || 1));
-                                }}
-                                placeholder="Enter Pcs..."
+                              <button
+                                type="button"
+                                onClick={() => setBoneEntryMode('choose')}
                                 style={{
-                                  width: '100%', boxSizing: 'border-box', padding: '8px 12px', borderRadius: '6px',
-                                  border: '1.5px solid #059669', fontSize: '15px', fontWeight: '800',
-                                  color: '#0f172a', background: '#f8fafc', outline: 'none'
-                                }}
-                              />
-                              <span style={{ fontSize: '12px', fontWeight: '800', color: '#047857' }}>Pcs</span>
-                            </div>
-                          </div>
-
-                          {/* 2. Inch Width & Divisor (Editable) */}
-                          <div style={{ textAlign: 'center', borderLeft: '1px dashed #cbd5e1', borderRight: '1px dashed #cbd5e1', padding: '0 8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', marginBottom: '3px' }}>
-                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b' }}>
-                                2. INCH DIVISOR ({effectiveWidth}):
-                              </span>
-                              <span style={{ fontSize: '9px', background: '#dcfce7', color: '#047857', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
-                                Editable
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', margin: '3px 0' }}>
-                              <span style={{ fontSize: '20px', fontWeight: '900', color: '#047857', lineHeight: '1' }}>÷</span>
-                              <input
-                                type="number"
-                                min="1"
-                                step="any"
-                                value={customDivisor !== '' ? customDivisor : defaultElasticDivisor}
-                                onChange={(e) => setCustomDivisor(e.target.value)}
-                                title="Click to edit divisor number directly (e.g. 25, 23, 20...)"
-                                style={{
-                                  width: '68px',
-                                  boxSizing: 'border-box',
-                                  padding: '3px 6px',
+                                  padding: '6px 14px',
                                   borderRadius: '6px',
-                                  border: '2px solid #059669',
-                                  background: '#ffffff',
-                                  fontSize: '18px',
-                                  fontWeight: '900',
-                                  color: '#047857',
-                                  textAlign: 'center',
-                                  outline: 'none',
-                                  boxShadow: '0 2px 6px rgba(5, 150, 105, 0.15)'
+                                  border: 'none',
+                                  background: boneEntryMode === 'choose' ? '#0284c7' : 'transparent',
+                                  color: boneEntryMode === 'choose' ? '#ffffff' : '#0369a1',
+                                  fontSize: '11.5px',
+                                  fontWeight: '800',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  boxShadow: boneEntryMode === 'choose' ? '0 2px 6px rgba(2, 132, 199, 0.35)' : 'none',
+                                  transition: 'all 0.15s ease'
                                 }}
-                              />
-                              <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs / Roll</span>
-                            </div>
-                            <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', marginTop: '4px' }}>
-                              {[
-                                { label: '1 Inch', div: 25 },
-                                { label: '1.5 Inch', div: 23 },
-                                { label: '2 Inch', div: 23 }
-                              ].map(item => {
-                                const isSelected = effectiveWidth.includes(item.label) && Number(effectiveDivisor) === item.div;
-                                return (
-                                  <button
-                                    key={item.label}
-                                    type="button"
-                                    onClick={() => {
-                                      setElasticWidth(item.label);
-                                      setCustomDivisor(String(item.div));
-                                    }}
-                                    style={{
-                                      padding: '1px 6px',
-                                      fontSize: '9.5px',
-                                      fontWeight: '800',
-                                      borderRadius: '4px',
-                                      border: isSelected ? '1px solid #059669' : '1px solid #cbd5e1',
-                                      background: isSelected ? '#dcfce7' : '#f8fafc',
-                                      color: isSelected ? '#047857' : '#64748b',
-                                      cursor: 'pointer'
-                                    }}
-                                  >
-                                    {item.label} (÷{item.div})
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
+                              >
+                                <Box size={13} />
+                                <span>Choose Material ({boneMaterials.length})</span>
+                              </button>
 
-                          {/* 3. Result Amount to Issue */}
-                          <div style={{ textAlign: 'right' }}>
-                            <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#047857', display: 'block', marginBottom: '4px' }}>
-                              3. TOTAL ROLLS TO ISSUE:
-                            </span>
-                            <div style={{ fontSize: '22px', fontWeight: '900', color: '#047857', lineHeight: '1.1' }}>
-                              {Math.ceil(parseInt(issuePcs || lotDetails?.quantity || 0, 10) / effectiveDivisor)} <span style={{ fontSize: '14px', fontWeight: '800' }}>Roll(s)</span>
-                            </div>
-                            <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginTop: '3px' }}>
-                              ({parseInt(issuePcs || lotDetails?.quantity || 0, 10)} ÷ {effectiveDivisor} = {(parseInt(issuePcs || lotDetails?.quantity || 0, 10) / effectiveDivisor).toFixed(2)} Rolls)
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* ELASTIC INPUT (WITH BOM STANDARD MODE) */}
-                    {!withoutLotActive && (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                      <div style={{
-                        padding: '14px',
-                        borderRadius: '10px',
-                        background: '#ffffff',
-                        border: '1.5px solid #86efac',
-                        boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
-                      }}>
-                        <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
-                            ELASTIC SIZE INPUT
-                          </span>
-                          <span style={{ fontSize: '11px', background: '#dcfce7', color: '#059669', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
-                            Formula: {String(elasticUnit).toLowerCase() === 'cm' ? '÷ 100' : String(elasticUnit).toLowerCase() === 'mtr' ? '× 1' : String(elasticUnit).toLowerCase() === 'yard' ? '× 0.9144' : '× 0.0254'}
-                          </span>
-                        </label>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '8px', alignItems: 'center' }}>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            value={elasticSizeInput}
-                            onChange={(e) => setElasticSizeInput(e.target.value)}
-                            placeholder="e.g. 50"
-                            style={{
-                              width: '100%', boxSizing: 'border-box', padding: '10px 14px', borderRadius: '8px',
-                              border: '1.5px solid #059669', fontSize: '16px', fontWeight: '800',
-                              color: '#0f172a', background: '#ffffff', outline: 'none'
-                            }}
-                          />
-                          <SmartSelectWithManual
-                            value={elasticUnit}
-                            onChange={setElasticUnit}
-                            options={[
-                              { label: 'Inch (×0.0254)', value: 'inch' },
-                              { label: 'CM (÷100)', value: 'cm' },
-                              { label: 'Mtr (×1)', value: 'mtr' },
-                              { label: 'Yard (×0.9144)', value: 'yard' },
-                              { label: 'MM (÷1000)', value: 'mm' }
-                            ]}
-                            placeholder="Unit"
-                            manualPlaceholder="e.g. inch"
-                            manualLabel="+ Manual Unit"
-                            unitMode={true}
-                            icon="ruler"
-                            theme="emerald"
-                          />
-                        </div>
-
-                        {/* Elastic Presets */}
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' }}>
-                          {[
-                            { label: '50 Inch (1.27m)', size: '50', u: 'inch' },
-                            { label: '32 Inch (0.81m)', size: '32', u: 'inch' },
-                            { label: '40 Inch (1.02m)', size: '40', u: 'inch' }
-                          ].map(p => (
-                            <button
-                              key={p.label}
-                              type="button"
-                              onClick={() => {
-                                setElasticSizeInput(p.size);
-                                setElasticUnit(p.u);
-                              }}
-                              style={{
-                                padding: '4px 9px', borderRadius: '6px',
-                                border: elasticSizeInput === p.size && elasticUnit === p.u ? '1.5px solid #059669' : '1px solid #cbd5e1',
-                                background: elasticSizeInput === p.size && elasticUnit === p.u ? '#dcfce7' : '#ffffff',
-                                color: elasticSizeInput === p.size && elasticUnit === p.u ? '#059669' : '#475569',
-                                fontSize: '11px', fontWeight: '700', cursor: 'pointer'
-                              }}
-                            >
-                              {p.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* TAPE CONSUMPTION (DIRECT PIECES ÷ 45 RULE - NO SIZE INPUT) */}
-                    {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
-                      <div style={{
-                        padding: '14px 16px',
-                        borderRadius: '10px',
-                        background: '#eff6ff',
-                        border: '1.5px solid #93c5fd',
-                        boxShadow: '0 2px 6px rgba(37, 99, 235, 0.06)'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
-                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6' }}></span>
-                            TAPE ALLOCATION (DIRECT PIECES ÷ 45)
-                          </label>
-                          <span style={{ fontSize: '11px', background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
-                            Formula: Issue Pcs ÷ 45 = Total Tape Rolls
-                          </span>
-                        </div>
-
-                        <div style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                          gap: '12px',
-                          background: '#ffffff',
-                          padding: '12px 14px',
-                          borderRadius: '8px',
-                          border: '1px solid #bfdbfe',
-                          alignItems: 'center'
-                        }}>
-                          {/* 1. Pieces Input */}
-                          <div>
-                            <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                              1. ENTER / VERIFY PIECES:
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="number"
-                                min="1"
-                                value={issuePcs}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setIssuePcs(val === '' ? '' : Math.max(1, parseInt(val, 10) || 1));
-                                }}
-                                placeholder="Enter Pcs..."
+                              <button
+                                type="button"
+                                onClick={() => setBoneEntryMode('manual')}
                                 style={{
-                                  width: '100%', boxSizing: 'border-box', padding: '8px 12px', borderRadius: '6px',
-                                  border: '1.5px solid #3b82f6', fontSize: '15px', fontWeight: '800',
-                                  color: '#0f172a', background: '#f8fafc', outline: 'none'
-                                }}
-                              />
-                              <span style={{ fontSize: '12px', fontWeight: '800', color: '#1e40af' }}>Pcs</span>
-                            </div>
-                          </div>
-
-                          {/* 2. Divisor 45 (Editable) */}
-                          <div style={{ textAlign: 'center', borderLeft: '1px dashed #cbd5e1', borderRight: '1px dashed #cbd5e1', padding: '0 8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', marginBottom: '3px' }}>
-                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b' }}>
-                                2. STANDARD DIVISOR:
-                              </span>
-                              <span style={{ fontSize: '9px', background: '#dbeafe', color: '#1d4ed8', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
-                                Editable
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', margin: '3px 0' }}>
-                              <span style={{ fontSize: '20px', fontWeight: '900', color: '#1d4ed8', lineHeight: '1' }}>÷</span>
-                              <input
-                                type="number"
-                                min="2"
-                                step="any"
-                                value={tapeDivisor !== '' && Number(tapeDivisor) > 1 ? tapeDivisor : 45}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setTapeDivisor(val);
-                                }}
-                                title="Click to edit tape divisor (Standard: 45 pcs per roll)"
-                                style={{
-                                  width: '68px',
-                                  boxSizing: 'border-box',
-                                  padding: '3px 6px',
+                                  padding: '6px 14px',
                                   borderRadius: '6px',
-                                  border: '2px solid #2563eb',
-                                  background: '#ffffff',
-                                  fontSize: '18px',
-                                  fontWeight: '900',
-                                  color: '#1d4ed8',
-                                  textAlign: 'center',
-                                  outline: 'none',
-                                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.15)'
+                                  border: 'none',
+                                  background: boneEntryMode === 'manual' ? '#0284c7' : 'transparent',
+                                  color: boneEntryMode === 'manual' ? '#ffffff' : '#0369a1',
+                                  fontSize: '11.5px',
+                                  fontWeight: '800',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  boxShadow: boneEntryMode === 'manual' ? '0 2px 6px rgba(2, 132, 199, 0.35)' : 'none',
+                                  transition: 'all 0.15s ease'
                                 }}
-                              />
-                              <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs / Roll</span>
-                            </div>
-                            <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', marginTop: '4px' }}>
-                              {[
-                                { label: '÷ 45 (Std)', val: '45' },
-                                { label: '÷ 40', val: '40' },
-                                { label: '÷ 50', val: '50' }
-                              ].map(p => {
-                                const isSel = (tapeDivisor === p.val || (p.val === '45' && (!tapeDivisor || tapeDivisor === '45' || Number(tapeDivisor) <= 1)));
-                                return (
-                                  <button
-                                    key={p.val}
-                                    type="button"
-                                    onClick={() => setTapeDivisor(p.val)}
-                                    style={{
-                                      padding: '1px 5px',
-                                      fontSize: '9.5px',
-                                      fontWeight: '800',
-                                      borderRadius: '3px',
-                                      border: isSel ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                                      background: isSel ? '#dbeafe' : '#f8fafc',
-                                      color: isSel ? '#1d4ed8' : '#64748b',
-                                      cursor: 'pointer'
-                                    }}
-                                  >
-                                    {p.label}
-                                  </button>
-                                );
-                              })}
+                              >
+                                <Edit2 size={13} />
+                                <span>+ Add Manually</span>
+                              </button>
                             </div>
                           </div>
 
-                          {/* 3. Result Amount to Issue */}
-                          <div style={{ textAlign: 'right' }}>
-                            <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#1e40af', display: 'block', marginBottom: '4px' }}>
-                              3. TAPE AMOUNT TO ISSUE:
-                            </span>
-                            {(() => {
-                              const currentTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
-                              const tapePcsNum = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
-                              const rollsToIssue = Math.ceil(tapePcsNum / currentTapeDiv);
-                              const exactDec = (tapePcsNum / currentTapeDiv).toFixed(2);
-                              return (
-                                <>
-                                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#1d4ed8', lineHeight: '1.1' }}>
-                                    {rollsToIssue} <span style={{ fontSize: '14px', fontWeight: '800' }}>Roll(s)</span>
-                                  </div>
-                                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginTop: '3px' }}>
-                                    ({tapePcsNum} ÷ {currentTapeDiv} = {exactDec} Rolls)
-                                  </div>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                          {/* 2-Column Specification Controls */}
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                            gap: '16px',
+                            background: '#ffffff',
+                            padding: '16px',
+                            borderRadius: '10px',
+                            border: '1px solid #bae6fd',
+                            boxShadow: '0 2px 8px rgba(2, 132, 199, 0.04)'
+                          }}>
+                            {/* Col 1: Material Selection */}
+                            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                              <div>
+                                <div style={{ marginBottom: '8px' }}>
+                                  <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                                    1. {boneEntryMode === 'choose' ? 'CHOOSE BONE MATERIAL FROM INVENTORY' : 'ENTER BONE MATERIAL NAME'}
+                                  </span>
+                                </div>
 
-                  {/* EXACT BREAKDOWN TABLE: ELASTIC, TAPE & BONE */}
-                  <div style={{ marginTop: '16px', overflowX: 'auto', borderRadius: '10px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
-                      <thead>
-                        <tr style={{ background: '#0f172a', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
-                          <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', minWidth: '290px' }}>Material (Editable & Mapped)</th>
-                          <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Input</th>
-                          <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'center' }}>Conversion Formula</th>
-                          <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Per Pc (In Mtr)</th>
-                          <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Pcs</th>
-                          <th style={{ padding: '10px 14px', textAlign: 'right' }}>Total Requirement</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(() => {
-                          const effPcs = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
-                          const ePerPc = parseFloat(calcResult.elasticPerPcMtr || (elasticUnit === 'cm' ? (parseFloat(elasticSizeInput) || 0) / 100 : (parseFloat(elasticSizeInput) || 0) * 0.0254).toFixed(4)) || 0;
-                          const eTotal = parseFloat((ePerPc * effPcs).toFixed(4));
+                                {boneEntryMode === 'choose' ? (
+                                  <div>
+                                    <div style={{ marginBottom: '10px' }}>
+                                      <SearchableMaterialSelect
+                                        materials={boneMaterials}
+                                        value={selectedBoneMaterialId}
+                                        onChange={handleSelectBoneMaterial}
+                                        placeholder="🔍 Search & Choose Bone Material (with Photos)..."
+                                        themeColor="#0284c7"
+                                        componentHint="Bone"
+                                        onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
+                                        showCategoryFilter={false}
+                                      />
+                                    </div>
 
-                          const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
-                          const tapeExactRolls = effPcs > 0 ? parseFloat((effPcs / effTapeDiv).toFixed(2)) : 0;
-                          const tapeCalculatedRolls = effPcs > 0 ? Math.ceil(effPcs / effTapeDiv) : 0;
-
-                          return (
-                            <>
-                              {/* ELASTIC ROW */}
-                              {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                                <tr style={{ background: '#ffffff', borderBottom: (materialMode === 'both' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>
-                                  <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
-                                    <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                      {/* Material Image Swatch Thumbnail */}
-                                      {(() => {
-                                        const rawImg = currentElasticMaterial?.imageUrl || currentElasticMaterial?.image || currentElasticMaterial?.photo || currentElasticMaterial?.imgUrl;
-                                        const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                        return (
-                                          <div
-                                            onClick={() => {
-                                              if (cleanImg) {
+                                    {/* Selected Material Card with Image Swatch */}
+                                    {currentBoneMaterial && (
+                                      <div style={{
+                                        display: 'flex',
+                                        gap: '10px',
+                                        alignItems: 'center',
+                                        background: '#f8fafc',
+                                        padding: '10px 12px',
+                                        borderRadius: '8px',
+                                        border: '1px solid #e2e8f0'
+                                      }}>
+                                        {(() => {
+                                          const rawImg = currentBoneMaterial.imageUrl || currentBoneMaterial.image || currentBoneMaterial.photo;
+                                          const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                          return cleanImg ? (
+                                            <img
+                                              src={cleanImg}
+                                              alt={currentBoneMaterial.name}
+                                              onClick={() => {
                                                 setPreviewPhotoUrl({
                                                   url: cleanImg,
-                                                  title: currentElasticMaterial?.name || elasticMaterialName || 'Elastic Material',
-                                                  code: currentElasticMaterial?.id || currentElasticMaterial?.itemCode || '',
-                                                  stock: `${currentElasticMaterial?.stock || 0} ${currentElasticMaterial?.unit || 'Roll'}`,
-                                                  location: currentElasticMaterial?.location || ''
+                                                  title: currentBoneMaterial.name || boneMaterialName || 'Bone Material',
+                                                  code: formatItemCode(currentBoneMaterial, null, materials),
+                                                  stock: `${currentBoneMaterial.stock || 0} ${currentBoneMaterial.unit || 'Kg'}`,
+                                                  location: currentBoneMaterial.location || ''
                                                 });
-                                              }
-                                            }}
-                                            title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this elastic item"}
-                                            style={{
-                                              width: '56px',
-                                              height: '56px',
-                                              borderRadius: '8px',
-                                              border: cleanImg ? '2px solid #059669' : '1.5px dashed #cbd5e1',
-                                              background: cleanImg ? '#ffffff' : '#f8fafc',
-                                              display: 'flex',
-                                              flexDirection: 'column',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              flexShrink: 0,
-                                              cursor: cleanImg ? 'zoom-in' : 'default',
-                                              overflow: 'hidden',
-                                              boxShadow: cleanImg ? '0 2px 6px rgba(5, 150, 105, 0.2)' : 'none',
-                                              position: 'relative',
-                                              transition: 'all 0.15s ease',
-                                              marginTop: '2px'
-                                            }}
-                                            onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
-                                            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-                                          >
-                                            {cleanImg ? (
-                                              <>
-                                                <img
-                                                  src={cleanImg}
-                                                  alt={currentElasticMaterial?.name || 'Elastic'}
-                                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                                />
-                                                <div style={{
-                                                  position: 'absolute',
-                                                  bottom: 0,
-                                                  left: 0,
-                                                  right: 0,
-                                                  background: 'rgba(5, 150, 105, 0.85)',
-                                                  color: '#ffffff',
-                                                  fontSize: '8px',
-                                                  fontWeight: '800',
-                                                  textAlign: 'center',
-                                                  padding: '1px 0',
-                                                  letterSpacing: '0.5px'
-                                                }}>
-                                                  ZOOM
-                                                </div>
-                                              </>
-                                            ) : (
-                                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                                                <Package size={20} />
-                                                <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
-                                              </div>
-                                            )}
-                                          </div>
-                                        );
-                                      })()}
-
-                                      {/* Right Controls: Name, Dropdown & Details */}
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        {/* Top: Bullet & Editable Material Name */}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669', flexShrink: 0 }}></span>
-                                          <div style={{ flex: 1, position: 'relative' }}>
-                                            <input
-                                              type="text"
-                                              value={elasticMaterialName}
-                                              onChange={(e) => setElasticMaterialName(e.target.value)}
-                                              placeholder="Material Name (e.g. Elastic 1 Inch)..."
-                                              title="Click to edit material name directly"
-                                              style={{
-                                                width: '100%',
-                                                boxSizing: 'border-box',
-                                                padding: '5px 8px',
-                                                paddingRight: '26px',
-                                                borderRadius: '6px',
-                                                border: '1.5px solid #86efac',
-                                                background: '#f0fdf4',
-                                                color: '#047857',
-                                                fontSize: '13px',
-                                                fontWeight: '800',
-                                                outline: 'none',
-                                                transition: 'all 0.15s ease'
                                               }}
+                                              style={{ width: '48px', height: '48px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #cbd5e1', cursor: 'zoom-in' }}
+                                              title="Click to view & zoom material photo"
                                             />
-                                            <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#059669', opacity: 0.7 }}>
-                                              <Edit2 size={12} />
-                                            </span>
+                                          ) : (
+                                            <div style={{ width: '48px', height: '48px', borderRadius: '6px', background: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7' }}>
+                                              <Package size={22} />
+                                            </div>
+                                          );
+                                        })()}
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <div style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {currentBoneMaterial.name}
                                           </div>
-                                        </div>
-
-                                        {/* Middle: Map to choose material dropdown (Elastic category only) */}
-                                        <div style={{ marginBottom: '6px' }}>
-                                          <SearchableMaterialSelect
-                                            materials={elasticMaterials}
-                                            value={selectedElasticMaterialId}
-                                            onChange={handleSelectElasticMaterial}
-                                            placeholder="🔍 Map Elastic Item (with Photos)..."
-                                            themeColor="#059669"
-                                            componentHint="Elastic"
-                                            compact={true}
-                                            showCategoryFilter={false}
-                                            onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
-                                          />
-                                        </div>
-
-                                        {/* Bottom: All material details according to issue */}
-                                        {currentElasticMaterial ? (
-                                          <div style={{
-                                            display: 'flex',
-                                            flexWrap: 'wrap',
-                                            gap: '4px',
-                                            alignItems: 'center',
-                                            fontSize: '10.5px',
-                                            background: '#ecfdf5',
-                                            padding: '5px 7px',
-                                            borderRadius: '6px',
-                                            border: '1px dashed #a7f3d0'
-                                          }}>
-                                            <span style={{ fontWeight: '800', color: '#065f46', background: '#dcfce7', padding: '1px 5px', borderRadius: '3px' }}>
-                                              ITEM CODE: {formatItemCode(currentElasticMaterial, null, materials)}
-                                            </span>
-                                            <span style={{ fontWeight: '700', color: currentElasticMaterial.stock > 0 ? '#047857' : '#dc2626' }}>
-                                              Stock: {currentElasticMaterial.stock} {currentElasticMaterial.unit || 'Roll'}
-                                            </span>
-                                            {currentElasticMaterial.location && (
-                                              <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                                <MapPin size={10} color="#059669" />
-                                                {currentElasticMaterial.location}
-                                              </span>
-                                            )}
-                                            <span style={{ color: '#047857', fontWeight: '800' }}>
-                                              {effectiveDivisor === 25 ? '÷ 25 (1")' : `÷ ${effectiveDivisor} (${effectiveWidth})`}
-                                            </span>
-                                            {currentElasticMaterial.packets > 0 && (
-                                              <span style={{ color: '#64748b' }}>
-                                                {currentElasticMaterial.packets} Pkts
-                                              </span>
-                                            )}
+                                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '3px', flexWrap: 'wrap' }}>
                                             {(() => {
-                                              const rawImg = currentElasticMaterial.imageUrl || currentElasticMaterial.image || currentElasticMaterial.photo || currentElasticMaterial.imgUrl;
-                                              const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                              return cleanImg ? (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setPreviewPhotoUrl({
-                                                    url: cleanImg,
-                                                    title: currentElasticMaterial.name,
-                                                    code: formatItemCode(currentElasticMaterial, null, materials),
-                                                    stock: `${currentElasticMaterial.stock} ${currentElasticMaterial.unit || 'Roll'}`,
-                                                    location: currentElasticMaterial.location
-                                                  })}
-                                                  style={{
-                                                    border: 'none',
-                                                    background: '#059669',
-                                                    color: '#ffffff',
-                                                    fontSize: '9.5px',
-                                                    fontWeight: '800',
-                                                    padding: '1px 6px',
-                                                    borderRadius: '4px',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '3px'
-                                                  }}
-                                                  title="Click to zoom image"
-                                                >
-                                                  🔍 View Photo
-                                                </button>
+                                              const boneCode = formatItemCode(currentBoneMaterial, null, materials);
+                                              return boneCode ? (
+                                                <span style={{ fontSize: '10.5px', fontFamily: 'monospace', background: '#e0f2fe', color: '#0369a1', padding: '1px 6px', borderRadius: '4px', fontWeight: '800' }}>
+                                                  {boneCode}
+                                                </span>
                                               ) : null;
                                             })()}
-                                          </div>
-                                        ) : (
-                                          <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
-                                            Custom Name • Select item above to map inventory & details
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
-                                    {withoutLotActive ? `Direct (${effectiveWidth})` : `${elasticSizeInput || 0} ${elasticUnit === 'cm' ? 'CM' : 'Inch'}`}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
-                                    <code style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
-                                      {withoutLotActive ? `${effPcs} Pcs ÷ ${effectiveDivisor}` : (elasticUnit === 'cm' ? `${elasticSizeInput || 0} ÷ 100` : `${elasticSizeInput || 0} × 0.0254`)}
-                                    </code>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#047857', fontSize: '14px', background: '#f0fdf4' }}>
-                                    {withoutLotActive ? `1/${effectiveDivisor} Roll` : `${ePerPc} m`}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
-                                    {effPcs}
-                                  </td>
-                                  <td style={{ padding: '10px 14px', textAlign: 'right', background: '#dcfce7' }}>
-                                    <div style={{ fontSize: '18px', fontWeight: '900', color: '#065f46', lineHeight: '1.1' }}>
-                                      {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} <span style={{ fontSize: '13px', fontWeight: '800' }}>Rolls</span>
-                                    </div>
-                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#047857', marginTop: '2px' }}>
-                                      {withoutLotActive ? `(${effPcs} ÷ ${effectiveDivisor} = ${(effPcs / effectiveDivisor).toFixed(2)} Rolls)` : `Total: ${eTotal} m • (÷ ${effectiveDivisor} for ${effectiveWidth})`}
-                                    </div>
-                                    <span style={{ fontSize: '10px', background: '#059669', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', display: 'inline-block', marginTop: '3px' }}>
-                                      Total Issue: {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} Rolls
-                                    </span>
-                                  </td>
-                                </tr>
-                              )}
-
-                              {/* TAPE ROW */}
-                              {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
-                                <tr style={{ background: '#ffffff', borderBottom: (materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>
-                                  <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
-                                    <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                      {/* Material Image Swatch Thumbnail */}
-                                      {(() => {
-                                        const rawImg = currentTapeMaterial?.imageUrl || currentTapeMaterial?.image || currentTapeMaterial?.photo || currentTapeMaterial?.imgUrl;
-                                        const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                        return (
-                                          <div
-                                            onClick={() => {
-                                              if (cleanImg) {
-                                                setPreviewPhotoUrl({
-                                                  url: cleanImg,
-                                                  title: currentTapeMaterial?.name || tapeMaterialName || 'Tape Material',
-                                                  code: currentTapeMaterial?.id || currentTapeMaterial?.itemCode || '',
-                                                  stock: `${currentTapeMaterial?.stock || 0} ${currentTapeMaterial?.unit || 'Mtr'}`,
-                                                  location: currentTapeMaterial?.location || ''
-                                                });
-                                              }
-                                            }}
-                                            title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this tape item"}
-                                            style={{
-                                              width: '56px',
-                                              height: '56px',
-                                              borderRadius: '8px',
-                                              border: cleanImg ? '2px solid #3b82f6' : '1.5px dashed #cbd5e1',
-                                              background: cleanImg ? '#ffffff' : '#f8fafc',
-                                              display: 'flex',
-                                              flexDirection: 'column',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              flexShrink: 0,
-                                              cursor: cleanImg ? 'zoom-in' : 'default',
-                                              overflow: 'hidden',
-                                              boxShadow: cleanImg ? '0 2px 6px rgba(59, 130, 246, 0.22)' : 'none',
-                                              position: 'relative',
-                                              transition: 'all 0.15s ease',
-                                              marginTop: '2px'
-                                            }}
-                                            onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
-                                            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-                                          >
-                                            {cleanImg ? (
-                                              <>
-                                                <img
-                                                  src={cleanImg}
-                                                  alt={currentTapeMaterial?.name || 'Tape'}
-                                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                                />
-                                                <div style={{
-                                                  position: 'absolute',
-                                                  bottom: 0,
-                                                  left: 0,
-                                                  right: 0,
-                                                  background: 'rgba(30, 64, 175, 0.85)',
-                                                  color: '#ffffff',
-                                                  fontSize: '8px',
-                                                  fontWeight: '800',
-                                                  textAlign: 'center',
-                                                  padding: '1px 0',
-                                                  letterSpacing: '0.5px'
-                                                }}>
-                                                  ZOOM
-                                                </div>
-                                              </>
-                                            ) : (
-                                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                                                <Package size={20} />
-                                                <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
-                                              </div>
-                                            )}
-                                          </div>
-                                        );
-                                      })()}
-
-                                      {/* Right Controls: Name, Dropdown & Details */}
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        {/* Top: Bullet & Editable Material Name */}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6', flexShrink: 0 }}></span>
-                                          <div style={{ flex: 1, position: 'relative' }}>
-                                            <input
-                                              type="text"
-                                              value={tapeMaterialName}
-                                              onChange={(e) => setTapeMaterialName(e.target.value)}
-                                              placeholder="Tape Material Name (e.g. Tape 2 Inch)..."
-                                              title="Click to edit tape material name directly"
-                                              style={{
-                                                width: '100%',
-                                                boxSizing: 'border-box',
-                                                padding: '5px 8px',
-                                                paddingRight: '26px',
-                                                borderRadius: '6px',
-                                                border: '1.5px solid #93c5fd',
-                                                background: '#eff6ff',
-                                                color: '#1d4ed8',
-                                                fontSize: '13px',
-                                                fontWeight: '800',
-                                                outline: 'none',
-                                                transition: 'all 0.15s ease'
-                                              }}
-                                            />
-                                            <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#3b82f6', opacity: 0.7 }}>
-                                              <Edit2 size={12} />
-                                            </span>
-                                          </div>
-                                        </div>
-
-                                        {/* Middle: Map to choose material dropdown (Tape category only) */}
-                                        <div style={{ marginBottom: '6px' }}>
-                                          <SearchableMaterialSelect
-                                            materials={tapeMaterials}
-                                            value={selectedTapeMaterialId}
-                                            onChange={handleSelectTapeMaterial}
-                                            placeholder="🔍 Map Tape Item (with Photos)..."
-                                            themeColor="#2563eb"
-                                            componentHint="Tape"
-                                            compact={true}
-                                            showCategoryFilter={false}
-                                            onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
-                                          />
-                                        </div>
-
-                                        {/* Bottom: All material details according to issue */}
-                                        {currentTapeMaterial ? (
-                                          <div style={{
-                                            display: 'flex',
-                                            flexWrap: 'wrap',
-                                            gap: '4px',
-                                            alignItems: 'center',
-                                            fontSize: '10.5px',
-                                            background: '#eff6ff',
-                                            padding: '5px 7px',
-                                            borderRadius: '6px',
-                                            border: '1px dashed #bfdbfe'
-                                          }}>
-                                            <span style={{ fontWeight: '800', color: '#1e40af', background: '#dbeafe', padding: '1px 5px', borderRadius: '3px' }}>
-                                              ITEM CODE: {formatItemCode(currentTapeMaterial, null, materials)}
-                                            </span>
-                                            <span style={{ fontWeight: '700', color: currentTapeMaterial.stock > 0 ? '#1d4ed8' : '#dc2626' }}>
-                                              Stock: {currentTapeMaterial.stock} {currentTapeMaterial.unit || 'Mtr'}
-                                            </span>
-                                            {currentTapeMaterial.location && (
-                                              <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                                <MapPin size={10} color="#3b82f6" />
-                                                {currentTapeMaterial.location}
-                                              </span>
-                                            )}
-                                            {(() => {
-                                              const rawImg = currentTapeMaterial.imageUrl || currentTapeMaterial.image || currentTapeMaterial.photo || currentTapeMaterial.imgUrl;
-                                              const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                              return cleanImg ? (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setPreviewPhotoUrl({
-                                                    url: cleanImg,
-                                                    title: currentTapeMaterial.name,
-                                                    code: formatItemCode(currentTapeMaterial, null, materials),
-                                                    stock: `${currentTapeMaterial.stock} ${currentTapeMaterial.unit || 'Mtr'}`,
-                                                    location: currentTapeMaterial.location
-                                                  })}
-                                                  style={{
-                                                    border: 'none',
-                                                    background: '#2563eb',
-                                                    color: '#ffffff',
-                                                    fontSize: '9.5px',
-                                                    fontWeight: '800',
-                                                    padding: '1px 6px',
-                                                    borderRadius: '4px',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '3px'
-                                                  }}
-                                                  title="Click to zoom image"
-                                                >
-                                                  🔍 View Photo
-                                                </button>
-                                              ) : null;
-                                            })()}
-                                          </div>
-                                        ) : (
-                                          <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
-                                            Custom Name • Select item above to map inventory & details
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#1d4ed8' }}>
-                                    Direct ({effTapeDiv} Pcs/Roll)
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
-                                    <code style={{ background: '#eff6ff', color: '#1d4ed8', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '800' }}>
-                                      {effPcs} Pcs ÷ {effTapeDiv}
-                                    </code>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#1d4ed8', fontSize: '13px', background: '#eff6ff' }}>
-                                    1/{effTapeDiv} Roll
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
-                                    {effPcs}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '900', color: '#1e3a8a', fontSize: '15px', background: '#dbeafe' }}>
-                                    <div>
-                                      <span style={{ fontSize: '16px' }}>{tapeCalculatedRolls} Roll(s)</span>
-                                      {effPcs > 0 && (
-                                        <span style={{ fontSize: '10.5px', display: 'block', color: '#64748b', fontWeight: '700' }}>
-                                          ({tapeExactRolls} Exact)
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              )}
-
-                              {/* BONE ROW (Shown if bone or all) */}
-                              {(materialMode === 'bone' || materialMode === 'all') && (
-                                <tr style={{ background: '#ffffff', borderBottom: 'none' }}>
-                                  <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
-                                    <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                                      {/* Material Image Swatch Thumbnail */}
-                                      {(() => {
-                                        const rawImg = currentBoneMaterial?.imageUrl || currentBoneMaterial?.image || currentBoneMaterial?.photo || currentBoneMaterial?.imgUrl;
-                                        const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                        return (
-                                          <div
-                                            onClick={() => {
-                                              if (cleanImg) {
-                                                setPreviewPhotoUrl({
-                                                  url: cleanImg,
-                                                  title: currentBoneMaterial?.name || boneMaterialName || 'Bone Material',
-                                                  code: currentBoneMaterial?.id || currentBoneMaterial?.itemCode || '',
-                                                  stock: `${currentBoneMaterial?.stock || 0} ${currentBoneMaterial?.unit || 'Roll'}`,
-                                                  location: currentBoneMaterial?.location || ''
-                                                });
-                                              }
-                                            }}
-                                            title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this bone item"}
-                                            style={{
-                                              width: '56px',
-                                              height: '56px',
-                                              borderRadius: '8px',
-                                              border: cleanImg ? '2px solid #0284c7' : '1.5px dashed #cbd5e1',
-                                              background: cleanImg ? '#ffffff' : '#f8fafc',
-                                              display: 'flex',
-                                              flexDirection: 'column',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              flexShrink: 0,
-                                              cursor: cleanImg ? 'zoom-in' : 'default',
-                                              overflow: 'hidden',
-                                              boxShadow: cleanImg ? '0 2px 6px rgba(2, 132, 199, 0.22)' : 'none',
-                                              position: 'relative',
-                                              transition: 'all 0.15s ease',
-                                              marginTop: '2px'
-                                            }}
-                                            onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
-                                            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-                                          >
-                                            {cleanImg ? (
-                                              <>
-                                                <img
-                                                  src={cleanImg}
-                                                  alt={currentBoneMaterial?.name || 'Bone'}
-                                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                                />
-                                                <div style={{
-                                                  position: 'absolute',
-                                                  bottom: 0,
-                                                  left: 0,
-                                                  right: 0,
-                                                  background: 'rgba(2, 132, 199, 0.85)',
-                                                  color: '#ffffff',
-                                                  fontSize: '8px',
-                                                  fontWeight: '800',
-                                                  textAlign: 'center',
-                                                  padding: '1px 0',
-                                                  letterSpacing: '0.5px'
-                                                }}>
-                                                  ZOOM
-                                                </div>
-                                              </>
-                                            ) : (
-                                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                                                <Package size={20} />
-                                                <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
-                                              </div>
-                                            )}
-                                          </div>
-                                        );
-                                      })()}
-
-                                      {/* Right Controls: Name, Dropdown & Details */}
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        {/* Top: Bullet & Editable Material Name */}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#0284c7', flexShrink: 0 }}></span>
-                                          <div style={{ flex: 1, position: 'relative' }}>
-                                            <input
-                                              type="text"
-                                              value={boneMaterialName}
-                                              onChange={(e) => setBoneMaterialName(e.target.value)}
-                                              placeholder="Bone Material Name (e.g. Bone Chinese)..."
-                                              title="Click to edit bone material name directly"
-                                              style={{
-                                                width: '100%',
-                                                boxSizing: 'border-box',
-                                                padding: '5px 8px',
-                                                paddingRight: '26px',
-                                                borderRadius: '6px',
-                                                border: '1.5px solid #7dd3fc',
-                                                background: '#f0f9ff',
-                                                color: '#0369a1',
-                                                fontSize: '13px',
-                                                fontWeight: '800',
-                                                outline: 'none',
-                                                transition: 'all 0.15s ease'
-                                              }}
-                                            />
-                                            <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#0284c7', opacity: 0.7 }}>
-                                              <Edit2 size={12} />
-                                            </span>
-                                          </div>
-                                        </div>
-
-                                        {/* Middle: Map to choose material dropdown (Bone category only) */}
-                                        <div style={{ marginBottom: '6px' }}>
-                                          <SearchableMaterialSelect
-                                            materials={boneMaterials}
-                                            value={selectedBoneMaterialId}
-                                            onChange={handleSelectBoneMaterial}
-                                            placeholder="🔍 Map Bone Item (with Photos)..."
-                                            themeColor="#0284c7"
-                                            componentHint="Bone"
-                                            compact={true}
-                                            showCategoryFilter={false}
-                                            onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
-                                          />
-                                        </div>
-
-                                        {/* Bottom: All material details according to issue */}
-                                        {currentBoneMaterial ? (
-                                          <div style={{
-                                            display: 'flex',
-                                            flexWrap: 'wrap',
-                                            gap: '4px',
-                                            alignItems: 'center',
-                                            fontSize: '10.5px',
-                                            background: '#f0f9ff',
-                                            padding: '5px 7px',
-                                            borderRadius: '6px',
-                                            border: '1px dashed #bae6fd'
-                                          }}>
-                                            <span style={{ fontWeight: '800', color: '#0369a1', background: '#e0f2fe', padding: '1px 5px', borderRadius: '3px' }}>
-                                              ITEM CODE: {formatItemCode(currentBoneMaterial, null, materials)}
-                                            </span>
-                                            <span style={{ fontWeight: '700', color: currentBoneMaterial.stock > 0 ? '#0284c7' : '#dc2626' }}>
-                                              Stock: {currentBoneMaterial.stock} {currentBoneMaterial.unit || 'Roll'}
+                                            <span style={{ fontSize: '10.5px', background: (parseFloat(currentBoneMaterial.stock) > 0 ? '#dcfce7' : '#fee2e2'), color: (parseFloat(currentBoneMaterial.stock) > 0 ? '#166534' : '#991b1b'), padding: '1px 6px', borderRadius: '4px', fontWeight: '800' }}>
+                                              Stock: {currentBoneMaterial.stock} {currentBoneMaterial.unit || 'Kg/Roll'}
                                             </span>
                                             {currentBoneMaterial.location && (
-                                              <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                                <MapPin size={10} color="#0284c7" />
-                                                {currentBoneMaterial.location}
+                                              <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>
+                                                📍 {currentBoneMaterial.location}
                                               </span>
                                             )}
-                                            {(() => {
-                                              const rawImg = currentBoneMaterial.imageUrl || currentBoneMaterial.image || currentBoneMaterial.photo || currentBoneMaterial.imgUrl;
-                                              const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
-                                              return cleanImg ? (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setPreviewPhotoUrl({
-                                                    url: cleanImg,
-                                                    title: currentBoneMaterial.name,
-                                                    code: formatItemCode(currentBoneMaterial, null, materials),
-                                                    stock: `${currentBoneMaterial.stock} ${currentBoneMaterial.unit || 'Roll'}`,
-                                                    location: currentBoneMaterial.location
-                                                  })}
-                                                  style={{
-                                                    border: 'none',
-                                                    background: '#0284c7',
-                                                    color: '#ffffff',
-                                                    fontSize: '9.5px',
-                                                    fontWeight: '800',
-                                                    padding: '1px 6px',
-                                                    borderRadius: '4px',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '3px'
-                                                  }}
-                                                  title="Click to zoom image"
-                                                >
-                                                  🔍 View Photo
-                                                </button>
-                                              ) : null;
-                                            })()}
                                           </div>
-                                        ) : (
-                                          <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
-                                            Custom Name • Select item above to map inventory & details
-                                          </div>
-                                        )}
+                                        </div>
                                       </div>
-                                    </div>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
-                                    Direct: {boneWeightKg || '0'} Kg
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
-                                    <code style={{ background: '#f0f9ff', color: '#0369a1', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
-                                      Weight-Wise Issue
-                                    </code>
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#0284c7', fontSize: '14px', background: '#f0f9ff' }}>
-                                    {effPcs > 0 ? `${(parseFloat(boneWeightKg || 0) / effPcs).toFixed(4)} kg` : '—'}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
-                                    {effPcs || '—'}
-                                  </td>
-                                  <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '900', color: '#0369a1', fontSize: '15px', background: '#e0f2fe' }}>
-                                    <div>{boneWeightKg || '0'} Kg</div>
-                                    <div style={{ fontSize: '11px', fontWeight: '800', color: '#0284c7', marginTop: '2px' }}>
-                                      Direct Floor Issue
-                                    </div>
-                                  </td>
-                                </tr>
-                              )}
-                            </>
-                          );
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <input
+                                      type="text"
+                                      value={boneMaterialName}
+                                      onChange={(e) => setBoneMaterialName(e.target.value)}
+                                      placeholder="e.g. Bone Chinese 1.5 Inch (Beige)..."
+                                      style={{
+                                        width: '100%',
+                                        padding: '9px 12px',
+                                        borderRadius: '8px',
+                                        border: '1.5px solid #0284c7',
+                                        background: '#ffffff',
+                                        fontSize: '13px',
+                                        fontWeight: '700',
+                                        color: '#0f172a',
+                                        outline: 'none',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    />
+                                    <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '4px', display: 'block' }}>
+                                      Manually type the name of the bone / pocketing roll to issue.
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
 
-                  {/* EXCEL SHEET PRODUCTION ROW PREVIEW */}
-                  <div style={{ marginTop: '16px', borderTop: '1px dashed #cbd5e1', paddingTop: '14px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
-                      <span style={{ fontSize: '12px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Table size={14} color="#059669" />
-                        <span>Excel Sheet Output Preview ({materialMode === 'elastic' ? 'Elastic' : materialMode === 'tape' ? 'Tape' : materialMode === 'bone' ? 'Bone' : 'All'}):</span>
-                      </span>
-                      {materialMode !== 'tape' && materialMode !== 'bone' && (
-                        <span style={{ fontSize: '11px', color: '#64748b' }}>
-                          Total Requirement: <strong>{calcResult.totalElasticMtr} Mtr</strong> &bull; <strong>÷ {effectiveDivisor} = {calcResult.recommendedRolls || Math.ceil((calcResult.totalElasticMtr || 0) / effectiveDivisor)} Roll(s) ({effectiveWidth})</strong>
-                        </span>
+                            {/* Col 2: Weight, Roll Count, and Summary */}
+                            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                              <div>
+                                <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: '6px' }}>
+                                  2. ISSUE WEIGHT &amp; ROLL METRICS:
+                                </span>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
+                                      TARGET WEIGHT (KG) <span style={{ color: '#ef4444' }}>*</span>
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0.01"
+                                      value={boneWeightKg}
+                                      onChange={(e) => setBoneWeightKg(e.target.value)}
+                                      placeholder="e.g. 2.50"
+                                      style={{
+                                        width: '100%',
+                                        padding: '8px 10px',
+                                        borderRadius: '6px',
+                                        border: '1px solid #cbd5e1',
+                                        fontSize: '13px',
+                                        fontWeight: '800',
+                                        color: '#0369a1',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
+                                      ROLL COUNT (ROLLS)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      step="1"
+                                      value={boneRollCount}
+                                      onChange={(e) => setBoneRollCount(e.target.value ? Number(e.target.value) : 1)}
+                                      placeholder="1"
+                                      style={{
+                                        width: '100%',
+                                        padding: '8px 10px',
+                                        borderRadius: '6px',
+                                        border: '1px solid #cbd5e1',
+                                        fontSize: '13px',
+                                        fontWeight: '800',
+                                        color: '#0369a1',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div style={{ marginTop: '10px' }}>
+                                  <label style={{ fontSize: '10px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>
+                                    WIDTH / SPECIFICATION
+                                  </label>
+                                  <select
+                                    value={boneWidth}
+                                    onChange={(e) => setBoneWidth(e.target.value)}
+                                    style={{
+                                      width: '100%',
+                                      padding: '7px 10px',
+                                      borderRadius: '6px',
+                                      border: '1px solid #cbd5e1',
+                                      fontSize: '12px',
+                                      fontWeight: '700',
+                                      color: '#0f172a',
+                                      background: '#ffffff',
+                                      boxSizing: 'border-box'
+                                    }}
+                                  >
+                                    <option value="1.5 Inch (Standard)">1.5 Inch (Standard)</option>
+                                    <option value="1 Inch">1 Inch</option>
+                                    <option value="1.25 Inch">1.25 Inch</option>
+                                    <option value="1.75 Inch">1.75 Inch</option>
+                                    <option value="2 Inch">2 Inch</option>
+                                    <option value="Custom">Custom Width</option>
+                                  </select>
+                                </div>
+                                {/* Quick Weight Presets */}
+                                <div style={{ display: 'flex', gap: '5px', marginTop: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '10px', color: '#64748b', fontWeight: '800', textTransform: 'uppercase' }}>Quick Wt:</span>
+                                  {['0.5', '1.0', '1.5', '2.0', '2.5', '3.0', '5.0', '10.0'].map(w => (
+                                    <button
+                                      key={w}
+                                      type="button"
+                                      onClick={() => setBoneWeightKg(w)}
+                                      style={{
+                                        padding: '3px 7px',
+                                        borderRadius: '5px',
+                                        border: String(boneWeightKg) === w ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                                        background: String(boneWeightKg) === w ? '#0284c7' : '#f8fafc',
+                                        color: String(boneWeightKg) === w ? '#ffffff' : '#0369a1',
+                                        fontSize: '10.5px',
+                                        fontWeight: '800',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      {w} Kg
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* Clean Real-time Summary Badge */}
+                              <div style={{
+                                marginTop: '12px',
+                                padding: '10px 14px',
+                                borderRadius: '8px',
+                                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                                color: '#ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '8px'
+                              }}>
+                                <span style={{ fontSize: '11px', fontWeight: '800', letterSpacing: '0.4px', textTransform: 'uppercase', opacity: 0.9 }}>
+                                  Issue Summary
+                                </span>
+                                <span style={{ fontSize: '13px', fontWeight: '900' }}>
+                                  {boneWeightKg || '2.50'} Kg &bull; {boneRollCount || 1} Roll(s) &bull; {boneMaterialName || 'Bone Pocketing'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ELASTIC INPUT: WITHOUT BOM DIRECT PIECE DIVISION BY INCH DIVISOR */}
+                      {withoutLotActive && (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                        <div style={{
+                          padding: '14px 16px',
+                          borderRadius: '10px',
+                          background: '#ecfdf5',
+                          border: '1.5px solid #86efac',
+                          boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
+                            <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
+                              ELASTIC ALLOCATION
+                            </label>
+                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#047857', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
+                              Selected: {effectiveWidth} &bull; Rule: Pcs ÷ {effectiveDivisor}
+                            </span>
+                          </div>
+
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                            gap: '12px',
+                            background: '#ffffff',
+                            padding: '12px 14px',
+                            borderRadius: '8px',
+                            border: '1px solid #bbf7d0',
+                            alignItems: 'center'
+                          }}>
+                            {/* 1. Pieces Input */}
+                            <div>
+                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', display: 'block', marginBottom: '4px' }}>
+                                1. ENTER / VERIFY PIECES:
+                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={issuePcs}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setIssuePcs(val === '' ? '' : Math.max(1, parseInt(val, 10) || 1));
+                                  }}
+                                  placeholder="Enter Pcs..."
+                                  style={{
+                                    width: '100%', boxSizing: 'border-box', padding: '8px 12px', borderRadius: '6px',
+                                    border: '1.5px solid #059669', fontSize: '15px', fontWeight: '800',
+                                    color: '#0f172a', background: '#f8fafc', outline: 'none'
+                                  }}
+                                />
+                                <span style={{ fontSize: '12px', fontWeight: '800', color: '#047857' }}>Pcs</span>
+                              </div>
+                            </div>
+
+                            {/* 2. Inch Width & Divisor (Editable) */}
+                            <div style={{ textAlign: 'center', borderLeft: '1px dashed #cbd5e1', borderRight: '1px dashed #cbd5e1', padding: '0 8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', marginBottom: '3px' }}>
+                                <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b' }}>
+                                  2. INCH DIVISOR ({effectiveWidth}):
+                                </span>
+                                <span style={{ fontSize: '9px', background: '#dcfce7', color: '#047857', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
+                                  Editable
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', margin: '3px 0' }}>
+                                <span style={{ fontSize: '20px', fontWeight: '900', color: '#047857', lineHeight: '1' }}>÷</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="any"
+                                  value={customDivisor !== '' ? customDivisor : defaultElasticDivisor}
+                                  onChange={(e) => setCustomDivisor(e.target.value)}
+                                  title="Click to edit divisor number directly (e.g. 25, 23, 20...)"
+                                  style={{
+                                    width: '68px',
+                                    boxSizing: 'border-box',
+                                    padding: '3px 6px',
+                                    borderRadius: '6px',
+                                    border: '2px solid #059669',
+                                    background: '#ffffff',
+                                    fontSize: '18px',
+                                    fontWeight: '900',
+                                    color: '#047857',
+                                    textAlign: 'center',
+                                    outline: 'none',
+                                    boxShadow: '0 2px 6px rgba(5, 150, 105, 0.15)'
+                                  }}
+                                />
+                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs / Roll</span>
+                              </div>
+                              <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', marginTop: '4px' }}>
+                                {[
+                                  { label: '1 Inch', div: 25 },
+                                  { label: '1.5 Inch', div: 23 },
+                                  { label: '2 Inch', div: 23 }
+                                ].map(item => {
+                                  const isSelected = effectiveWidth.includes(item.label) && Number(effectiveDivisor) === item.div;
+                                  return (
+                                    <button
+                                      key={item.label}
+                                      type="button"
+                                      onClick={() => {
+                                        setElasticWidth(item.label);
+                                        setCustomDivisor(String(item.div));
+                                      }}
+                                      style={{
+                                        padding: '1px 6px',
+                                        fontSize: '9.5px',
+                                        fontWeight: '800',
+                                        borderRadius: '4px',
+                                        border: isSelected ? '1px solid #059669' : '1px solid #cbd5e1',
+                                        background: isSelected ? '#dcfce7' : '#f8fafc',
+                                        color: isSelected ? '#047857' : '#64748b',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      {item.label} (÷{item.div})
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* 3. Result Amount to Issue */}
+                            <div style={{ textAlign: 'right' }}>
+                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#047857', display: 'block', marginBottom: '4px' }}>
+                                3. TOTAL ROLLS TO ISSUE:
+                              </span>
+                              <div style={{ fontSize: '22px', fontWeight: '900', color: '#047857', lineHeight: '1.1' }}>
+                                {Math.ceil(parseInt(issuePcs || lotDetails?.quantity || 0, 10) / effectiveDivisor)} <span style={{ fontSize: '14px', fontWeight: '800' }}>Roll(s)</span>
+                              </div>
+                              <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginTop: '3px' }}>
+                                ({parseInt(issuePcs || lotDetails?.quantity || 0, 10)} ÷ {effectiveDivisor} = {(parseInt(issuePcs || lotDetails?.quantity || 0, 10) / effectiveDivisor).toFixed(2)} Rolls)
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ELASTIC INPUT (WITH BOM STANDARD MODE) */}
+                      {!withoutLotActive && (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                        <div style={{
+                          padding: '14px',
+                          borderRadius: '10px',
+                          background: '#ffffff',
+                          border: '1.5px solid #86efac',
+                          boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
+                        }}>
+                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
+                              ELASTIC SIZE INPUT
+                            </span>
+                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#059669', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
+                              Formula: {String(elasticUnit).toLowerCase() === 'cm' ? '÷ 100' : String(elasticUnit).toLowerCase() === 'mtr' ? '× 1' : String(elasticUnit).toLowerCase() === 'yard' ? '× 0.9144' : '× 0.0254'}
+                            </span>
+                          </label>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '8px', alignItems: 'center' }}>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              value={elasticSizeInput}
+                              onChange={(e) => setElasticSizeInput(e.target.value)}
+                              placeholder="e.g. 50"
+                              style={{
+                                width: '100%', boxSizing: 'border-box', padding: '10px 14px', borderRadius: '8px',
+                                border: '1.5px solid #059669', fontSize: '16px', fontWeight: '800',
+                                color: '#0f172a', background: '#ffffff', outline: 'none'
+                              }}
+                            />
+                            <SmartSelectWithManual
+                              value={elasticUnit}
+                              onChange={setElasticUnit}
+                              options={[
+                                { label: 'Inch (×0.0254)', value: 'inch' },
+                                { label: 'CM (÷100)', value: 'cm' },
+                                { label: 'Mtr (×1)', value: 'mtr' },
+                                { label: 'Yard (×0.9144)', value: 'yard' },
+                                { label: 'MM (÷1000)', value: 'mm' }
+                              ]}
+                              placeholder="Unit"
+                              manualPlaceholder="e.g. inch"
+                              manualLabel="+ Manual Unit"
+                              unitMode={true}
+                              icon="ruler"
+                              theme="emerald"
+                            />
+                          </div>
+
+                          {/* Elastic Presets */}
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' }}>
+                            {[
+                              { label: '50 Inch (1.27m)', size: '50', u: 'inch' },
+                              { label: '32 Inch (0.81m)', size: '32', u: 'inch' },
+                              { label: '40 Inch (1.02m)', size: '40', u: 'inch' }
+                            ].map(p => (
+                              <button
+                                key={p.label}
+                                type="button"
+                                onClick={() => {
+                                  setElasticSizeInput(p.size);
+                                  setElasticUnit(p.u);
+                                }}
+                                style={{
+                                  padding: '4px 9px', borderRadius: '6px',
+                                  border: elasticSizeInput === p.size && elasticUnit === p.u ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                                  background: elasticSizeInput === p.size && elasticUnit === p.u ? '#dcfce7' : '#ffffff',
+                                  color: elasticSizeInput === p.size && elasticUnit === p.u ? '#059669' : '#475569',
+                                  fontSize: '11px', fontWeight: '700', cursor: 'pointer'
+                                }}
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAPE CONSUMPTION (DIRECT PIECES ÷ 45 RULE - NO SIZE INPUT) */}
+                      {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
+                        <div style={{
+                          padding: '14px 16px',
+                          borderRadius: '10px',
+                          background: '#eff6ff',
+                          border: '1.5px solid #93c5fd',
+                          boxShadow: '0 2px 6px rgba(37, 99, 235, 0.06)'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
+                            <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6' }}></span>
+                              TAPE ALLOCATION (DIRECT PIECES ÷ 45)
+                            </label>
+                            <span style={{ fontSize: '11px', background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
+                              Formula: Issue Pcs ÷ 45 = Total Tape Rolls
+                            </span>
+                          </div>
+
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                            gap: '12px',
+                            background: '#ffffff',
+                            padding: '12px 14px',
+                            borderRadius: '8px',
+                            border: '1px solid #bfdbfe',
+                            alignItems: 'center'
+                          }}>
+                            {/* 1. Pieces Input */}
+                            <div>
+                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', display: 'block', marginBottom: '4px' }}>
+                                1. ENTER / VERIFY PIECES:
+                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={issuePcs}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setIssuePcs(val === '' ? '' : Math.max(1, parseInt(val, 10) || 1));
+                                  }}
+                                  placeholder="Enter Pcs..."
+                                  style={{
+                                    width: '100%', boxSizing: 'border-box', padding: '8px 12px', borderRadius: '6px',
+                                    border: '1.5px solid #3b82f6', fontSize: '15px', fontWeight: '800',
+                                    color: '#0f172a', background: '#f8fafc', outline: 'none'
+                                  }}
+                                />
+                                <span style={{ fontSize: '12px', fontWeight: '800', color: '#1e40af' }}>Pcs</span>
+                              </div>
+                            </div>
+
+                            {/* 2. Divisor 45 (Editable) */}
+                            <div style={{ textAlign: 'center', borderLeft: '1px dashed #cbd5e1', borderRight: '1px dashed #cbd5e1', padding: '0 8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', marginBottom: '3px' }}>
+                                <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b' }}>
+                                  2. STANDARD DIVISOR:
+                                </span>
+                                <span style={{ fontSize: '9px', background: '#dbeafe', color: '#1d4ed8', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
+                                  Editable
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', margin: '3px 0' }}>
+                                <span style={{ fontSize: '20px', fontWeight: '900', color: '#1d4ed8', lineHeight: '1' }}>÷</span>
+                                <input
+                                  type="number"
+                                  min="2"
+                                  step="any"
+                                  value={tapeDivisor !== '' && Number(tapeDivisor) > 1 ? tapeDivisor : 45}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setTapeDivisor(val);
+                                  }}
+                                  title="Click to edit tape divisor (Standard: 45 pcs per roll)"
+                                  style={{
+                                    width: '68px',
+                                    boxSizing: 'border-box',
+                                    padding: '3px 6px',
+                                    borderRadius: '6px',
+                                    border: '2px solid #2563eb',
+                                    background: '#ffffff',
+                                    fontSize: '18px',
+                                    fontWeight: '900',
+                                    color: '#1d4ed8',
+                                    textAlign: 'center',
+                                    outline: 'none',
+                                    boxShadow: '0 2px 6px rgba(37, 99, 235, 0.15)'
+                                  }}
+                                />
+                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs / Roll</span>
+                              </div>
+                              <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', marginTop: '4px' }}>
+                                {[
+                                  { label: '÷ 45 (Std)', val: '45' },
+                                  { label: '÷ 40', val: '40' },
+                                  { label: '÷ 50', val: '50' }
+                                ].map(p => {
+                                  const isSel = (tapeDivisor === p.val || (p.val === '45' && (!tapeDivisor || tapeDivisor === '45' || Number(tapeDivisor) <= 1)));
+                                  return (
+                                    <button
+                                      key={p.val}
+                                      type="button"
+                                      onClick={() => setTapeDivisor(p.val)}
+                                      style={{
+                                        padding: '1px 5px',
+                                        fontSize: '9.5px',
+                                        fontWeight: '800',
+                                        borderRadius: '3px',
+                                        border: isSel ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                                        background: isSel ? '#dbeafe' : '#f8fafc',
+                                        color: isSel ? '#1d4ed8' : '#64748b',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      {p.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* 3. Result Amount to Issue */}
+                            <div style={{ textAlign: 'right' }}>
+                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#1e40af', display: 'block', marginBottom: '4px' }}>
+                                3. TAPE AMOUNT TO ISSUE:
+                              </span>
+                              {(() => {
+                                const currentTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
+                                const tapePcsNum = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
+                                const rollsToIssue = Math.ceil(tapePcsNum / currentTapeDiv);
+                                const exactDec = (tapePcsNum / currentTapeDiv).toFixed(2);
+                                return (
+                                  <>
+                                    <div style={{ fontSize: '22px', fontWeight: '900', color: '#1d4ed8', lineHeight: '1.1' }}>
+                                      {rollsToIssue} <span style={{ fontSize: '14px', fontWeight: '800' }}>Roll(s)</span>
+                                    </div>
+                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginTop: '3px' }}>
+                                      ({tapePcsNum} ÷ {currentTapeDiv} = {exactDec} Rolls)
+                                    </div>
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        </div>
                       )}
                     </div>
 
-                    <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                    {/* EXACT BREAKDOWN TABLE: ELASTIC & TAPE (Hidden in standalone Bone mode) */}
+                    {materialMode !== 'bone' && (
+                      <>
+                        <div style={{ marginTop: '16px', overflowX: 'auto', borderRadius: '10px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
                         <thead>
-                          <tr style={{ background: '#f1f5f9', color: '#0f172a', fontWeight: '800', borderBottom: '1.5px solid #cbd5e1' }}>
-                            <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>DATE</th>
-                            {!withoutLotActive && (
-                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Lot No.</th>
-                            )}
-                            <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Item Name</th>
-                            <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Mapped Material</th>
-                            <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Pcs (Issued)</th>
-                            <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Supervisor Name</th>
-                            {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
-                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Tape Roll(s) (Pcs ÷ {(effectiveTapeDivisor > 1 ? effectiveTapeDivisor : 45)})</th>
-                            )}
-                            {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                              <th style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>Elastic Per Pc (In mtr.)</th>
-                            )}
-                            {(materialMode === 'bone' || materialMode === 'all') && (
-                              <th style={{ padding: '8px 10px' }}>Bone Weight (Kg)</th>
-                            )}
+                          <tr style={{ background: '#0f172a', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
+                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', minWidth: '290px' }}>Material (Editable & Mapped)</th>
+                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Input</th>
+                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'center' }}>Conversion Formula</th>
+                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Per Pc (In Mtr)</th>
+                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Pcs</th>
+                            <th style={{ padding: '10px 14px', textAlign: 'right' }}>Total Requirement</th>
                           </tr>
                         </thead>
                         <tbody>
-                          <tr style={{ background: '#ffffff', color: '#0f172a' }}>
-                            <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>{issueDate}</td>
-                            {!withoutLotActive && (
-                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#059669' }}>
-                                {lotDetails?.lotNo || searchLotInput || '—'}
-                              </td>
-                            )}
-                            <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '700' }}>
-                              {withoutLotActive ? (withoutLotStyle || 'LOWER') : (lotDetails?.garmentType || lotDetails?.style || 'LOWER')}
-                            </td>
-                            <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800' }}>
-                              {materialMode === 'elastic' ? (
-                                <span style={{ color: '#047857' }}>
-                                  {cleanMaterialName(elasticMaterialName) || 'Elastic'} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}
-                                </span>
-                              ) : materialMode === 'tape' ? (
-                                <span style={{ color: '#1d4ed8' }}>
-                                  {cleanMaterialName(tapeMaterialName) || 'Tape'} {formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials) ? `[${formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials)}]` : ''}
-                                </span>
-                              ) : materialMode === 'bone' ? (
-                                <span style={{ color: '#0369a1' }}>
-                                  {cleanMaterialName(boneMaterialName) || 'Bone'} {formatItemCode(currentBoneMaterial || selectedBoneMaterialId, null, materials) ? `[${formatItemCode(currentBoneMaterial || selectedBoneMaterialId, null, materials)}]` : ''}
-                                </span>
-                              ) : materialMode === 'other' ? (
-                                <span style={{ color: '#7c3aed' }}>
-                                  {cleanMaterialName(otherMaterialName) || 'Other Accessory'} {formatItemCode(currentOtherMaterial || selectedOtherMaterialId, null, materials) ? `[${formatItemCode(currentOtherMaterial || selectedOtherMaterialId, null, materials)}]` : ''}
-                                </span>
-                              ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                  <span style={{ color: '#047857' }}>{cleanMaterialName(elasticMaterialName)} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}</span>
-                                  <span style={{ color: '#1d4ed8', fontSize: '11px' }}>{cleanMaterialName(tapeMaterialName)} {formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials) ? `[${formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials)}]` : ''}</span>
-                                </div>
-                              )}
-                            </td>
-                            <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800' }}>
-                              {issuePcs}
-                            </td>
-                            <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>
-                              {lotDetails?.supervisor || issuerName || 'ROHIT / MONU'}
-                            </td>
-                            {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (() => {
-                              const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
-                              const effPcsNum = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
-                              return (
-                                <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#1d4ed8', background: '#eff6ff' }}>
-                                  {Math.ceil(effPcsNum / effTapeDiv)} Roll(s)
-                                  {effPcsNum > 0 && (
-                                    <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginLeft: '4px' }}>
-                                      ({(effPcsNum / effTapeDiv).toFixed(2)})
-                                    </span>
-                                  )}
-                                </td>
-                              );
-                            })()}
-                            {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                              <td style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none', fontWeight: '800', color: '#047857', background: '#f0fdf4' }}>
-                                {calcResult.elasticPerPcMtr || 0}
-                              </td>
-                            )}
-                            {(materialMode === 'bone' || materialMode === 'all') && (
-                              <td style={{ padding: '8px 10px', fontWeight: '800', color: '#0284c7', background: '#f0f9ff' }}>
-                                {boneWeightKg || '0'} Kg
-                              </td>
-                            )}
-                          </tr>
+                          {(() => {
+                            const effPcs = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
+                            const ePerPc = parseFloat(calcResult.elasticPerPcMtr || (elasticUnit === 'cm' ? (parseFloat(elasticSizeInput) || 0) / 100 : (parseFloat(elasticSizeInput) || 0) * 0.0254).toFixed(4)) || 0;
+                            const eTotal = parseFloat((ePerPc * effPcs).toFixed(4));
+
+                            const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
+                            const tapeExactRolls = effPcs > 0 ? parseFloat((effPcs / effTapeDiv).toFixed(2)) : 0;
+                            const tapeCalculatedRolls = effPcs > 0 ? Math.ceil(effPcs / effTapeDiv) : 0;
+
+                            return (
+                              <>
+                                {/* ELASTIC ROW */}
+                                {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                                  <tr style={{ background: '#ffffff', borderBottom: (materialMode === 'both' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>
+                                    <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
+                                      <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                        {/* Material Image Swatch Thumbnail */}
+                                        {(() => {
+                                          const rawImg = currentElasticMaterial?.imageUrl || currentElasticMaterial?.image || currentElasticMaterial?.photo || currentElasticMaterial?.imgUrl;
+                                          const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                          return (
+                                            <div
+                                              onClick={() => {
+                                                if (cleanImg) {
+                                                  setPreviewPhotoUrl({
+                                                    url: cleanImg,
+                                                    title: currentElasticMaterial?.name || elasticMaterialName || 'Elastic Material',
+                                                    code: currentElasticMaterial?.id || currentElasticMaterial?.itemCode || '',
+                                                    stock: `${currentElasticMaterial?.stock || 0} ${currentElasticMaterial?.unit || 'Roll'}`,
+                                                    location: currentElasticMaterial?.location || ''
+                                                  });
+                                                }
+                                              }}
+                                              title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this elastic item"}
+                                              style={{
+                                                width: '56px',
+                                                height: '56px',
+                                                borderRadius: '8px',
+                                                border: cleanImg ? '2px solid #059669' : '1.5px dashed #cbd5e1',
+                                                background: cleanImg ? '#ffffff' : '#f8fafc',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                flexShrink: 0,
+                                                cursor: cleanImg ? 'zoom-in' : 'default',
+                                                overflow: 'hidden',
+                                                boxShadow: cleanImg ? '0 2px 6px rgba(5, 150, 105, 0.2)' : 'none',
+                                                position: 'relative',
+                                                transition: 'all 0.15s ease',
+                                                marginTop: '2px'
+                                              }}
+                                              onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
+                                              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+                                            >
+                                              {cleanImg ? (
+                                                <>
+                                                  <img
+                                                    src={cleanImg}
+                                                    alt={currentElasticMaterial?.name || 'Elastic'}
+                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                  />
+                                                  <div style={{
+                                                    position: 'absolute',
+                                                    bottom: 0,
+                                                    left: 0,
+                                                    right: 0,
+                                                    background: 'rgba(5, 150, 105, 0.85)',
+                                                    color: '#ffffff',
+                                                    fontSize: '8px',
+                                                    fontWeight: '800',
+                                                    textAlign: 'center',
+                                                    padding: '1px 0',
+                                                    letterSpacing: '0.5px'
+                                                  }}>
+                                                    ZOOM
+                                                  </div>
+                                                </>
+                                              ) : (
+                                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
+                                                  <Package size={20} />
+                                                  <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
+
+                                        {/* Right Controls: Name, Dropdown & Details */}
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          {/* Top: Bullet & Editable Material Name */}
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669', flexShrink: 0 }}></span>
+                                            <div style={{ flex: 1, position: 'relative' }}>
+                                              <input
+                                                type="text"
+                                                value={elasticMaterialName}
+                                                onChange={(e) => setElasticMaterialName(e.target.value)}
+                                                placeholder="Material Name (e.g. Elastic 1 Inch)..."
+                                                title="Click to edit material name directly"
+                                                style={{
+                                                  width: '100%',
+                                                  boxSizing: 'border-box',
+                                                  padding: '5px 8px',
+                                                  paddingRight: '26px',
+                                                  borderRadius: '6px',
+                                                  border: '1.5px solid #86efac',
+                                                  background: '#f0fdf4',
+                                                  color: '#047857',
+                                                  fontSize: '13px',
+                                                  fontWeight: '800',
+                                                  outline: 'none',
+                                                  transition: 'all 0.15s ease'
+                                                }}
+                                              />
+                                              <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#059669', opacity: 0.7 }}>
+                                                <Edit2 size={12} />
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          {/* Middle: Map to choose material dropdown (Elastic category only) */}
+                                          <div style={{ marginBottom: '6px' }}>
+                                            <SearchableMaterialSelect
+                                              materials={elasticMaterials}
+                                              value={selectedElasticMaterialId}
+                                              onChange={handleSelectElasticMaterial}
+                                              placeholder="🔍 Map Elastic Item (with Photos)..."
+                                              themeColor="#059669"
+                                              componentHint="Elastic"
+                                              compact={true}
+                                              showCategoryFilter={false}
+                                              onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
+                                            />
+                                          </div>
+
+                                          {/* Bottom: All material details according to issue */}
+                                          {currentElasticMaterial ? (
+                                            <div style={{
+                                              display: 'flex',
+                                              flexWrap: 'wrap',
+                                              gap: '4px',
+                                              alignItems: 'center',
+                                              fontSize: '10.5px',
+                                              background: '#ecfdf5',
+                                              padding: '5px 7px',
+                                              borderRadius: '6px',
+                                              border: '1px dashed #a7f3d0'
+                                            }}>
+                                              <span style={{ fontWeight: '800', color: '#065f46', background: '#dcfce7', padding: '1px 5px', borderRadius: '3px' }}>
+                                                ITEM CODE: {formatItemCode(currentElasticMaterial, null, materials)}
+                                              </span>
+                                              <span style={{ fontWeight: '700', color: currentElasticMaterial.stock > 0 ? '#047857' : '#dc2626' }}>
+                                                Stock: {currentElasticMaterial.stock} {currentElasticMaterial.unit || 'Roll'}
+                                              </span>
+                                              {currentElasticMaterial.location && (
+                                                <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                                  <MapPin size={10} color="#059669" />
+                                                  {currentElasticMaterial.location}
+                                                </span>
+                                              )}
+                                              <span style={{ color: '#047857', fontWeight: '800' }}>
+                                                {effectiveDivisor === 25 ? '÷ 25 (1")' : `÷ ${effectiveDivisor} (${effectiveWidth})`}
+                                              </span>
+                                              {currentElasticMaterial.packets > 0 && (
+                                                <span style={{ color: '#64748b' }}>
+                                                  {currentElasticMaterial.packets} Pkts
+                                                </span>
+                                              )}
+                                              {(() => {
+                                                const rawImg = currentElasticMaterial.imageUrl || currentElasticMaterial.image || currentElasticMaterial.photo || currentElasticMaterial.imgUrl;
+                                                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                                return cleanImg ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setPreviewPhotoUrl({
+                                                      url: cleanImg,
+                                                      title: currentElasticMaterial.name,
+                                                      code: formatItemCode(currentElasticMaterial, null, materials),
+                                                      stock: `${currentElasticMaterial.stock} ${currentElasticMaterial.unit || 'Roll'}`,
+                                                      location: currentElasticMaterial.location
+                                                    })}
+                                                    style={{
+                                                      border: 'none',
+                                                      background: '#059669',
+                                                      color: '#ffffff',
+                                                      fontSize: '9.5px',
+                                                      fontWeight: '800',
+                                                      padding: '1px 6px',
+                                                      borderRadius: '4px',
+                                                      cursor: 'pointer',
+                                                      display: 'inline-flex',
+                                                      alignItems: 'center',
+                                                      gap: '3px'
+                                                    }}
+                                                    title="Click to zoom image"
+                                                  >
+                                                    🔍 View Photo
+                                                  </button>
+                                                ) : null;
+                                              })()}
+                                            </div>
+                                          ) : (
+                                            <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
+                                              Custom Name • Select item above to map inventory & details
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                                      {withoutLotActive ? `Direct (${effectiveWidth})` : `${elasticSizeInput || 0} ${elasticUnit === 'cm' ? 'CM' : 'Inch'}`}
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
+                                      <code style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
+                                        {withoutLotActive ? `${effPcs} Pcs ÷ ${effectiveDivisor}` : (elasticUnit === 'cm' ? `${elasticSizeInput || 0} ÷ 100` : `${elasticSizeInput || 0} × 0.0254`)}
+                                      </code>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#047857', fontSize: '14px', background: '#f0fdf4' }}>
+                                      {withoutLotActive ? `1/${effectiveDivisor} Roll` : `${ePerPc} m`}
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                                      {effPcs}
+                                    </td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'right', background: '#dcfce7' }}>
+                                      <div style={{ fontSize: '18px', fontWeight: '900', color: '#065f46', lineHeight: '1.1' }}>
+                                        {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} <span style={{ fontSize: '13px', fontWeight: '800' }}>Rolls</span>
+                                      </div>
+                                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#047857', marginTop: '2px' }}>
+                                        {withoutLotActive ? `(${effPcs} ÷ ${effectiveDivisor} = ${(effPcs / effectiveDivisor).toFixed(2)} Rolls)` : `Total: ${eTotal} m • (÷ ${effectiveDivisor} for ${effectiveWidth})`}
+                                      </div>
+                                      <span style={{ fontSize: '10px', background: '#059669', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', display: 'inline-block', marginTop: '3px' }}>
+                                        Total Issue: {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} Rolls
+                                      </span>
+                                    </td>
+                                  </tr>
+                                )}
+
+                                {/* TAPE ROW */}
+                                {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
+                                  <tr style={{ background: '#ffffff', borderBottom: (materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>
+                                    <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
+                                      <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                        {/* Material Image Swatch Thumbnail */}
+                                        {(() => {
+                                          const rawImg = currentTapeMaterial?.imageUrl || currentTapeMaterial?.image || currentTapeMaterial?.photo || currentTapeMaterial?.imgUrl;
+                                          const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                          return (
+                                            <div
+                                              onClick={() => {
+                                                if (cleanImg) {
+                                                  setPreviewPhotoUrl({
+                                                    url: cleanImg,
+                                                    title: currentTapeMaterial?.name || tapeMaterialName || 'Tape Material',
+                                                    code: currentTapeMaterial?.id || currentTapeMaterial?.itemCode || '',
+                                                    stock: `${currentTapeMaterial?.stock || 0} ${currentTapeMaterial?.unit || 'Mtr'}`,
+                                                    location: currentTapeMaterial?.location || ''
+                                                  });
+                                                }
+                                              }}
+                                              title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this tape item"}
+                                              style={{
+                                                width: '56px',
+                                                height: '56px',
+                                                borderRadius: '8px',
+                                                border: cleanImg ? '2px solid #3b82f6' : '1.5px dashed #cbd5e1',
+                                                background: cleanImg ? '#ffffff' : '#f8fafc',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                flexShrink: 0,
+                                                cursor: cleanImg ? 'zoom-in' : 'default',
+                                                overflow: 'hidden',
+                                                boxShadow: cleanImg ? '0 2px 6px rgba(59, 130, 246, 0.22)' : 'none',
+                                                position: 'relative',
+                                                transition: 'all 0.15s ease',
+                                                marginTop: '2px'
+                                              }}
+                                              onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
+                                              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+                                            >
+                                              {cleanImg ? (
+                                                <>
+                                                  <img
+                                                    src={cleanImg}
+                                                    alt={currentTapeMaterial?.name || 'Tape'}
+                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                  />
+                                                  <div style={{
+                                                    position: 'absolute',
+                                                    bottom: 0,
+                                                    left: 0,
+                                                    right: 0,
+                                                    background: 'rgba(30, 64, 175, 0.85)',
+                                                    color: '#ffffff',
+                                                    fontSize: '8px',
+                                                    fontWeight: '800',
+                                                    textAlign: 'center',
+                                                    padding: '1px 0',
+                                                    letterSpacing: '0.5px'
+                                                  }}>
+                                                    ZOOM
+                                                  </div>
+                                                </>
+                                              ) : (
+                                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
+                                                  <Package size={20} />
+                                                  <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
+
+                                        {/* Right Controls: Name, Dropdown & Details */}
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          {/* Top: Bullet & Editable Material Name */}
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6', flexShrink: 0 }}></span>
+                                            <div style={{ flex: 1, position: 'relative' }}>
+                                              <input
+                                                type="text"
+                                                value={tapeMaterialName}
+                                                onChange={(e) => setTapeMaterialName(e.target.value)}
+                                                placeholder="Tape Material Name (e.g. Tape 2 Inch)..."
+                                                title="Click to edit tape material name directly"
+                                                style={{
+                                                  width: '100%',
+                                                  boxSizing: 'border-box',
+                                                  padding: '5px 8px',
+                                                  paddingRight: '26px',
+                                                  borderRadius: '6px',
+                                                  border: '1.5px solid #93c5fd',
+                                                  background: '#eff6ff',
+                                                  color: '#1d4ed8',
+                                                  fontSize: '13px',
+                                                  fontWeight: '800',
+                                                  outline: 'none',
+                                                  transition: 'all 0.15s ease'
+                                                }}
+                                              />
+                                              <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#3b82f6', opacity: 0.7 }}>
+                                                <Edit2 size={12} />
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          {/* Middle: Map to choose material dropdown (Tape category only) */}
+                                          <div style={{ marginBottom: '6px' }}>
+                                            <SearchableMaterialSelect
+                                              materials={tapeMaterials}
+                                              value={selectedTapeMaterialId}
+                                              onChange={handleSelectTapeMaterial}
+                                              placeholder="🔍 Map Tape Item (with Photos)..."
+                                              themeColor="#2563eb"
+                                              componentHint="Tape"
+                                              compact={true}
+                                              showCategoryFilter={false}
+                                              onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
+                                            />
+                                          </div>
+
+                                          {/* Bottom: All material details according to issue */}
+                                          {currentTapeMaterial ? (
+                                            <div style={{
+                                              display: 'flex',
+                                              flexWrap: 'wrap',
+                                              gap: '4px',
+                                              alignItems: 'center',
+                                              fontSize: '10.5px',
+                                              background: '#eff6ff',
+                                              padding: '5px 7px',
+                                              borderRadius: '6px',
+                                              border: '1px dashed #bfdbfe'
+                                            }}>
+                                              <span style={{ fontWeight: '800', color: '#1e40af', background: '#dbeafe', padding: '1px 5px', borderRadius: '3px' }}>
+                                                ITEM CODE: {formatItemCode(currentTapeMaterial, null, materials)}
+                                              </span>
+                                              <span style={{ fontWeight: '700', color: currentTapeMaterial.stock > 0 ? '#1d4ed8' : '#dc2626' }}>
+                                                Stock: {currentTapeMaterial.stock} {currentTapeMaterial.unit || 'Mtr'}
+                                              </span>
+                                              {currentTapeMaterial.location && (
+                                                <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                                  <MapPin size={10} color="#3b82f6" />
+                                                  {currentTapeMaterial.location}
+                                                </span>
+                                              )}
+                                              {(() => {
+                                                const rawImg = currentTapeMaterial.imageUrl || currentTapeMaterial.image || currentTapeMaterial.photo || currentTapeMaterial.imgUrl;
+                                                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                                return cleanImg ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setPreviewPhotoUrl({
+                                                      url: cleanImg,
+                                                      title: currentTapeMaterial.name,
+                                                      code: formatItemCode(currentTapeMaterial, null, materials),
+                                                      stock: `${currentTapeMaterial.stock} ${currentTapeMaterial.unit || 'Mtr'}`,
+                                                      location: currentTapeMaterial.location
+                                                    })}
+                                                    style={{
+                                                      border: 'none',
+                                                      background: '#2563eb',
+                                                      color: '#ffffff',
+                                                      fontSize: '9.5px',
+                                                      fontWeight: '800',
+                                                      padding: '1px 6px',
+                                                      borderRadius: '4px',
+                                                      cursor: 'pointer',
+                                                      display: 'inline-flex',
+                                                      alignItems: 'center',
+                                                      gap: '3px'
+                                                    }}
+                                                    title="Click to zoom image"
+                                                  >
+                                                    🔍 View Photo
+                                                  </button>
+                                                ) : null;
+                                              })()}
+                                            </div>
+                                          ) : (
+                                            <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
+                                              Custom Name • Select item above to map inventory & details
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#1d4ed8' }}>
+                                      Direct ({effTapeDiv} Pcs/Roll)
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
+                                      <code style={{ background: '#eff6ff', color: '#1d4ed8', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '800' }}>
+                                        {effPcs} Pcs ÷ {effTapeDiv}
+                                      </code>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#1d4ed8', fontSize: '13px', background: '#eff6ff' }}>
+                                      1/{effTapeDiv} Roll
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                                      {effPcs}
+                                    </td>
+                                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '900', color: '#1e3a8a', fontSize: '15px', background: '#dbeafe' }}>
+                                      <div>
+                                        <span style={{ fontSize: '16px' }}>{tapeCalculatedRolls} Roll(s)</span>
+                                        {effPcs > 0 && (
+                                          <span style={{ fontSize: '10.5px', display: 'block', color: '#64748b', fontWeight: '700' }}>
+                                            ({tapeExactRolls} Exact)
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+
+                                {/* BONE ROW (Shown if bone or all) */}
+                                {(materialMode === 'bone' || materialMode === 'all') && (
+                                  <tr style={{ background: '#ffffff', borderBottom: 'none' }}>
+                                    <td style={{ padding: '10px 12px', borderRight: '1px solid #f1f5f9', minWidth: '320px' }}>
+                                      <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                        {/* Material Image Swatch Thumbnail */}
+                                        {(() => {
+                                          const rawImg = currentBoneMaterial?.imageUrl || currentBoneMaterial?.image || currentBoneMaterial?.photo || currentBoneMaterial?.imgUrl;
+                                          const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                          return (
+                                            <div
+                                              onClick={() => {
+                                                if (cleanImg) {
+                                                  setPreviewPhotoUrl({
+                                                    url: cleanImg,
+                                                    title: currentBoneMaterial?.name || boneMaterialName || 'Bone Material',
+                                                    code: currentBoneMaterial?.id || currentBoneMaterial?.itemCode || '',
+                                                    stock: `${currentBoneMaterial?.stock || 0} ${currentBoneMaterial?.unit || 'Roll'}`,
+                                                    location: currentBoneMaterial?.location || ''
+                                                  });
+                                                }
+                                              }}
+                                              title={cleanImg ? "Click to view & zoom material photo" : "No photo available for this bone item"}
+                                              style={{
+                                                width: '56px',
+                                                height: '56px',
+                                                borderRadius: '8px',
+                                                border: cleanImg ? '2px solid #0284c7' : '1.5px dashed #cbd5e1',
+                                                background: cleanImg ? '#ffffff' : '#f8fafc',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                flexShrink: 0,
+                                                cursor: cleanImg ? 'zoom-in' : 'default',
+                                                overflow: 'hidden',
+                                                boxShadow: cleanImg ? '0 2px 6px rgba(2, 132, 199, 0.22)' : 'none',
+                                                position: 'relative',
+                                                transition: 'all 0.15s ease',
+                                                marginTop: '2px'
+                                              }}
+                                              onMouseEnter={(e) => { if (cleanImg) e.currentTarget.style.transform = 'scale(1.06)'; }}
+                                              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+                                            >
+                                              {cleanImg ? (
+                                                <>
+                                                  <img
+                                                    src={cleanImg}
+                                                    alt={currentBoneMaterial?.name || 'Bone'}
+                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                  />
+                                                  <div style={{
+                                                    position: 'absolute',
+                                                    bottom: 0,
+                                                    left: 0,
+                                                    right: 0,
+                                                    background: 'rgba(2, 132, 199, 0.85)',
+                                                    color: '#ffffff',
+                                                    fontSize: '8px',
+                                                    fontWeight: '800',
+                                                    textAlign: 'center',
+                                                    padding: '1px 0',
+                                                    letterSpacing: '0.5px'
+                                                  }}>
+                                                    ZOOM
+                                                  </div>
+                                                </>
+                                              ) : (
+                                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
+                                                  <Package size={20} />
+                                                  <span style={{ fontSize: '7.5px', fontWeight: '700', marginTop: '2px', textTransform: 'uppercase' }}>No Photo</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
+
+                                        {/* Right Controls: Name, Dropdown & Details */}
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          {/* Top: Bullet & Editable Material Name */}
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#0284c7', flexShrink: 0 }}></span>
+                                            <div style={{ flex: 1, position: 'relative' }}>
+                                              <input
+                                                type="text"
+                                                value={boneMaterialName}
+                                                onChange={(e) => setBoneMaterialName(e.target.value)}
+                                                placeholder="Bone Material Name (e.g. Bone Chinese)..."
+                                                title="Click to edit bone material name directly"
+                                                style={{
+                                                  width: '100%',
+                                                  boxSizing: 'border-box',
+                                                  padding: '5px 8px',
+                                                  paddingRight: '26px',
+                                                  borderRadius: '6px',
+                                                  border: '1.5px solid #7dd3fc',
+                                                  background: '#f0f9ff',
+                                                  color: '#0369a1',
+                                                  fontSize: '13px',
+                                                  fontWeight: '800',
+                                                  outline: 'none',
+                                                  transition: 'all 0.15s ease'
+                                                }}
+                                              />
+                                              <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#0284c7', opacity: 0.7 }}>
+                                                <Edit2 size={12} />
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          {/* Middle: Map to choose material dropdown (Bone category only) */}
+                                          <div style={{ marginBottom: '6px' }}>
+                                            <SearchableMaterialSelect
+                                              materials={boneMaterials}
+                                              value={selectedBoneMaterialId}
+                                              onChange={handleSelectBoneMaterial}
+                                              placeholder="🔍 Map Bone Item (with Photos)..."
+                                              themeColor="#0284c7"
+                                              componentHint="Bone"
+                                              compact={true}
+                                              showCategoryFilter={false}
+                                              onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
+                                            />
+                                          </div>
+
+                                          {/* Bottom: All material details according to issue */}
+                                          {currentBoneMaterial ? (
+                                            <div style={{
+                                              display: 'flex',
+                                              flexWrap: 'wrap',
+                                              gap: '4px',
+                                              alignItems: 'center',
+                                              fontSize: '10.5px',
+                                              background: '#f0f9ff',
+                                              padding: '5px 7px',
+                                              borderRadius: '6px',
+                                              border: '1px dashed #bae6fd'
+                                            }}>
+                                              <span style={{ fontWeight: '800', color: '#0369a1', background: '#e0f2fe', padding: '1px 5px', borderRadius: '3px' }}>
+                                                ITEM CODE: {formatItemCode(currentBoneMaterial, null, materials)}
+                                              </span>
+                                              <span style={{ fontWeight: '700', color: currentBoneMaterial.stock > 0 ? '#0284c7' : '#dc2626' }}>
+                                                Stock: {currentBoneMaterial.stock} {currentBoneMaterial.unit || 'Roll'}
+                                              </span>
+                                              {currentBoneMaterial.location && (
+                                                <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                                  <MapPin size={10} color="#0284c7" />
+                                                  {currentBoneMaterial.location}
+                                                </span>
+                                              )}
+                                              {(() => {
+                                                const rawImg = currentBoneMaterial.imageUrl || currentBoneMaterial.image || currentBoneMaterial.photo || currentBoneMaterial.imgUrl;
+                                                const cleanImg = rawImg ? getCleanImageUrl(rawImg) : '';
+                                                return cleanImg ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setPreviewPhotoUrl({
+                                                      url: cleanImg,
+                                                      title: currentBoneMaterial.name,
+                                                      code: formatItemCode(currentBoneMaterial, null, materials),
+                                                      stock: `${currentBoneMaterial.stock} ${currentBoneMaterial.unit || 'Roll'}`,
+                                                      location: currentBoneMaterial.location
+                                                    })}
+                                                    style={{
+                                                      border: 'none',
+                                                      background: '#0284c7',
+                                                      color: '#ffffff',
+                                                      fontSize: '9.5px',
+                                                      fontWeight: '800',
+                                                      padding: '1px 6px',
+                                                      borderRadius: '4px',
+                                                      cursor: 'pointer',
+                                                      display: 'inline-flex',
+                                                      alignItems: 'center',
+                                                      gap: '3px'
+                                                    }}
+                                                    title="Click to zoom image"
+                                                  >
+                                                    🔍 View Photo
+                                                  </button>
+                                                ) : null;
+                                              })()}
+                                            </div>
+                                          ) : (
+                                            <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', paddingLeft: '4px' }}>
+                                              Custom Name • Select item above to map inventory & details
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                                      Direct: {boneWeightKg || '0'} Kg
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
+                                      <code style={{ background: '#f0f9ff', color: '#0369a1', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
+                                        Weight-Wise Issue
+                                      </code>
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#0284c7', fontSize: '14px', background: '#f0f9ff' }}>
+                                      {effPcs > 0 ? `${(parseFloat(boneWeightKg || 0) / effPcs).toFixed(4)} kg` : '—'}
+                                    </td>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
+                                      {effPcs || '—'}
+                                    </td>
+                                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '900', color: '#0369a1', fontSize: '15px', background: '#e0f2fe' }}>
+                                      <div>{boneWeightKg || '0'} Kg</div>
+                                      <div style={{ fontSize: '11px', fontWeight: '800', color: '#0284c7', marginTop: '2px' }}>
+                                        Direct Floor Issue
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </>
+                            );
+                          })()}
                         </tbody>
                       </table>
                     </div>
+
+                    {/* EXCEL SHEET PRODUCTION ROW PREVIEW */}
+                    <div style={{ marginTop: '16px', borderTop: '1px dashed #cbd5e1', paddingTop: '14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Table size={14} color="#059669" />
+                          <span>Excel Sheet Output Preview ({materialMode === 'elastic' ? 'Elastic' : materialMode === 'tape' ? 'Tape' : materialMode === 'bone' ? 'Bone' : 'All'}):</span>
+                        </span>
+                        {materialMode !== 'tape' && materialMode !== 'bone' && (
+                          <span style={{ fontSize: '11px', color: '#64748b' }}>
+                            Total Requirement: <strong>{calcResult.totalElasticMtr} Mtr</strong> &bull; <strong>÷ {effectiveDivisor} = {calcResult.recommendedRolls || Math.ceil((calcResult.totalElasticMtr || 0) / effectiveDivisor)} Roll(s) ({effectiveWidth})</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                          <thead>
+                            <tr style={{ background: '#f1f5f9', color: '#0f172a', fontWeight: '800', borderBottom: '1.5px solid #cbd5e1' }}>
+                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>DATE</th>
+                              {!withoutLotActive && (
+                                <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Lot No.</th>
+                              )}
+                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Item Name</th>
+                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Mapped Material</th>
+                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Pcs (Issued)</th>
+                              <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Supervisor Name</th>
+                              {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (
+                                <th style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>Tape Roll(s) (Pcs ÷ {(effectiveTapeDivisor > 1 ? effectiveTapeDivisor : 45)})</th>
+                              )}
+                              {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                                <th style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none' }}>Elastic Per Pc (In mtr.)</th>
+                              )}
+                              {(materialMode === 'bone' || materialMode === 'all') && (
+                                <th style={{ padding: '8px 10px' }}>Bone Weight (Kg)</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr style={{ background: '#ffffff', color: '#0f172a' }}>
+                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>{issueDate}</td>
+                              {!withoutLotActive && (
+                                <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#059669' }}>
+                                  {lotDetails?.lotNo || searchLotInput || '—'}
+                                </td>
+                              )}
+                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '700' }}>
+                                {withoutLotActive ? (withoutLotStyle || 'LOWER') : (lotDetails?.garmentType || lotDetails?.style || 'LOWER')}
+                              </td>
+                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800' }}>
+                                {materialMode === 'elastic' ? (
+                                  <span style={{ color: '#047857' }}>
+                                    {cleanMaterialName(elasticMaterialName) || 'Elastic'} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}
+                                  </span>
+                                ) : materialMode === 'tape' ? (
+                                  <span style={{ color: '#1d4ed8' }}>
+                                    {cleanMaterialName(tapeMaterialName) || 'Tape'} {formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials) ? `[${formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials)}]` : ''}
+                                  </span>
+                                ) : materialMode === 'bone' ? (
+                                  <span style={{ color: '#0369a1' }}>
+                                    {cleanMaterialName(boneMaterialName) || 'Bone'} {formatItemCode(currentBoneMaterial || selectedBoneMaterialId, null, materials) ? `[${formatItemCode(currentBoneMaterial || selectedBoneMaterialId, null, materials)}]` : ''}
+                                  </span>
+                                ) : materialMode === 'other' ? (
+                                  <span style={{ color: '#7c3aed' }}>
+                                    {cleanMaterialName(otherMaterialName) || 'Other Accessory'} {formatItemCode(currentOtherMaterial || selectedOtherMaterialId, null, materials) ? `[${formatItemCode(currentOtherMaterial || selectedOtherMaterialId, null, materials)}]` : ''}
+                                  </span>
+                                ) : (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    <span style={{ color: '#047857' }}>{cleanMaterialName(elasticMaterialName)} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}</span>
+                                    <span style={{ color: '#1d4ed8', fontSize: '11px' }}>{cleanMaterialName(tapeMaterialName)} {formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials) ? `[${formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials)}]` : ''}</span>
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800' }}>
+                                {issuePcs}
+                              </td>
+                              <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>
+                                {lotDetails?.supervisor || issuerName || 'ROHIT / MONU'}
+                              </td>
+                              {(materialMode === 'tape' || materialMode === 'both' || materialMode === 'all') && (() => {
+                                const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
+                                const effPcsNum = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
+                                return (
+                                  <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#1d4ed8', background: '#eff6ff' }}>
+                                    {Math.ceil(effPcsNum / effTapeDiv)} Roll(s)
+                                    {effPcsNum > 0 && (
+                                      <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginLeft: '4px' }}>
+                                        ({(effPcsNum / effTapeDiv).toFixed(2)})
+                                      </span>
+                                    )}
+                                  </td>
+                                );
+                              })()}
+                              {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                                <td style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none', fontWeight: '800', color: '#047857', background: '#f0fdf4' }}>
+                                  {calcResult.elasticPerPcMtr || 0}
+                                </td>
+                              )}
+                              {(materialMode === 'bone' || materialMode === 'all') && (
+                                <td style={{ padding: '8px 10px', fontWeight: '800', color: '#0284c7', background: '#f0f9ff' }}>
+                                  {boneWeightKg || '0'} Kg
+                                </td>
+                              )}
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                      </>
+                    )}
                   </div>
-                </div>
-              )}
+                )}
 
                 {/* STEP 2: ISSUE DETAILS & ORIGINAL BILL SPECIFICATIONS */}
                 <div style={{
-                  marginTop: '28px',
-                  paddingTop: '22px',
+                  marginTop: '24px',
+                  paddingTop: '18px',
                   borderTop: '2px solid #e2e8f0',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  marginBottom: '18px',
+                  marginBottom: '16px',
                   flexWrap: 'wrap',
                   gap: '8px'
                 }}>
@@ -8240,90 +8304,109 @@ export default function ElasticIssueView({
                       alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '800',
                       boxShadow: '0 2px 8px rgba(5, 150, 105, 0.35)'
                     }}>2</span>
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                        Issue Details (Date, Issuer, Receiver & Supervisor)
-                      </h3>
-                      <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                        Fill date, issuer, receiver and review total requirement before generating original bill / PO
-                      </span>
-                    </div>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
+                      Issue Details
+                    </h3>
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px', alignItems: 'stretch' }}>
 
                   {/* LEFT COLUMN: ISSUER, RECEIVER, SUPERVISOR & DATE */}
                   <div style={{
                     padding: '18px 20px',
                     borderRadius: '12px',
-                    background: '#f8fafc',
-                    border: '1.5px solid #e2e8f0',
+                    background: '#ffffff',
+                    border: '1.5px solid #cbd5e1',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '14px'
+                    justifyContent: 'space-between',
+                    gap: '14px',
+                    boxShadow: '0 4px 14px rgba(15, 23, 42, 0.04)'
                   }}>
-                    <div style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
-                      <User size={16} color="#059669" />
-                      <span>Issue & Requisition Information:</span>
-                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '7px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
+                        <User size={16} color="#059669" />
+                        <span>Issue & Requisition Information</span>
+                      </div>
 
-                    {/* ISSUER NAME */}
-                    <div>
-                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <User size={14} color="#059669" />
-                        <span>Issuer Name (Store Staff / Prepared By):</span>
-                      </label>
-                      <SmartSelectWithManual
-                        value={issuerName}
-                        onChange={setIssuerName}
-                        options={['PARAS', 'RASHMI', 'STORE STAFF', 'ADMIN', 'STORE INCHARGE']}
-                        placeholder="Select Issuer or + Manual Entry"
-                        manualPlaceholder="Type custom issuer name..."
-                        manualLabel="+ Manual Entry (Store Staff)"
-                        localStorageKey="elastic_issuer_names"
-                        icon="user"
-                        theme="emerald"
-                      />
-                    </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                        {/* ISSUER NAME */}
+                        <div>
+                          <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
+                            <User size={13} color="#059669" />
+                            <span>Issuer Name (Store Staff)</span>
+                          </label>
+                          <SmartSelectWithManual
+                            value={issuerName}
+                            onChange={setIssuerName}
+                            options={['PARAS', 'RASHMI', 'STORE STAFF', 'ADMIN', 'STORE INCHARGE']}
+                            placeholder="Select Issuer or + Manual"
+                            manualPlaceholder="Type custom issuer name..."
+                            manualLabel="+ Manual Entry (Store Staff)"
+                            localStorageKey="elastic_issuer_names"
+                            icon="user"
+                            theme="emerald"
+                          />
+                        </div>
 
-                    {/* RECEIVER NAME */}
-                    <div>
-                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <Scissors size={14} color="#059669" />
-                        <span>Receiver Name (Cutting Master / Received By):</span>
-                      </label>
-                      <SmartSelectWithManual
-                        value={receiverName}
-                        onChange={setReceiverName}
-                        options={['JAYBIR', 'ROHIT', 'MONU', 'CUTTING MASTER', 'SEWING MASTER']}
-                        placeholder="Select Receiver or + Manual Entry"
-                        manualPlaceholder="Type custom receiver name..."
-                        manualLabel="+ Manual Entry (Cutting Master)"
-                        localStorageKey="elastic_receiver_names"
-                        icon="scissors"
-                        theme="emerald"
-                      />
-                    </div>
+                        {/* RECEIVER NAME */}
+                        <div>
+                          <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
+                            <Scissors size={13} color="#059669" />
+                            <span>Receiver Name (Cutting Master)</span>
+                          </label>
+                          <SmartSelectWithManual
+                            value={receiverName}
+                            onChange={setReceiverName}
+                            options={['JAYBIR', 'ROHIT', 'MONU', 'CUTTING MASTER', 'SEWING MASTER']}
+                            placeholder="Select Receiver or + Manual"
+                            manualPlaceholder="Type custom receiver name..."
+                            manualLabel="+ Manual Entry (Cutting Master)"
+                            localStorageKey="elastic_receiver_names"
+                            icon="scissors"
+                            theme="emerald"
+                          />
+                        </div>
 
-                    {/* SUPERVISOR NAME */}
-                    <div>
-                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <ShieldCheck size={14} color="#059669" />
-                        <span>Supervisor / Floor Incharge Name:</span>
-                      </label>
-                      <SmartSelectWithManual
-                        value={supervisorName}
-                        onChange={setSupervisorName}
-                        options={['ROHIT / MONU', 'MOHIT SIR', 'MANISH', 'FLOOR SUPERVISOR', 'STORE INCHARGE']}
-                        placeholder="Select Supervisor or + Manual Entry"
-                        manualPlaceholder="Type custom supervisor name..."
-                        manualLabel="+ Manual Entry (Supervisor)"
-                        localStorageKey="elastic_supervisor_names"
-                        icon="shield"
-                        theme="emerald"
-                      />
-                    </div>
+                        {/* SUPERVISOR NAME */}
+                        <div>
+                          <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
+                            <ShieldCheck size={13} color="#059669" />
+                            <span>Supervisor / Floor Incharge</span>
+                          </label>
+                          <SmartSelectWithManual
+                            value={supervisorName}
+                            onChange={setSupervisorName}
+                            options={['ROHIT / MONU', 'MOHIT SIR', 'MANISH', 'FLOOR SUPERVISOR', 'STORE INCHARGE']}
+                            placeholder="Select Supervisor or + Manual"
+                            manualPlaceholder="Type custom supervisor name..."
+                            manualLabel="+ Manual Entry (Supervisor)"
+                            localStorageKey="elastic_supervisor_names"
+                            icon="shield"
+                            theme="emerald"
+                          />
+                        </div>
+
+                        {/* ISSUE DATE */}
+                        <div>
+                          <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
+                            <Calendar size={13} color="#059669" />
+                            <span>Issue Date</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={issueDate}
+                            onChange={(e) => setIssueDate(e.target.value)}
+                            style={{
+                              width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px',
+                              border: '1.5px solid #cbd5e1', background: '#f8fafc',
+                              fontSize: '13px', fontWeight: '700', color: '#0f172a', boxSizing: 'border-box',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      </div>
 
                     {/* ELASTIC SPECIFICATION & MATERIAL MAPPING (3 TYPES: 1" ÷ 25, 1.5" ÷ 23, 2" ÷ 23) */}
                     {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
@@ -8483,8 +8566,8 @@ export default function ElasticIssueView({
                       </div>
                     )}
 
-                    {/* BONE SPECIFICATION & MATERIAL MAPPING (FOR BONE MODE) */}
-                    {(materialMode === 'bone' || materialMode === 'all') && (
+                    {/* BONE SPECIFICATION & MATERIAL MAPPING (COMBO ALL MODE ONLY) */}
+                    {materialMode === 'all' && (
                       <div style={{
                         padding: '12px 14px',
                         borderRadius: '10px',
@@ -8547,66 +8630,26 @@ export default function ElasticIssueView({
                       </div>
                     )}
 
-                    {/* OTHER ACCESSORIES SUMMARY (CONFIGURED IN GRID) */}
-                    {materialMode === 'other' && (
-                      <div style={{
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        background: '#f8fafc',
-                        border: '1px solid #cbd5e1',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: '11.5px',
-                        color: '#475569'
-                      }}>
-                        <span style={{ fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <CheckCircle2 size={14} color="#059669" />
-                          <span>Other Accessories Configured: <strong>{otherItems.length} Item(s)</strong> in Grid Above</span>
-                        </span>
-                        <span style={{ fontWeight: '800', color: '#0f172a' }}>
-                          Total Quantity: {otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0)} Unit(s)
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Issue Date & Remarks */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '10px' }}>
-                      <div>
-                        <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
-                          ISSUE DATE
-                        </span>
-                        <input
-                          type="date"
-                          value={issueDate}
-                          onChange={(e) => setIssueDate(e.target.value)}
-                          style={{
-                            width: '100%', padding: '8px', borderRadius: '8px',
-                            border: '1px solid #cbd5e1', background: '#ffffff',
-                            fontSize: '12.5px', fontWeight: '700', color: '#0f172a', boxSizing: 'border-box'
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
-                          REMARKS / INSTRUCTIONS
-                        </span>
-                        <input
-                          type="text"
-                          value={remarks}
-                          onChange={(e) => setRemarks(e.target.value)}
-                          placeholder="e.g. Elastic for waistband..."
-                          style={{
-                            width: '100%', padding: '8px 10px', borderRadius: '8px',
-                            border: '1px solid #cbd5e1', background: '#ffffff',
-                            fontSize: '12px', fontWeight: '600', color: '#0f172a', boxSizing: 'border-box'
-                          }}
-                        />
-                      </div>
                     </div>
 
-
-
+                    {/* Remarks / Instructions */}
+                    <div>
+                      <label style={{ fontSize: '11.5px', color: '#334155', fontWeight: '800', display: 'block', marginBottom: '6px' }}>
+                        Remarks / Instructions
+                      </label>
+                      <input
+                        type="text"
+                        value={remarks}
+                        onChange={(e) => setRemarks(e.target.value)}
+                        placeholder="Optional notes, shade, or floor instructions..."
+                        style={{
+                          width: '100%', height: '40px', padding: '0 12px', borderRadius: '10px',
+                          border: '1.5px solid #cbd5e1', background: '#f8fafc',
+                          fontSize: '12.5px', fontWeight: '600', color: '#0f172a', boxSizing: 'border-box',
+                          outline: 'none'
+                        }}
+                      />
+                    </div>
                   </div>
 
                   {/* RIGHT COLUMN: TOTAL REQUIREMENT LIVE SUMMARY */}
@@ -8621,304 +8664,161 @@ export default function ElasticIssueView({
                     boxShadow: '0 4px 14px rgba(5, 150, 105, 0.08)'
                   }}>
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', marginBottom: '14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', marginBottom: '12px', gap: '8px' }}>
                         <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <Layers size={16} color="#059669" />
-                          <span>Total Requirement on Original Bill:</span>
+                          <span>Total Requirement Summary</span>
                         </div>
-                        <span style={{ fontSize: '11px', fontWeight: '800', color: '#059669', background: '#dcfce7', padding: '3px 8px', borderRadius: '6px' }}>
-                          ORIGINAL BILL SPEC
+                        <span style={{
+                          fontSize: '10.5px',
+                          fontWeight: '800',
+                          color: withoutLotActive ? '#334155' : '#1d4ed8',
+                          background: withoutLotActive ? '#f1f5f9' : '#dbeafe',
+                          border: `1px solid ${withoutLotActive ? '#cbd5e1' : '#93c5fd'}`,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {withoutLotActive ? 'DIRECT ISSUE' : `BOM APPROVED • ${lotDetails?.quantity || issuePcs || 0} Pcs`}
                         </span>
                       </div>
 
-                      {/* Production Quick Details & Editable Issue Pcs */}
-                      {withoutLotActive ? (
-                        <div style={{
-                          background: '#f8fafc',
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: '1px solid #e2e8f0',
-                          marginBottom: '12px',
-                          fontSize: '12.5px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}>
-                          <div>
-                            <span style={{ fontSize: '10.5px', color: '#64748b', display: 'block', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                              ISSUE MODE & LOT
-                            </span>
-                            <strong style={{ color: '#0f172a', fontSize: '13px' }}>
-                              LOT #{searchLotInput || lotDetails?.lotNo || '—'} {withoutLotStyle ? `(${withoutLotStyle})` : ''}
-                            </strong>
-                          </div>
-                          <span style={{
-                            fontSize: '10.5px',
-                            fontWeight: '700',
-                            background: '#f1f5f9',
-                            color: '#334155',
-                            padding: '2px 8px',
-                            borderRadius: '5px',
-                            border: '1px solid #cbd5e1'
-                          }}>
-                            DIRECT ISSUE
+                      {/* Lot & Style Info Bar */}
+                      <div style={{
+                        background: withoutLotActive ? '#f8fafc' : 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        border: withoutLotActive ? '1px solid #e2e8f0' : '1.5px solid #bfdbfe',
+                        marginBottom: '12px',
+                        fontSize: '12.5px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap'
+                      }}>
+                        <div>
+                          <span style={{ fontSize: '10px', color: withoutLotActive ? '#64748b' : '#1d4ed8', display: 'block', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                            LOT & GARMENT
                           </span>
+                          <strong style={{ color: withoutLotActive ? '#0f172a' : '#1e40af', fontSize: '13px' }}>
+                            {searchLotInput || lotDetails?.lotNo
+                              ? `LOT #${lotDetails?.lotNo || searchLotInput}`
+                              : 'Direct Floor Issue'}
+                            {' '}
+                            {(withoutLotActive ? withoutLotStyle : (lotDetails?.style || lotDetails?.garmentType || withoutLotStyle))
+                              ? `• ${withoutLotActive ? withoutLotStyle : (lotDetails?.style || lotDetails?.garmentType || withoutLotStyle)}`
+                              : ''}
+                          </strong>
                         </div>
-                      ) : (
-                        <div style={{
-                          background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          border: '1.5px solid #bfdbfe',
-                          marginBottom: '12px',
-                          fontSize: '12.5px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}>
-                          <div>
-                            <span style={{ fontSize: '10.5px', color: '#1d4ed8', display: 'block', fontWeight: '800', textTransform: 'uppercase' }}>
-                              ISSUE MODE & LOT
-                            </span>
-                            <strong style={{ color: '#1e40af', fontSize: '13.5px' }}>
-                              With BOM — LOT #{lotDetails?.lotNo || searchLotInput || '—'} ({lotDetails?.style || lotDetails?.garmentType || withoutLotStyle || 'Lower / Tracksuit'})
-                            </strong>
-                          </div>
-                          <span style={{
-                            fontSize: '11px',
-                            fontWeight: '800',
-                            background: '#2563eb',
-                            color: '#ffffff',
-                            padding: '3px 8px',
-                            borderRadius: '6px'
-                          }}>
-                            🛡️ BOM APPROVED ({lotDetails?.quantity || issuePcs || 0} Pcs)
-                          </span>
-                        </div>
-                      )}
+                      </div>
 
-                      {/* Editable Issue Box: Direct Weight in Kgs for Bone, Pcs for Elastic & Tape */}
+                      {/* Bone Summary Card OR Editable Issue Pcs for Elastic & Tape */}
                       {materialMode === 'bone' ? (
                         <div style={{
-                          padding: '12px 14px',
-                          borderRadius: '10px',
+                          padding: '14px 16px',
+                          borderRadius: '12px',
                           background: '#f0f9ff',
-                          border: '1.5px solid #0284c7',
-                          marginBottom: '14px',
-                          boxShadow: '0 2px 10px rgba(2, 132, 199, 0.08)'
+                          border: '1.5px solid #7dd3fc',
+                          marginBottom: '6px'
                         }}>
-                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#0369a1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <Scale size={16} color="#0284c7" />
-                              <span>Direct Issue Weight (Editable):</span>
-                            </span>
-                            <span style={{ fontSize: '10.5px', background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
-                              Kg-Wise Floor Issue
-                            </span>
-                          </label>
-                          <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '10px', alignItems: 'flex-start' }}>
-                            {/* 1. Bone Issue Weight */}
-                            <div>
-                              <span style={{ fontSize: '11px', fontWeight: '800', color: '#0369a1', display: 'block', marginBottom: '4px' }}>
-                                Issue Weight (Kg):
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#0284c7', flexShrink: 0 }}></span>
+                              <span style={{ fontSize: '11.5px', color: '#0369a1', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                                Bone Allocation Summary
                               </span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0.01"
-                                  value={boneWeightKg}
-                                  onChange={(e) => setBoneWeightKg(e.target.value)}
-                                  placeholder="e.g. 2.50"
-                                  style={{
-                                    width: '100%',
-                                    boxSizing: 'border-box',
-                                    padding: '8px 12px',
-                                    borderRadius: '8px',
-                                    border: '2px solid #0284c7',
-                                    background: '#ffffff',
-                                    fontSize: '15px',
-                                    fontWeight: '900',
-                                    color: '#0f172a',
-                                    outline: 'none'
-                                  }}
-                                />
-                                <span style={{
-                                  fontSize: '13px',
-                                  fontWeight: '900',
-                                  color: '#0369a1',
-                                  background: '#e0f2fe',
-                                  padding: '7px 12px',
-                                  borderRadius: '8px',
-                                  border: '1.5px solid #bae6fd',
-                                  whiteSpace: 'nowrap'
-                                }}>
-                                  Kg
-                                </span>
-                              </div>
                             </div>
-
-                            {/* 2. Roll Quantity (Optional) */}
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                                <span style={{ fontSize: '11px', fontWeight: '800', color: '#0369a1' }}>
-                                  Roll Quantity:
-                                </span>
-                                <span style={{
-                                  fontSize: '9.5px',
-                                  color: '#0284c7',
-                                  background: '#e0f2fe',
-                                  padding: '1px 5px',
-                                  borderRadius: '4px',
-                                  fontWeight: '700'
-                                }}>
-                                  Optional
-                                </span>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={boneRollCount}
-                                  onChange={(e) => setBoneRollCount(e.target.value)}
-                                  placeholder="e.g. 1, 2 (Optional)"
-                                  style={{
-                                    width: '100%',
-                                    boxSizing: 'border-box',
-                                    padding: '8px 10px',
-                                    borderRadius: '8px',
-                                    border: '1.5px solid #0284c7',
-                                    background: '#ffffff',
-                                    fontSize: '15px',
-                                    fontWeight: '800',
-                                    color: '#0f172a',
-                                    outline: 'none'
-                                  }}
-                                />
-                                <span style={{
-                                  fontSize: '13px',
-                                  fontWeight: '900',
-                                  color: '#0369a1',
-                                  background: '#e0f2fe',
-                                  padding: '7px 10px',
-                                  borderRadius: '8px',
-                                  border: '1.5px solid #bae6fd',
-                                  whiteSpace: 'nowrap'
-                                }}>
-                                  Roll(s)
-                                </span>
-                              </div>
-                            </div>
+                            <span style={{
+                              fontSize: '11.5px',
+                              fontWeight: '800',
+                              color: '#0369a1',
+                              background: '#e0f2fe',
+                              border: '1px solid #bae6fd',
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {effectiveBoneWidth || '1.5 Inch (Standard)'}
+                            </span>
                           </div>
 
-                          {/* Quick Weights & Quick Rolls */}
-                          <div style={{ display: 'flex', gap: '6px', marginTop: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700' }}>Quick Weights:</span>
-                            {['0.5', '1.0', '1.5', '2.0', '2.5', '3.0', '5.0', '10.0'].map(w => (
-                              <button
-                                key={w}
-                                type="button"
-                                onClick={() => setBoneWeightKg(w)}
-                                style={{
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  border: boneWeightKg === w ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                                  background: boneWeightKg === w ? '#0284c7' : '#ffffff',
-                                  color: boneWeightKg === w ? '#ffffff' : '#0369a1',
-                                  fontSize: '11px',
-                                  fontWeight: '800',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.1s ease'
-                                }}
-                              >
-                                {w} Kg
-                              </button>
-                            ))}
+                          <div style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '10px',
+                            background: '#ffffff',
+                            border: '1px solid #bae6fd',
+                            borderRadius: '8px',
+                            padding: '9px 12px',
+                            fontSize: '12.5px',
+                            fontWeight: '700',
+                            color: '#0f172a',
+                            marginBottom: '12px'
+                          }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {cleanMaterialName(boneMaterialName) || 'Bone Pocketing Roll'}
+                            </span>
+                            <span style={{ color: '#0284c7', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              {boneRollCount || 1} Roll{(Number(boneRollCount) || 1) > 1 ? 's' : ''}
+                            </span>
+                          </div>
 
-                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', marginLeft: '6px' }}>Rolls (Opt):</span>
-                            {['1', '2', '3', '4', '5'].map(r => (
-                              <button
-                                key={r}
-                                type="button"
-                                onClick={() => setBoneRollCount(r)}
-                                style={{
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  border: String(boneRollCount) === r ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                                  background: String(boneRollCount) === r ? '#0284c7' : '#ffffff',
-                                  color: String(boneRollCount) === r ? '#ffffff' : '#0369a1',
-                                  fontSize: '11px',
-                                  fontWeight: '800',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.1s ease'
-                                }}
-                              >
-                                {r} Roll{r > 1 ? 's' : ''}
-                              </button>
-                            ))}
-                            {boneRollCount && (
-                              <button
-                                type="button"
-                                onClick={() => setBoneRollCount('')}
-                                style={{
-                                  padding: '3px 6px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #cbd5e1',
-                                  background: '#f1f5f9',
-                                  color: '#64748b',
-                                  fontSize: '10.5px',
-                                  fontWeight: '700',
-                                  cursor: 'pointer'
-                                }}
-                                title="Clear Roll Count"
-                              >
-                                ✕ Clear
-                              </button>
-                            )}
+                          <div style={{
+                            background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                            borderRadius: '10px',
+                            padding: '12px 16px',
+                            color: '#ffffff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '12px',
+                            flexWrap: 'wrap'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <Scale size={18} />
+                              <span style={{ fontSize: '12px', fontWeight: '800', letterSpacing: '0.4px', textTransform: 'uppercase' }}>
+                                Total Issue Weight
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '20px', fontWeight: '900', lineHeight: '1.1' }}>
+                              {boneWeightKg || '2.50'} Kg
+                            </div>
                           </div>
                         </div>
                       ) : materialMode === 'other' ? (
-                        <div style={{
-                          padding: '10px 14px',
-                          borderRadius: '8px',
-                          background: '#faf5ff',
-                          border: '1.5px solid #d8b4fe',
-                          marginBottom: '14px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          boxShadow: '0 1px 4px rgba(124, 58, 237, 0.05)'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div style={{
-                              width: '28px', height: '28px', borderRadius: '6px',
-                              background: '#f3e8ff', color: '#7c3aed',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}>
-                              <Scissors size={14} />
-                            </div>
-                            <div>
-                              <span style={{ fontSize: '10.5px', color: '#7c3aed', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block' }}>
-                                REAL ISSUE PIECES
-                              </span>
-                              <strong style={{ fontSize: '15px', fontWeight: '900', color: '#4c1d95' }}>
-                                {lotDetails?.quantity || issuePcs || 0} Pcs
-                              </strong>
+                        (!withoutLotActive || Number(issuePcs) > 0 || Number(lotDetails?.quantity) > 0) ? (
+                          <div style={{
+                            padding: '10px 14px',
+                            borderRadius: '10px',
+                            background: '#faf5ff',
+                            border: '1px solid #d8b4fe',
+                            marginBottom: '12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <div style={{
+                                width: '28px', height: '28px', borderRadius: '6px',
+                                background: '#f3e8ff', color: '#7c3aed',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center'
+                              }}>
+                                <Scissors size={14} />
+                              </div>
+                              <div>
+                                <span style={{ fontSize: '10px', color: '#7c3aed', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block' }}>
+                                  Target Pieces
+                                </span>
+                                <strong style={{ fontSize: '14px', fontWeight: '900', color: '#4c1d95' }}>
+                                  {lotDetails?.quantity || issuePcs || 0} Pcs
+                                </strong>
+                              </div>
                             </div>
                           </div>
-                          <span style={{
-                            fontSize: '11px',
-                            fontWeight: '800',
-                            background: '#7c3aed',
-                            color: '#ffffff',
-                            padding: '3px 10px',
-                            borderRadius: '6px',
-                            boxShadow: '0 2px 6px rgba(124, 58, 237, 0.25)'
-                          }}>
-                            {withoutLotActive ? 'Direct Issue' : `Lot #${lotDetails?.lotNo || searchLotInput || '—'} Cutting Quantity`}
-                          </span>
-                        </div>
+                        ) : null
                       ) : (
                         <div style={{
                           padding: '10px 12px',
@@ -9274,96 +9174,91 @@ export default function ElasticIssueView({
                           padding: '14px 16px',
                           borderRadius: '12px',
                           background: '#faf5ff',
-                          border: '2px solid #7c3aed',
-                          marginBottom: '14px',
-                          boxShadow: '0 3px 12px rgba(124, 58, 237, 0.08)'
+                          border: '1.5px solid #c4b5fd',
+                          marginBottom: '6px'
                         }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#7c3aed' }}></span>
-                                <span style={{ fontSize: '11px', color: '#6b21a8', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                  • OTHER ACCESSORIES ALLOCATION ({otherItems.length} ITEM{otherItems.length > 1 ? 'S' : ''})
-                                </span>
-                              </div>
-                              <div style={{ fontSize: '12px', color: '#6b21a8', fontWeight: '700', marginTop: '3px' }}>
-                                {otherItems.map(it => `${it.materialName || it.componentType} (${it.totalQty || 1} ${it.unit})`).join(' • ')}
-                              </div>
-                            </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <span style={{ fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', display: 'block' }}>
-                                TOTAL ITEMS
-                              </span>
-                              <span style={{
-                                fontSize: '13px',
-                                fontWeight: '900',
-                                color: '#7c3aed',
-                                background: '#f3e8ff',
-                                border: '1px solid #d8b4fe',
-                                padding: '2px 8px',
-                                borderRadius: '6px'
-                              }}>
-                                {otherItems.length} Item(s)
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#7c3aed', flexShrink: 0 }}></span>
+                              <span style={{ fontSize: '11.5px', color: '#4c1d95', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                                Accessories to Issue
                               </span>
                             </div>
+                            <span style={{
+                              fontSize: '11.5px',
+                              fontWeight: '800',
+                              color: '#6d28d9',
+                              background: '#f3e8ff',
+                              border: '1px solid #d8b4fe',
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {otherItems.length} Item{otherItems.length > 1 ? 's' : ''}
+                            </span>
                           </div>
 
-                          {/* HERO CALLOUT: OTHER ACCESSORIES TOTAL ISSUE */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                            {otherItems.map((it, idx) => (
+                              <div key={it.id || idx} style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '10px',
+                                background: '#ffffff',
+                                border: '1px solid #e9d5ff',
+                                borderRadius: '8px',
+                                padding: '7px 10px',
+                                fontSize: '12px',
+                                fontWeight: '700',
+                                color: '#1e1b4b'
+                              }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {idx + 1}. {it.materialName || it.componentType || 'Accessory'}
+                                </span>
+                                <span style={{ color: '#6d28d9', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                  {it.totalQty || 1} {it.unit || 'Mtr'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Clean Total Issue Summary Banner */}
                           <div style={{
                             background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
                             borderRadius: '10px',
-                            padding: '12px 14px',
+                            padding: '12px 16px',
                             color: '#ffffff',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            boxShadow: '0 4px 14px rgba(124, 58, 237, 0.3)'
+                            gap: '12px',
+                            flexWrap: 'wrap'
                           }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              <div style={{
-                                width: '38px', height: '38px', borderRadius: '8px',
-                                background: 'rgba(255,255,255,0.2)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: '20px', fontWeight: '900'
-                              }}>
-                                📦
-                              </div>
-                              <div>
-                                <div style={{ fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.6px', textTransform: 'uppercase', opacity: 0.95 }}>
-                                  TOTAL MATERIAL ALLOCATIONS
-                                </div>
-                                <div style={{ fontSize: '11.5px', fontWeight: '600', opacity: 0.95 }}>
-                                  {otherItems.length} Item(s) configured in Grid for deduction
-                                </div>
-                              </div>
+                              <Box size={18} />
+                              <span style={{ fontSize: '12px', fontWeight: '800', letterSpacing: '0.4px', textTransform: 'uppercase' }}>
+                                Total Issue Quantity
+                              </span>
                             </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: '26px', fontWeight: '900', lineHeight: '1', letterSpacing: '-0.5px' }}>
-                                = {otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0)} <span style={{ fontSize: '16px', fontWeight: '800' }}>Total Units</span>
-                              </div>
-                              <div style={{ fontSize: '10.5px', opacity: 0.85, fontWeight: '700', marginTop: '3px' }}>
-                                Direct Floor Handover ({otherItems.length} distinct item{otherItems.length > 1 ? 's' : ''})
-                              </div>
+                            <div style={{ fontSize: '20px', fontWeight: '900', lineHeight: '1.1' }}>
+                              {otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0)} Units
                             </div>
                           </div>
                         </div>
                       )}
 
-                      {/* Formula Note (Shown for Elastic, Tape & Other) */}
-                      {materialMode !== 'bone' && (() => {
+                      {/* Formula Note (Elastic & Tape calculations only) */}
+                      {(materialMode !== 'bone' && materialMode !== 'other') && (() => {
                         const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
                         const pCount = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
                         const tRolls = Math.ceil(pCount / effTapeDiv);
                         return (
                           <div style={{ fontSize: '11.5px', color: '#64748b', background: '#f8fafc', padding: '6px 10px', borderRadius: '6px' }}>
-                            Conversion Formula: <strong style={{ color: '#0f172a' }}>{materialMode === 'other' ? `Manual Material Issue: ${otherRollCount || 1} ${normalizeAccUnit(otherUnit)}(s)` : materialMode === 'tape' ? (calcResult.tapeFormula || `${pCount} Pcs ÷ ${effTapeDiv} = ${tRolls} Roll(s)`) : withoutLotActive ? `Without BOM: ${issuePcs || 0} Pcs ÷ ${effectiveDivisor} (${effectiveWidth}) = ${Math.ceil((parseInt(issuePcs, 10) || 0) / effectiveDivisor)} Roll(s)` : calcResult.formulaExplanation}</strong>
+                            Conversion Formula: <strong style={{ color: '#0f172a' }}>{materialMode === 'tape' ? (calcResult.tapeFormula || `${pCount} Pcs ÷ ${effTapeDiv} = ${tRolls} Roll(s)`) : withoutLotActive ? `Without BOM: ${issuePcs || 0} Pcs ÷ ${effectiveDivisor} (${effectiveWidth}) = ${Math.ceil((parseInt(issuePcs, 10) || 0) / effectiveDivisor)} Roll(s)` : calcResult.formulaExplanation}</strong>
                           </div>
                         );
                       })()}
-                    </div>
-
-                    <div style={{ fontSize: '12px', color: '#059669', fontWeight: '700', marginTop: '10px', textAlign: 'center' }}>
-                      ✓ All details verified & ready to print formal original bill / PO
                     </div>
                   </div>
 
@@ -9376,9 +9271,11 @@ export default function ElasticIssueView({
                       const effTapeDiv = (effectiveTapeDivisor && parseFloat(effectiveTapeDivisor) > 1) ? parseFloat(effectiveTapeDivisor) : 45;
                       const pCount = parseInt(issuePcs || lotDetails?.quantity || 0, 10);
                       const tRolls = Math.ceil(pCount / effTapeDiv) || 1;
+                      const totalOtherUnits = otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0);
+                      const lotLabel = (searchLotInput || lotDetails?.lotNo) ? `LOT #${lotDetails?.lotNo || searchLotInput}` : 'Direct Floor Issue';
                       return withoutLotActive ? (
                         <span style={{ color: '#c2410c', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Zap size={15} /> Without BOM Mode ({materialMode === 'other' ? 'Other Accessories' : materialMode === 'tape' ? 'Tape Only' : materialMode === 'bone' ? 'Bone Only' : 'Elastic Only'}) &bull; LOT #{searchLotInput || lotDetails?.lotNo || '—'} &bull; Total Issue: <strong style={{ color: '#ea580c' }}>{materialMode === 'other' ? `${otherRollCount || 1} ${otherUnit || 'Roll'}(s)` : materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${Math.ceil(pCount / effectiveDivisor)} Roll(s) (${effectiveWidth})`}</strong>
+                          <Zap size={15} /> Without BOM ({materialMode === 'other' ? 'Other Accessories' : materialMode === 'tape' ? 'Tape Only' : materialMode === 'bone' ? 'Bone Only' : 'Elastic Only'}) &bull; {lotLabel} &bull; Total Issue: <strong style={{ color: '#ea580c' }}>{materialMode === 'other' ? `${totalOtherUnits} Units (${otherItems.length} item${otherItems.length > 1 ? 's' : ''})` : materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${Math.ceil(pCount / effectiveDivisor)} Roll(s) (${effectiveWidth})`}</strong>
                         </span>
                       ) : bomStatus === 'approved' ? (
                         <span>
@@ -9864,65 +9761,68 @@ export default function ElasticIssueView({
               <div style={{ fontSize: '12px', marginTop: '4px' }}>Try selecting "All Slips" or clear your search term.</div>
             </div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid #fcd34d', boxShadow: '0 2px 8px rgba(217, 119, 6, 0.06)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
                 <thead>
-                  <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#475569', fontSize: '11.5px', fontWeight: '800' }}>
+                  <tr style={{ background: 'linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)', borderBottom: '2px solid #f59e0b', textAlign: 'left', color: '#78350f', fontSize: '11px', fontWeight: '800', letterSpacing: '0.35px', textTransform: 'uppercase' }}>
                     <th
-                      style={{ padding: '10px 12px', cursor: 'pointer', userSelect: 'none' }}
+                      style={{ padding: '11px 12px', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
                       onClick={() => setHistorySortMode(prev => prev === 'seq_asc' ? 'seq_desc' : 'seq_asc')}
-                      title="Click to toggle sequence 1, 2, 3, 4 series sort"
+                      title="Click to toggle sequence sort"
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span>SEQ #</span>
-                        <span style={{ fontSize: '10px', color: '#2563eb' }}>
-                          {historySortMode === 'seq_asc' ? '▲ 1-2-3' : historySortMode === 'seq_desc' ? '▼ Latest' : '↕'}
-                        </span>
-                      </div>
+                      SEQ # {historySortMode === 'seq_asc' ? '▲' : historySortMode === 'seq_desc' ? '▼' : '↕'}
                     </th>
-                    <th style={{ padding: '10px 12px' }}>BILL / SLIP NO</th>
-                    <th style={{ padding: '10px 12px' }}>LINE TYPE</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>BILL / SLIP NO</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>TYPE</th>
                     <th
-                      style={{ padding: '10px 12px', cursor: 'pointer', userSelect: 'none' }}
+                      style={{ padding: '11px 12px', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
                       onClick={() => setHistorySortMode(prev => prev === 'date_desc' ? 'date_asc' : 'date_desc')}
                       title="Click to toggle date sort"
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span>DATE</span>
-                        <span style={{ fontSize: '10px', color: '#64748b' }}>
-                          {historySortMode === 'date_desc' ? '▼' : historySortMode === 'date_asc' ? '▲' : '↕'}
-                        </span>
-                      </div>
+                      DATE {historySortMode === 'date_desc' ? '▼' : historySortMode === 'date_asc' ? '▲' : '↕'}
                     </th>
-                    <th style={{ padding: '10px 12px' }}>LOT NO</th>
-                    <th style={{ padding: '10px 12px' }}>ITEM / STYLE</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>LOT NO</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>GARMENT</th>
                     {!historyLineFilter.includes('wo') && (
                       <>
-                        <th style={{ padding: '10px 12px' }}>PCS</th>
-                        <th style={{ padding: '10px 12px' }}>PER PC REQ.</th>
+                        <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>PCS</th>
+                        <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>MATERIAL / SPEC</th>
                       </>
                     )}
-                    <th style={{ padding: '10px 12px' }}>TOTAL ISSUE</th>
-                    <th style={{ padding: '10px 12px' }}>ISSUED BY</th>
-                    <th style={{ padding: '10px 12px' }}>RECEIVED BY</th>
-                    <th style={{ padding: '10px 12px', minWidth: '130px' }}>REMARKS</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>ACTIONS</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>TOTAL ISSUE</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>ISSUED BY</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>RECEIVED BY</th>
+                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>REMARKS</th>
+                    <th style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
                   {processedHistory.map((item, idx) => {
                     const meta = getSlipMeta(item.slipNo);
+                    const rowBg = idx % 2 === 0 ? '#ffffff' : '#fef3c7';
+                    const badge = getDbSyncBadgeInfo(getIssueSyncStatus({ ...item, id: item.slipNo }, 'confirmed'));
+                    const isWo = String(item.slipNo || '').toLowerCase().includes('-w/o-') || item.isWithoutLot || item.isWithoutPo;
+                    const displayLot = item.lotNo && item.lotNo !== 'W/O-LOT' && item.lotNo !== 'W/O-PO-FLOOR' && item.lotNo !== 'W/O LOT'
+                      ? `LOT #${item.lotNo}`
+                      : 'W/O LOT';
                     return (
-                      <tr key={item.slipNo || idx} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#ffffff' : '#fcfcfd' }}>
-                        {/* Sequence Tracker - Proper 1, 2, 3, 4 Format */}
-                        <td style={{ padding: '10px 12px', fontWeight: '900' }}>
+                      <tr
+                        key={item.slipNo || idx}
+                        style={{
+                          borderBottom: '1px solid #fde68a',
+                          background: rowBg,
+                          transition: 'background 0.12s ease'
+                        }}
+                      >
+                        {/* Seq # */}
+                        <td style={{ padding: '10px 12px', fontWeight: '800', whiteSpace: 'nowrap', color: '#475569' }}>
                           <span style={{
-                            background: '#f8fafc',
+                            background: idx % 2 === 0 ? '#f8fafc' : '#ffffff',
                             color: '#0f172a',
                             border: '1px solid #cbd5e1',
-                            padding: '3px 8px',
+                            padding: '2px 7px',
                             borderRadius: '6px',
-                            fontSize: '12px',
+                            fontSize: '11.5px',
                             fontFamily: 'monospace',
                             fontWeight: '800',
                             display: 'inline-block'
@@ -9931,73 +9831,85 @@ export default function ElasticIssueView({
                           </span>
                         </td>
 
-                        {/* Slip No */}
-                        <td style={{ padding: '10px 12px', fontWeight: '800' }}>
-                          <span style={{
-                            fontFamily: 'monospace',
-                            fontSize: '12.5px',
-                            fontWeight: '800',
-                            color: meta.color,
-                            background: meta.bg,
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            border: `1px solid ${meta.border}`,
-                            display: 'inline-block',
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {item.slipNo}
-                          </span>
+                        {/* Slip No + DB Status */}
+                        <td style={{ padding: '10px 12px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                            <span style={{
+                              fontFamily: 'monospace',
+                              fontSize: '12px',
+                              fontWeight: '800',
+                              color: meta.color,
+                              background: '#ffffff',
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              border: `1px solid ${meta.border}`,
+                              display: 'inline-block',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {item.slipNo}
+                            </span>
+                            <span style={{ fontSize: '9.5px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, padding: '1px 6px', borderRadius: '4px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              {badge.label}
+                            </span>
+                          </div>
                         </td>
 
-                        {/* Line Type Tag */}
-                        <td style={{ padding: '10px 12px' }}>
+                        {/* Line Type */}
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
                           <span style={{
                             fontSize: '10px',
                             fontWeight: '800',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
+                            padding: '3px 8px',
+                            borderRadius: '5px',
                             background: meta.bg,
                             color: meta.color,
-                            border: `1px solid ${meta.border}`
+                            border: `1px solid ${meta.border}`,
+                            display: 'inline-block',
+                            whiteSpace: 'nowrap'
                           }}>
                             {meta.badgeText}
                           </span>
                         </td>
 
-                        <td style={{ padding: '10px 12px', color: '#64748b' }}>
-                          {item.date}
+                        {/* Date */}
+                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' }}>
+                          {item.date || '—'}
                         </td>
-                        <td style={{ padding: '10px 12px', fontWeight: '700', color: '#0f172a' }}>
-                          {String(item.slipNo || '').toLowerCase().includes('-w/o-') || item.isWithoutLot || item.isWithoutPo ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span>{item.lotNo && item.lotNo !== 'W/O-LOT' && item.lotNo !== 'W/O-PO-FLOOR' ? `LOT #${item.lotNo}` : 'LOT #—'}</span>
+
+                        {/* Lot No */}
+                        <td style={{ padding: '10px 12px', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <span>{displayLot}</span>
+                            {isWo && (
                               <span style={{
                                 background: '#fff7ed',
                                 color: '#c2410c',
                                 padding: '2px 6px',
                                 borderRadius: '4px',
-                                fontSize: '10px',
+                                fontSize: '9.5px',
                                 fontWeight: '800',
-                                border: '1px solid #fed7aa'
+                                border: '1px solid #fed7aa',
+                                whiteSpace: 'nowrap'
                               }}>
                                 W/O BOM
                               </span>
-                            </div>
-                          ) : (
-                            `LOT #${item.lotNo || '—'}`
-                          )}
+                            )}
+                          </div>
                         </td>
-                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600' }}>
+
+                        {/* Garment */}
+                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' }}>
                           {item.style || item.garmentType || 'LOWER'}
                         </td>
+
                         {!historyLineFilter.includes('wo') && (
                           <>
-                            <td style={{ padding: '10px 12px', fontWeight: '800' }}>
+                            <td style={{ padding: '10px 12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
                               {item.quantity || item.issuePcs ? `${item.quantity || item.issuePcs} Pcs` : '—'}
                             </td>
-                            <td style={{ padding: '10px 12px', fontWeight: '800', color: '#047857' }}>
+                            <td style={{ padding: '10px 12px', fontWeight: '700', color: '#0f172a', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.otherMaterialName || ''}>
                               {String(item.slipNo || '').toLowerCase().includes('other-')
-                                ? (item.otherMaterialName ? item.otherMaterialName : 'Direct Issue')
+                                ? (item.otherMaterialName || 'Direct Issue')
                                 : String(item.slipNo || '').toLowerCase().includes('tape-') || item.tapeRolls
                                   ? '1/45 Roll'
                                   : String(item.slipNo || '').toLowerCase().includes('bone-') || item.boneRolls
@@ -10006,7 +9918,9 @@ export default function ElasticIssueView({
                             </td>
                           </>
                         )}
-                        <td style={{ padding: '10px 12px', fontWeight: '900', color: '#065f46', background: '#f0fdf4' }}>
+
+                        {/* Total Issue */}
+                        <td style={{ padding: '10px 12px', fontWeight: '900', color: '#047857', whiteSpace: 'nowrap' }}>
                           {String(item.slipNo || '').toLowerCase().includes('other-')
                             ? `${item.otherRollCount || item.rolls || 1} ${item.otherUnit || 'Roll'}(s)`
                             : String(item.slipNo || '').toLowerCase().includes('tape-') || item.tapeRolls
@@ -10015,22 +9929,30 @@ export default function ElasticIssueView({
                                 ? `${item.boneRolls || item.rolls || 1} Roll(s)`
                                 : (item.totalElasticMtr || item.total_elastic_mtr ? `${item.totalElasticMtr || item.total_elastic_mtr} Mtr` : `${item.rolls || 1} Roll(s)`)}
                         </td>
-                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600' }}>
+
+                        {/* Issued By */}
+                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' }}>
                           {item.issuerName || 'STORE STAFF'}
                         </td>
-                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '700' }}>
+
+                        {/* Received By */}
+                        <td style={{ padding: '10px 12px', color: '#0f172a', fontWeight: '700', whiteSpace: 'nowrap' }}>
                           {item.receiverName || 'CUTTING MASTER'}
                         </td>
-                        <td style={{ padding: '10px 12px', color: '#475569', fontSize: '11.5px', maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.remarks || ''}>
+
+                        {/* Remarks */}
+                        <td style={{ padding: '10px 12px', color: '#475569', fontSize: '11.5px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.remarks || ''}>
                           {item.remarks ? item.remarks : <span style={{ color: '#94a3b8' }}>—</span>}
                         </td>
+
+                        {/* Actions */}
                         <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                           <button
                             type="button"
                             onClick={() => handleReprintFromHistory(item)}
                             title="Print Original Bill (B&W)"
                             style={{
-                              padding: '5px 10px',
+                              padding: '5px 11px',
                               borderRadius: '6px',
                               border: '1px solid #0f172a',
                               background: '#0f172a',
@@ -10044,7 +9966,7 @@ export default function ElasticIssueView({
                               gap: '4px'
                             }}
                           >
-                            <Printer size={11} /> Print (Original)
+                            <Printer size={11} /> Print
                           </button>
                           <button
                             type="button"
@@ -10056,9 +9978,9 @@ export default function ElasticIssueView({
                             style={{
                               padding: '5px 10px',
                               borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
+                              border: '1px solid #d97706',
                               background: '#ffffff',
-                              color: '#059669',
+                              color: '#b45309',
                               fontSize: '11px',
                               fontWeight: '700',
                               cursor: 'pointer'

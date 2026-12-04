@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { getBackendUrl } from '../utils/api';
+import { upsertIssueInCache, confirmIssueInCache, failIssueInCache } from '../utils/issueCache';
 import SmartSelectWithManual from './SmartSelectWithManual';
 import { cleanMaterialName, formatItemCode, normalizeAccUnit } from './ElasticIssueView';
 
@@ -765,75 +766,94 @@ export default function BoneIssueView({
     }
   };
 
-  // Save new issue to history & database table
+  // Save new issue to history & database table atomically
   const saveToHistory = async (record) => {
+    const boneIssuePayload = {
+      slipNo: record.slipNo,
+      lotNo: record.lotNo || 'W/O LOT',
+      isWithoutLot: Boolean(record.isWithoutLot),
+      issuePcs: record.issuePcs || record.quantity || 0,
+      boneWeightKg: record.boneWeightKg || '2.50',
+      weight: record.boneWeightKg || '2.50',
+      supervisorName: record.supervisorName || 'ROHIT / MONU',
+      selectedBoneMaterialId: record.selectedBoneMaterialId || '',
+      boneMaterialName: record.boneMaterialName || 'Bone Chinese (Beige)',
+      issuerName: record.issuerName,
+      receiverName: record.receiverName,
+      issueDate: record.date,
+      style: record.style,
+      brand: record.brand,
+      garmentType: record.garmentType,
+      fabric: record.fabric,
+      quantity: record.quantity || 0,
+      shade: record.shade,
+      size: record.size,
+      remarks: record.remarks
+    };
+
+    const issueLogPayload = {
+      id: record.slipNo,
+      lotId: record.lotNo || 'W/O LOT',
+      isReissue: false,
+      isReturn: false,
+      category: 'BONE / POCKETING',
+      volume: record.issuePcs || 0,
+      weightKg: record.boneWeightKg || '2.50',
+      supervisorName: record.supervisorName || 'ROHIT / MONU',
+      personName: record.issuerName,
+      receiverName: record.receiverName,
+      receiverDept: 'CUTTING',
+      remarks: record.remarks || '',
+      date: record.date,
+      materials: [{
+        name: record.boneMaterialName || 'Bone Chinese (Beige)',
+        materialId: record.selectedBoneMaterialId || '',
+        issueWeightKg: record.boneWeightKg || '2.50',
+        issuePcs: record.issuePcs,
+        cuttingQty: record.quantity,
+        shade: record.shade
+      }]
+    };
+
+    const pendingRec = { ...record, syncStatus: 'saving' };
+    setIssueHistory(prev => {
+      const updated = [pendingRec, ...prev.filter(c => c.slipNo !== record.slipNo)];
+      try { localStorage.setItem('gpdms_bone_issue_history', JSON.stringify(updated.slice(0, 100))); } catch (_) { }
+      return updated;
+    });
+    upsertIssueInCache({ ...issueLogPayload, slipNo: record.slipNo }, 'saving');
+
     try {
-      const current = [...issueHistory];
-      const updated = [record, ...current.filter(c => c.slipNo !== record.slipNo)];
-      setIssueHistory(updated);
-      localStorage.setItem('gpdms_bone_issue_history', JSON.stringify(updated.slice(0, 100)));
+      const txRes = await fetch(`${getBackendUrl()}/api/issues/commit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boneIssue: boneIssuePayload,
+          issueLog: issueLogPayload
+        })
+      });
+      const txJson = await txRes.json().catch(() => ({}));
+      if (!txRes.ok || txJson.ok === false) {
+        throw new Error(txJson.error || `Server returned ${txRes.status}`);
+      }
 
-      // 1. Save directly into dedicated bone_issue MySQL table
-      try {
-        await fetch(`${getBackendUrl()}/api/bone-issues`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            slipNo: record.slipNo,
-            lotNo: record.lotNo,
-            issuePcs: record.issuePcs || record.quantity || 0,
-            boneWeightKg: record.boneWeightKg || '2.50',
-            weight: record.boneWeightKg || '2.50',
-            supervisorName: record.supervisorName || 'ROHIT / MONU',
-            selectedBoneMaterialId: record.selectedBoneMaterialId || '',
-            boneMaterialName: record.boneMaterialName || 'Bone Chinese (Beige)',
-            issuerName: record.issuerName,
-            receiverName: record.receiverName,
-            issueDate: record.date,
-            style: record.style,
-            brand: record.brand,
-            garmentType: record.garmentType,
-            fabric: record.fabric,
-            quantity: record.quantity || 0,
-            shade: record.shade,
-            size: record.size,
-            remarks: record.remarks
-          })
-        });
-      } catch (_) {}
-
-      // 2. Also sync to global issue_logs for general traceability
-      try {
-        await fetch(`${getBackendUrl()}/api/issue-logs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: record.slipNo,
-            lotId: record.lotNo,
-            isReissue: false,
-            isReturn: false,
-            category: 'BONE / POCKETING',
-            volume: record.issuePcs || 0,
-            weightKg: record.boneWeightKg || '2.50',
-            supervisorName: record.supervisorName || 'ROHIT / MONU',
-            personName: record.issuerName,
-            receiverName: record.receiverName,
-            receiverDept: 'CUTTING',
-            remarks: record.remarks || '',
-            date: record.date,
-            materials: [{
-              name: record.boneMaterialName || 'Bone Chinese (Beige)',
-              materialId: record.selectedBoneMaterialId || '',
-              issueWeightKg: record.boneWeightKg || '2.50',
-              issuePcs: record.issuePcs,
-              cuttingQty: record.quantity,
-              shade: record.shade
-            }]
-          })
-        });
-      } catch (_) {}
+      confirmIssueInCache({ ...issueLogPayload, slipNo: record.slipNo }, txJson);
+      const confirmedRec = { ...record, syncStatus: 'confirmed' };
+      setIssueHistory(prev => {
+        const updated = [confirmedRec, ...prev.filter(c => c.slipNo !== record.slipNo)];
+        try { localStorage.setItem('gpdms_bone_issue_history', JSON.stringify(updated.slice(0, 100))); } catch (_) { }
+        return updated;
+      });
+      return txJson;
     } catch (e) {
-      console.warn('Backend sync warning:', e);
+      failIssueInCache({ id: record.slipNo, slipNo: record.slipNo }, e?.message || 'Database commit failed');
+      setIssueHistory(prev => {
+        const updated = prev.map(c => c.slipNo === record.slipNo ? { ...c, syncStatus: 'failed' } : c);
+        try { localStorage.setItem('gpdms_bone_issue_history', JSON.stringify(updated.slice(0, 100))); } catch (_) { }
+        return updated;
+      });
+      console.error('Bone issue DB transaction failed:', e);
+      throw e;
     }
   };
 
@@ -1455,12 +1475,12 @@ export default function BoneIssueView({
     try {
       await saveToHistory(generatedSlipData);
       await fetchNextIssueSlipNo(isWithoutLot);
-      setGeneratedSlipData(prev => prev ? { ...prev, isSaved: true } : null);
-      showToast(`Bone Issue Voucher ${generatedSlipData.slipNo} confirmed and saved successfully!`);
+      setGeneratedSlipData(prev => prev ? { ...prev, isSaved: true, syncStatus: 'confirmed' } : null);
+      showToast(`✓ Saved in DB: Bone Issue Voucher ${generatedSlipData.slipNo} committed to database!`);
       handleResetForm();
     } catch (err) {
       console.error('Save error:', err);
-      showToast('Failed to save voucher details.', 'error');
+      showToast(`❌ DB Save Failed — Voucher NOT confirmed: ${err?.message || 'Server error'}`, 'error');
     } finally {
       setSavingSlip(false);
     }

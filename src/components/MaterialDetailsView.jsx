@@ -676,7 +676,7 @@ export default function MaterialDetailsView({
         try {
           const icData = await icRes.json();
           itemCodesList = icData.success && Array.isArray(icData.data) ? icData.data : (Array.isArray(icData) ? icData : []);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       let rawWeightCaptures = [];
@@ -684,7 +684,7 @@ export default function MaterialDetailsView({
         try {
           const wData = await wcRes.json();
           rawWeightCaptures = wData.success && Array.isArray(wData.data) ? wData.data : (Array.isArray(wData) ? wData : []);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       let allIssueLogs = [];
@@ -692,7 +692,7 @@ export default function MaterialDetailsView({
         try {
           const iData = await issRes.json();
           allIssueLogs = Array.isArray(iData) ? iData : (iData.data || []);
-        } catch (_) {}
+        } catch (_) { }
       }
       if (!allIssueLogs.length && Array.isArray(issueLogs) && issueLogs.length > 0) {
         allIssueLogs = issueLogs;
@@ -703,14 +703,14 @@ export default function MaterialDetailsView({
         try {
           const tData = await trRes.json();
           rawTransfers = Array.isArray(tData) ? tData : (tData.data || []);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       let traceBackendData = null;
       if (traceRes && traceRes.ok) {
         try {
           traceBackendData = await traceRes.json();
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // Match Item Code record strictly like ItemCodeReportView
@@ -2128,7 +2128,7 @@ export default function MaterialDetailsView({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontFamily: 'var(--font-family-title)', fontSize: '22px', fontWeight: '700', margin: '0 0 4px 0', letterSpacing: '-0.02em' }}>Raw Materials Inventory</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '13.5px', margin: 0 }}>Monitor textile fabrics, buttons, zippers, trims, and stock across warehouse locations.</p>
+
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} className="print-hide">

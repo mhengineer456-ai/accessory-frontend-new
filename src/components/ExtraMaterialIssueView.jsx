@@ -1605,17 +1605,19 @@ export default function ExtraMaterialIssueView({
 
   // Helper to persist extra material issues to database table
   const saveExtraMaterialIssueToDb = async (payload) => {
-    try {
-      await fetch(`${getBackendUrl()}/api/extra-material-issues`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      fetchDbExtraIssues();
-      fetchDbIssueLogs();
-    } catch (err) {
-      console.error('Failed to save extra material issue to database table:', err);
+    const res = await fetch(`${getBackendUrl()}/api/extra-material-issues`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Failed to save extra material issue (HTTP ${res.status})`);
     }
+    const result = await res.json().catch(() => ({ ok: true }));
+    fetchDbExtraIssues();
+    fetchDbIssueLogs();
+    return result;
   };
 
   // Auto-fill personName from currentUser
@@ -2683,181 +2685,135 @@ export default function ExtraMaterialIssueView({
     });
   };
 
-  // Execute Issue after User Confirms in Modal
-  const handleExecuteConfirmedIssue = () => {
+  // Execute Issue after User Confirms in Modal (Atomic DB transaction BEFORE confirmation)
+  const handleExecuteConfirmedIssue = async () => {
     if (!confirmIssueModal) return;
     const { isWithoutBom, woItemsSnapshot, isSingle, singleIdx, items, selectedDesign: design, pieces: pcs, personName: pName, receiverName: rName, receiverDept: rDept } = confirmIssueModal;
 
-    if (isWithoutBom) {
-      const voucherId = `EMI-WO-${Date.now().toString().slice(-6)}`;
-      const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-      const snapshot = woItemsSnapshot || [];
+    try {
+      if (isWithoutBom) {
+        const voucherId = `EMI-WO-${Date.now().toString().slice(-6)}`;
+        const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        const snapshot = woItemsSnapshot || [];
 
-      const issuedPayloadItems = snapshot.map(it => {
-        const mat = materials.find(m => String(m.id) === String(it.materialId)) || {};
-        const matCode = mat.itemCode || mat.item_code || mat.materialCode || mat.code || mat.id;
-        const compName = (it.componentName || '').trim() || mat.category || 'Accessory';
-        return {
-          materialId: mat.id,
-          materialCode: matCode,
-          itemCode: matCode,
-          materialName: mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name,
-          bomItemName: compName,
-          bomItemDetail: `Direct Extra Issue (Without BOM) - [${compName}]`,
-          totalRequired: parseFloat(it.extraQty),
-          unit: mat.unit || it.unit || 'Pcs',
-          multiplier: it.multiplier !== undefined && it.multiplier !== null && it.multiplier !== '' ? it.multiplier : 1,
-          multiplierOp: it.multiplierOp || 'multiply',
-          multiplierStr: String(it.multiplier || 1),
-          factor: computeEffectiveFactor(it.multiplier, it.multiplierOp).factor,
-          baseQty: it.baseQty,
-          reason: it.reason + (it.remarks ? ` - ${it.remarks}` : ''),
-          previouslyIssued: 0,
-          receiverDept: rDept,
-          receiverName: rName
-        };
-      });
+        const issuedPayloadItems = snapshot.map(it => {
+          const mat = materials.find(m => String(m.id) === String(it.materialId)) || {};
+          const matCode = mat.itemCode || mat.item_code || mat.materialCode || mat.code || mat.id;
+          const compName = (it.componentName || '').trim() || mat.category || 'Accessory';
+          return {
+            materialId: mat.id,
+            materialCode: matCode,
+            itemCode: matCode,
+            materialName: mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name,
+            bomItemName: compName,
+            bomItemDetail: `Direct Extra Issue (Without BOM) - [${compName}]`,
+            totalRequired: parseFloat(it.extraQty),
+            unit: mat.unit || it.unit || 'Pcs',
+            multiplier: it.multiplier !== undefined && it.multiplier !== null && it.multiplier !== '' ? it.multiplier : 1,
+            multiplierOp: it.multiplierOp || 'multiply',
+            multiplierStr: String(it.multiplier || 1),
+            factor: computeEffectiveFactor(it.multiplier, it.multiplierOp).factor,
+            baseQty: it.baseQty,
+            reason: it.reason + (it.remarks ? ` - ${it.remarks}` : ''),
+            previouslyIssued: 0,
+            receiverDept: rDept,
+            receiverName: rName
+          };
+        });
 
-      const extraRemarks = snapshot.map(it => it.remarks || it.reason).filter(Boolean).join('; ');
-
-      if (onIssueMaterials) {
-        onIssueMaterials(
-          design.id,
-          pcs,
-          issuedPayloadItems,
-          false,
-          pName,
-          rName,
-          rDept,
-          true,
+        const extraRemarks = snapshot.map(it => it.remarks || it.reason).filter(Boolean).join('; ');
+        const extraIssuePayload = {
           voucherId,
-          extraRemarks
-        );
-      }
-
-      saveExtraMaterialIssueToDb({
-        voucherId,
-        lotId: design.id,
-        style: design.style || 'Floor Issue',
-        brand: design.brand || 'Mohit Hosiery',
-        category: design.category || 'Extra Material Issue',
-        season: 'Current',
-        pieces: pcs,
-        personName: pName,
-        receiverName: rName,
-        receiverDept: rDept,
-        issueDate: issueDateStr,
-        status: 'Issued',
-        isWithoutBom: true,
-        remarks: extraRemarks,
-        isReissue: false,
-        is_reissue: 0,
-        items: issuedPayloadItems.map(it => ({
-          ...it,
-          baseQty: 0,
-          issuePercentage: 100,
-          maxAllowedQty: 0,
-          excessQty: it.totalRequired,
-          exceedsLimit: false
-        }))
-      });
-
-      setPrintSlipData({
-        voucherId,
-        issueDate: issueDateStr,
-        lotId: design.id,
-        design: {
-          id: design.id,
+          lotId: design.id,
           style: design.style || 'Floor Issue',
           brand: design.brand || 'Mohit Hosiery',
-          category: design.category || 'Floor Requisition'
-        },
-        pieces: pcs,
-        personName: pName,
-        receiverName: rName,
-        receiverDept: rDept,
-        items: issuedPayloadItems,
-        isWithoutBom: true
-      });
+          category: design.category || 'Extra Material Issue',
+          season: 'Current',
+          pieces: pcs,
+          personName: pName,
+          receiverName: rName,
+          receiverDept: rDept,
+          issueDate: issueDateStr,
+          status: 'Issued',
+          isWithoutBom: true,
+          remarks: extraRemarks,
+          isReissue: false,
+          is_reissue: 0,
+          items: issuedPayloadItems.map(it => ({
+            ...it,
+            baseQty: 0,
+            issuePercentage: 100,
+            maxAllowedQty: 0,
+            excessQty: it.totalRequired,
+            exceedsLimit: false
+          }))
+        };
 
-      setFormSuccess(`Successfully issued ${issuedPayloadItems.length} extra material item(s) Without BOM for Lot #${design.id}! Voucher: ${voucherId}`);
-
-      setWoItems([
-        {
-          id: Date.now(),
-          componentName: 'Label',
-          materialId: '',
-          baseQty: '',
-          multiplier: 1,
-          extraQty: '',
-          unit: 'Pcs',
-          reason: EXTRA_REASONS[0],
-          remarks: ''
+        if (onIssueMaterials) {
+          await onIssueMaterials(
+            design.id,
+            pcs,
+            issuedPayloadItems,
+            false,
+            pName,
+            rName,
+            rDept,
+            true,
+            voucherId,
+            extraRemarks,
+            { extraMaterialIssue: extraIssuePayload }
+          );
+          fetchDbExtraIssues();
+          fetchDbIssueLogs();
+        } else {
+          await saveExtraMaterialIssueToDb(extraIssuePayload);
         }
-      ]);
-      setWoLotId('');
-      setWoReceiverName('');
-      setConfirmIssueModal(null);
-      setTimeout(() => setFormSuccess(''), 6000);
-      return;
-    }
 
-    const voucherId = `EMI-${Date.now().toString().slice(-6)}`;
-    const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        setPrintSlipData({
+          voucherId,
+          issueDate: issueDateStr,
+          lotId: design.id,
+          design: {
+            id: design.id,
+            style: design.style || 'Floor Issue',
+            brand: design.brand || 'Mohit Hosiery',
+            category: design.category || 'Floor Requisition'
+          },
+          pieces: pcs,
+          personName: pName,
+          receiverName: rName,
+          receiverDept: rDept,
+          items: issuedPayloadItems,
+          isWithoutBom: true,
+          syncStatus: 'confirmed'
+        });
 
-    const issuedPayloadItems = items.map(it => ({
-      materialId: it.mat.id,
-      materialName: it.mat.color && it.mat.color !== 'Default' ? `${it.mat.name} (${it.mat.color})` : it.mat.name,
-      bomItemName: it.item.bomItemName,
-      bomItemDetail: it.item.bomItemDetail,
-      totalRequired: it.extraQty,
-      unit: it.mat.unit || it.item.unit || 'Pcs',
-      reason: it.reason,
-      previouslyIssued: it.item.previouslyIssuedQty,
-      receiverDept: rDept,
-      receiverName: rName,
-      remarks: it.item?.extraRemarks || it.reason || ''
-    }));
+        setFormSuccess(`✓ Saved in DB: Issued ${issuedPayloadItems.length} extra material item(s) Without BOM for Lot #${design.id}! Voucher: ${voucherId}`);
 
-    const extraRemarks = isSingle
-      ? (items[0]?.item?.extraRemarks || items[0]?.reason || '')
-      : items.map(it => it.item?.extraRemarks || it.reason).filter(Boolean).join('; ');
+        setWoItems([
+          {
+            id: Date.now(),
+            componentName: 'Label',
+            materialId: '',
+            baseQty: '',
+            multiplier: 1,
+            extraQty: '',
+            unit: 'Pcs',
+            reason: EXTRA_REASONS[0],
+            remarks: ''
+          }
+        ]);
+        setWoLotId('');
+        setWoReceiverName('');
+        setConfirmIssueModal(null);
+        setTimeout(() => setFormSuccess(''), 6000);
+        return;
+      }
 
-    if (onIssueMaterials) {
-      onIssueMaterials(
-        design.id,
-        pcs,
-        issuedPayloadItems,
-        false, // isReissue: false (Extra Material Issue)
-        isSingle
-          ? `${pName} (Extra: ${items[0]?.item?.extraReason || 'Requisition'})`
-          : `${pName} (Extra Batch Issue)`,
-        rName,
-        rDept,
-        false, // isWithoutBom
-        voucherId, // customId
-        extraRemarks // remarks
-      );
-    }
+      const voucherId = `EMI-${Date.now().toString().slice(-6)}`;
+      const issueDateStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-    // Save directly to extra_material_issues database table
-    saveExtraMaterialIssueToDb({
-      voucherId,
-      lotId: design.id,
-      style: design.style || '',
-      brand: design.brand || '',
-      category: design.category || 'Extra Material Issue',
-      season: design.season || '',
-      pieces: pcs,
-      personName: pName,
-      receiverName: rName,
-      receiverDept: rDept,
-      issueDate: issueDateStr,
-      status: 'Issued',
-      isReissue: false,
-      is_reissue: 0,
-      remarks: extraRemarks,
-      items: items.map(it => ({
+      const issuedPayloadItems = items.map(it => ({
         materialId: it.mat.id,
         materialName: it.mat.color && it.mat.color !== 'Default' ? `${it.mat.name} (${it.mat.color})` : it.mat.name,
         bomItemName: it.item.bomItemName,
@@ -2865,46 +2821,108 @@ export default function ExtraMaterialIssueView({
         totalRequired: it.extraQty,
         unit: it.mat.unit || it.item.unit || 'Pcs',
         reason: it.reason,
-        remarks: it.item?.extraRemarks || it.reason || '',
         previouslyIssued: it.item.previouslyIssuedQty,
         receiverDept: rDept,
         receiverName: rName,
-        baseQty: it.baseQty,
-        issuePercentage: it.percentage,
-        maxAllowedQty: it.maxAllowedQty,
-        excessQty: it.excessQty,
-        exceedsLimit: it.exceedsLimit
-      }))
-    });
+        remarks: it.item?.extraRemarks || it.reason || ''
+      }));
 
-    const slipPayload = {
-      voucherId,
-      issueDate: issueDateStr,
-      design,
-      pieces: pcs,
-      personName: pName,
-      receiverName: rName,
-      receiverDept: rDept,
-      items: issuedPayloadItems,
-      isSingle
-    };
+      const extraRemarks = isSingle
+        ? (items[0]?.item?.extraRemarks || items[0]?.reason || '')
+        : items.map(it => it.item?.extraRemarks || it.reason).filter(Boolean).join('; ');
 
-    setPrintSlipData(slipPayload);
-    setFormSuccess(`Successfully issued ${issuedPayloadItems.length} extra material component(s) for Lot ${design.id}!`);
+      const extraIssuePayload = {
+        voucherId,
+        lotId: design.id,
+        style: design.style || '',
+        brand: design.brand || '',
+        category: design.category || 'Extra Material Issue',
+        season: design.season || '',
+        pieces: pcs,
+        personName: pName,
+        receiverName: rName,
+        receiverDept: rDept,
+        issueDate: issueDateStr,
+        status: 'Issued',
+        isReissue: false,
+        is_reissue: 0,
+        remarks: extraRemarks,
+        items: items.map(it => ({
+          materialId: it.mat.id,
+          materialName: it.mat.color && it.mat.color !== 'Default' ? `${it.mat.name} (${it.mat.color})` : it.mat.name,
+          bomItemName: it.item.bomItemName,
+          bomItemDetail: it.item.bomItemDetail,
+          totalRequired: it.extraQty,
+          unit: it.mat.unit || it.item.unit || 'Pcs',
+          reason: it.reason,
+          remarks: it.item?.extraRemarks || it.reason || '',
+          previouslyIssued: it.item.previouslyIssuedQty,
+          receiverDept: rDept,
+          receiverName: rName,
+          baseQty: it.baseQty,
+          issuePercentage: it.percentage,
+          maxAllowedQty: it.maxAllowedQty,
+          excessQty: it.excessQty,
+          exceedsLimit: it.exceedsLimit
+        }))
+      };
 
-    // Reset ALL row inputs completely to clean empty state
-    setBomMappings(prev => prev.map(m => ({
-      ...m,
-      extraQty: '',
-      extraRemarks: '',
-      selectedForExtra: false
-    })));
+      if (onIssueMaterials) {
+        await onIssueMaterials(
+          design.id,
+          pcs,
+          issuedPayloadItems,
+          false, // isReissue: false (Extra Material Issue)
+          isSingle
+            ? `${pName} (Extra: ${items[0]?.item?.extraReason || 'Requisition'})`
+            : `${pName} (Extra Batch Issue)`,
+          rName,
+          rDept,
+          false, // isWithoutBom
+          voucherId, // customId
+          extraRemarks, // remarks
+          { extraMaterialIssue: extraIssuePayload }
+        );
+        fetchDbExtraIssues();
+        fetchDbIssueLogs();
+      } else {
+        await saveExtraMaterialIssueToDb(extraIssuePayload);
+      }
 
-    setReceiverName('');
-    setReceiverDept('');
+      const slipPayload = {
+        voucherId,
+        issueDate: issueDateStr,
+        design,
+        pieces: pcs,
+        personName: pName,
+        receiverName: rName,
+        receiverDept: rDept,
+        items: issuedPayloadItems,
+        isSingle,
+        syncStatus: 'confirmed'
+      };
 
-    setConfirmIssueModal(null);
-    setTimeout(() => setFormSuccess(''), 6000);
+      setPrintSlipData(slipPayload);
+      setFormSuccess(`✓ Saved in DB: Issued ${issuedPayloadItems.length} extra material component(s) for Lot ${design.id}!`);
+
+      // Reset ALL row inputs completely to clean empty state
+      setBomMappings(prev => prev.map(m => ({
+        ...m,
+        extraQty: '',
+        extraRemarks: '',
+        selectedForExtra: false
+      })));
+
+      setReceiverName('');
+      setReceiverDept('');
+
+      setConfirmIssueModal(null);
+      setTimeout(() => setFormSuccess(''), 6000);
+    } catch (err) {
+      console.error('Extra material DB transaction error:', err);
+      setConfirmIssueModal(null);
+      setFormError(`❌ Database Save Failed — Extra Issue NOT confirmed: ${err?.message || 'Server error'}`);
+    }
   };
 
   // PDF Download handler

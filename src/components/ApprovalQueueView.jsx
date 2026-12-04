@@ -91,6 +91,7 @@ export default function ApprovalQueueView({
   const issueCount = userRequests.filter(r => r.type === 'material_issue').length;
   const designVerificationCount = userRequests.filter(r => r.type === 'design_verification').length;
   const inwardCount = userRequests.filter(r => r.type === 'inward_approval').length;
+  const poLotCount = userRequests.filter(r => r.type === 'po_lot_approval').length;
 
   // List of unique requesters for dropdown filter
   const uniqueRequesters = [...new Set(userRequests.map(r => r.requesterName).filter(Boolean))];
@@ -1339,6 +1340,7 @@ export default function ApprovalQueueView({
           <select value={filterType} onChange={(e) => setFilterType(e.target.value)}>
             <option value="all">Request Type</option>
             <option value="inward_approval">Inward Approval</option>
+            <option value="po_lot_approval">Same-Lot PO Approval</option>
             <option value="material_issue">Material Issue</option>
             <option value="material_delete">Delete Request</option>
             <option value="design_verification">Design Verification</option>
@@ -1439,6 +1441,16 @@ export default function ApprovalQueueView({
             <span className="bullet-dot" />
             Inward Approvals ({inwardCount})
           </button>
+
+          {/* Same-Lot PO Approval Requests */}
+          <button
+            className={`pill-toggle-btn issue-pill ${filterStatus === 'all' && filterType === 'po_lot_approval' ? 'active-state' : ''}`}
+            onClick={() => { setFilterStatus('all'); setFilterType('po_lot_approval'); }}
+            style={{ display: 'flex', alignItems: 'center' }}
+          >
+            <span className="bullet-dot" />
+            Same-Lot PO ({poLotCount})
+          </button>
         </div>
 
         {/* Sort selector */}
@@ -1510,20 +1522,24 @@ export default function ApprovalQueueView({
                     <span className={`type-badge ${req.type} ${req.isReissue ? 'reissue' : ''}`}>
                       {req.type === 'inward_approval'
                         ? 'Inward Approval'
-                        : (req.type === 'material_issue'
-                          ? (req.isReissue ? 'Re-Issue Request' : 'Issue Request')
-                          : req.type === 'design_verification'
-                            ? 'Design Verification'
-                            : 'Delete Request')}
+                        : req.type === 'po_lot_approval'
+                          ? 'Same-Lot PO'
+                          : (req.type === 'material_issue'
+                            ? (req.isReissue ? 'Re-Issue Request' : 'Issue Request')
+                            : req.type === 'design_verification'
+                              ? 'Design Verification'
+                              : 'Delete Request')}
                     </span>
                     <h4 className="card-item-title">
                       {req.type === 'inward_approval'
                         ? `Material Inward (${req.pieces?.toLocaleString()} pcs) — ${req.materialName}`
-                        : (req.type === 'material_issue'
-                          ? (req.isReissue ? `Material Re-Issue — Lot ${req.lotId}` : `Material Issue — Lot ${req.lotId}`)
-                          : req.type === 'design_verification'
-                            ? `Design Verification — Lot ${req.lotId}`
-                            : req.materialName)}
+                        : req.type === 'po_lot_approval'
+                          ? `Additional PO Request — Lot #${req.lotId}`
+                          : (req.type === 'material_issue'
+                            ? (req.isReissue ? `Material Re-Issue — Lot ${req.lotId}` : `Material Issue — Lot ${req.lotId}`)
+                            : req.type === 'design_verification'
+                              ? `Design Verification — Lot ${req.lotId}`
+                              : req.materialName)}
                     </h4>
                     <div className="card-pills-row">
                       <span className="card-pill-tag code-tag">{matDetails.materialId}</span>

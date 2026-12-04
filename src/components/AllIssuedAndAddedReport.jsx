@@ -2,6 +2,12 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import {
+  mergeLogsWithIssueCache,
+  markDbRecordsConfirmedInCache,
+  getDbSyncBadgeInfo,
+  getIssueSyncStatus
+} from '../utils/issueCache';
+import {
   Calendar as CalendarIcon, Search, Filter, Download, Printer, RefreshCw,
   Layers, Package, Scissors, Scale, FileText, CheckCircle, AlertTriangle,
   Clock, Users, Sliders, ChevronDown, ChevronUp, Eye, Tag, ArrowRight,
@@ -161,11 +167,14 @@ export default function AllIssuedAndAddedReport({
 
       if (bRes && bRes.ok) {
         const d = await bRes.json();
-        setBoneIssues(Array.isArray(d) ? d : []);
+        const list = Array.isArray(d) ? d : [];
+        markDbRecordsConfirmedInCache(list.map(x => ({ ...x, id: x.slipNo || x.slip_no })));
+        setBoneIssues(list);
       }
       if (elRes && elRes.ok) {
         const d = await elRes.json();
         const apiRecords = Array.isArray(d) ? d : [];
+        markDbRecordsConfirmedInCache(apiRecords.map(x => ({ ...x, id: x.slipNo || x.slip_no })));
         try {
           const localSaved = localStorage.getItem('gpdms_elastic_issue_history');
           if (localSaved) {
@@ -192,11 +201,17 @@ export default function AllIssuedAndAddedReport({
       }
       if (exRes && exRes.ok) {
         const d = await exRes.json();
-        setExtraIssues(Array.isArray(d) ? d : []);
+        const list = Array.isArray(d) ? d : [];
+        markDbRecordsConfirmedInCache(list.map(x => ({ ...x, id: x.voucherId || x.voucher_id })));
+        setExtraIssues(list);
       }
       if (issRes && issRes.ok) {
         const d = await issRes.json();
-        setIssueLogs(Array.isArray(d) ? d : []);
+        const list = Array.isArray(d) ? d : [];
+        markDbRecordsConfirmedInCache(list);
+        setIssueLogs(mergeLogsWithIssueCache(list));
+      } else {
+        setIssueLogs(prev => mergeLogsWithIssueCache(prev));
       }
       if (wtRes && wtRes.ok) {
         const d = await wtRes.json();
@@ -712,7 +727,7 @@ export default function AllIssuedAndAddedReport({
     });
 
     // 4. INGEST GENERAL & LEGACY ISSUE LOGS (issue_logs)
-    (effectiveIssueLogs || issueLogs || []).forEach(l => {
+    mergeLogsWithIssueCache(effectiveIssueLogs || issueLogs || []).forEach(l => {
       const docNo = l.id || `LOG-${l.lotId || ''}`;
       // Skip if already ingested from dedicated tables
       if (seenIssueKeys.has(String(docNo).toLowerCase())) {
@@ -4387,21 +4402,39 @@ export default function AllIssuedAndAddedReport({
 
                       {/* Doc / Slip No */}
                       <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>{r.docNo}</span>
-                          <button
-                            onClick={() => handleCopy(r.docNo)}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              cursor: 'pointer',
-                              color: copiedId === r.docNo ? '#16a34a' : '#94a3b8',
-                              padding: '2px'
-                            }}
-                            title="Copy Document / Slip Number"
-                          >
-                            {copiedId === r.docNo ? <Check size={12} /> : <Copy size={12} />}
-                          </button>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                            <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>{r.docNo}</span>
+                            <button
+                              onClick={() => handleCopy(r.docNo)}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: 'pointer',
+                                color: copiedId === r.docNo ? '#16a34a' : '#94a3b8',
+                                padding: '2px'
+                              }}
+                              title="Copy Document / Slip Number"
+                            >
+                              {copiedId === r.docNo ? <Check size={12} /> : <Copy size={12} />}
+                            </button>
+                          </div>
+                          {(() => {
+                            const dbBadge = getDbSyncBadgeInfo(getIssueSyncStatus(r.docNo, 'confirmed'));
+                            return (
+                              <span style={{
+                                fontSize: '9.5px',
+                                fontWeight: '800',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                background: dbBadge.bg,
+                                color: dbBadge.color,
+                                border: `1px solid ${dbBadge.border}`
+                              }}>
+                                {dbBadge.label}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </td>
 

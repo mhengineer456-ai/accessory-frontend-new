@@ -14,6 +14,13 @@ import './App.css';
 
 // Import helper functions and constants
 import { GARMENT_CATEGORIES, getCleanImageUrl } from './utils/designHelpers';
+import {
+  upsertIssueInCache,
+  confirmIssueInCache,
+  failIssueInCache,
+  mergeLogsWithIssueCache,
+  markDbRecordsConfirmedInCache
+} from './utils/issueCache';
 
 // Code-split heavy views with React.lazy for instant initial page loading & smaller initial bundle
 const DashboardView = lazy(() => import('./components/DashboardView'));
@@ -582,8 +589,8 @@ export default function App() {
   }, [dismissedNotifications]);
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  // Issue logs — backed by database
-  const [issueLogs, setIssueLogs] = useState([]);
+  // Issue logs — initialized immediately from frontend cache, synced & confirmed with DB
+  const [issueLogs, setIssueLogs] = useState(() => mergeLogsWithIssueCache([]));
 
   // Approval requests state — backed by database, NOT localStorage
   const [approvalRequests, setApprovalRequests] = useState([]);
@@ -1038,7 +1045,10 @@ export default function App() {
         ? `${getBackendUrl()}/api/issue-logs`
         : `${getBackendUrl()}/api/issue-logs?limit=250`;
       const data = await dedupedJsonFetch(full ? 'issue_logs_full' : 'issue_logs', url, 60000, force);
-      if (Array.isArray(data)) setIssueLogs(data);
+      if (Array.isArray(data)) {
+        markDbRecordsConfirmedInCache(data);
+        setIssueLogs(mergeLogsWithIssueCache(data));
+      }
     } catch (err) {
       console.error('Failed to fetch issue logs from DB:', err);
     }
@@ -1398,15 +1408,20 @@ export default function App() {
   };
 
   // Helper to persist a new issue/return log entry to the backend
-  const syncIssueLogToDb = (log) => {
-    fetch(`${getBackendUrl()}/api/issue-logs`, {
+  const syncIssueLogToDb = async (log) => {
+    const res = await fetch(`${getBackendUrl()}/api/issue-logs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(log)
-    }).catch(err => console.error('Failed to save issue log to DB:', err));
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Server returned ${res.status}`);
+    }
+    return res.json().catch(() => ({ ok: true }));
   };
 
-  const handleIssueMaterials = (lotId, volume, issuedItems, isReissue = false, personName = '', receiverName = '', receiverDept = '', isWithoutBom = false, customId = null, remarks = '') => {
+  const handleIssueMaterials = async (lotId, volume, issuedItems, isReissue = false, personName = '', receiverName = '', receiverDept = '', isWithoutBom = false, customId = null, remarks = '', extraOptions = {}) => {
     const design = designs.find(d => String(d.id).trim().toLowerCase() === String(lotId).trim().toLowerCase());
 
     // Strict BOM validation: If design has required BOM components:
@@ -1434,26 +1449,26 @@ export default function App() {
       });
       if (validatedItems.length === 0) {
         console.warn(`[handleIssueMaterials] Blocked issue: No valid components selected for Lot ${lotId}.`);
-        return;
+        throw new Error(`No valid mapped BOM components selected for Lot ${lotId}.`);
       }
     }
 
-    // 1. Deduct materials stock counts (only for items with a valid inventory materialId)
+    // Build atomic stock deduction list & updated local materials preview
+    const materialDeductions = [];
     const updatedMaterials = materials.map(m => {
       const issued = validatedItems.find(item => item.materialId && String(item.materialId) === String(m.id));
       if (issued) {
-        return {
-          ...m,
-          stock: Math.round(Math.max(0, m.stock - issued.totalRequired) * 100) / 100
-        };
+        const deductQty = Math.max(0, Number(issued.totalRequired) || 0);
+        const nextStock = Math.round(Math.max(0, (Number(m.stock) || 0) - deductQty) * 100) / 100;
+        if (deductQty > 0) {
+          materialDeductions.push({ id: m.id, deductQty, stock: nextStock });
+        }
+        return { ...m, stock: nextStock };
       }
       return m;
     });
-    setMaterials(updatedMaterials);
-    // Sync deducted stock to DB
-    syncMaterialsToDb(updatedMaterials.filter(m => validatedItems.find(i => i.materialId && String(i.materialId) === String(m.id))));
 
-    // 2. Add audit trail log entry
+    // 1. Build issue log entry & cache optimistically FIRST ('saving')
     const newLog = {
       id: customId || `${isWithoutBom ? 'WO-MI-' : (isReissue ? 'RI' : 'MI')}${Math.floor(1300 + Math.random() * 8000)}`,
       lotId: lotId || 'DIRECT-ITEM',
@@ -1466,6 +1481,7 @@ export default function App() {
       receiverDept: receiverDept || '',
       remarks: remarks || '',
       date: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      syncStatus: 'saving',
       materials: validatedItems.map(item => {
         const mat = materials.find(m => m.id === item.materialId);
         return {
@@ -1485,8 +1501,38 @@ export default function App() {
         };
       })
     };
-    setIssueLogs(prev => [newLog, ...prev]);
-    syncIssueLogToDb(newLog);
+
+    upsertIssueInCache(newLog, 'saving');
+    setIssueLogs(prev => [newLog, ...prev.filter(l => String(l.id) !== String(newLog.id))]);
+
+    // 2. Execute atomic DB transaction & wait for 200/201 OK BEFORE confirming
+    try {
+      const txRes = await fetch(`${getBackendUrl()}/api/issues/commit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          materialDeductions,
+          extraMaterialIssue: extraOptions?.extraMaterialIssue || null,
+          issueLog: newLog
+        })
+      });
+      const txJson = await txRes.json().catch(() => ({}));
+      if (!txRes.ok || txJson.ok === false) {
+        throw new Error(txJson.error || `Database rejected issue save (HTTP ${txRes.status})`);
+      }
+
+      // 3. DB Transaction committed -> update stock, cache syncStatus:'confirmed', and return confirmation
+      confirmIssueInCache(newLog, txJson);
+      const confirmedLog = { ...newLog, syncStatus: 'confirmed', savedAt: txJson.savedAt || new Date().toISOString() };
+      setMaterials(updatedMaterials);
+      setIssueLogs(prev => prev.map(l => String(l.id) === String(newLog.id) ? confirmedLog : l));
+      return { ok: true, syncStatus: 'confirmed', savedAt: confirmedLog.savedAt, log: confirmedLog };
+    } catch (err) {
+      failIssueInCache(newLog, err.message);
+      setIssueLogs(prev => prev.map(l => String(l.id) === String(newLog.id) ? { ...l, syncStatus: 'failed', errorMsg: err.message } : l));
+      console.error('Database issue transaction failed:', err);
+      throw err;
+    }
   };
 
   const handleReturnMaterials = (returnItems, comment = '', lotId = 'N/A', personName = '') => {
@@ -3326,6 +3372,7 @@ export default function App() {
                   prefilledPoData={prefilledPoData}
                   setPrefilledPoData={setPrefilledPoData}
                   materials={materials}
+                  currentUser={currentUser}
                 />
               )}
 

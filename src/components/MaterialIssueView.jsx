@@ -1036,6 +1036,7 @@ export default function MaterialIssueView({
   const [pieces, setPieces] = useState(100);
   const [isLoadingPieces, setIsLoadingPieces] = useState(false);
   const [bomMappings, setBomMappings] = useState([]);
+  const [isConfirmingIssue, setIsConfirmingIssue] = useState(false);
 
   // Barcode Scanning & Live Cart State for BOM Mapping
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -1811,30 +1812,44 @@ export default function MaterialIssueView({
     setPreviewIssue(issuePayload);
   };
 
-  const handleConfirmIssue = () => {
-    if (!previewIssue) return;
+  const handleConfirmIssue = async () => {
+    if (!previewIssue || isConfirmingIssue) return;
     const { design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, supervisorName: sName, remarks: rRemarks, date } = previewIssue;
 
-    // Perform actual issue
-    onIssueMaterials(design.id, p, items, isReissue, pName, rName, rDept, false, null, rRemarks || '');
+    setIsConfirmingIssue(true);
+    setFormError('');
+    try {
+      // Wait for atomic MySQL DB transaction BEFORE confirming to user
+      const txRes = await onIssueMaterials(design.id, p, items, isReissue, pName, rName, rDept, false, null, rRemarks || '');
+      if (txRes && txRes.ok === false) {
+        throw new Error('Database confirmation failed.');
+      }
 
-    setFormSuccess(`Successfully issued materials for Lot ${design.id} production batch of ${p} units!`);
+      playFeedbackSound('success');
+      setFormSuccess(`✓ Saved in DB: Successfully issued materials for Lot ${design.id} production batch of ${p} units!`);
 
-    // Save issue data for the print prompt, close preview
-    setShowPrintPrompt({ design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, supervisorName: sName || '', remarks: rRemarks || '', date });
-    setPreviewIssue(null);
-    setSelectedDesignId('');
-    setSearchQuery('');
-    setPieces(100);
-    setBomMappings([]);
-    setPersonName(currentUser?.name || '');
-    setReceiverName('');
-    setReceiverDept('');
-    setSupervisorName('');
-    setRemarks('');
+      // Save issue data for the print prompt, close preview ONLY after DB confirms
+      setShowPrintPrompt({ design, pieces: p, items, isReissue, personName: pName, receiverName: rName, receiverDept: rDept, supervisorName: sName || '', remarks: rRemarks || '', date, syncStatus: 'confirmed' });
+      setPreviewIssue(null);
+      setSelectedDesignId('');
+      setSearchQuery('');
+      setPieces(100);
+      setBomMappings([]);
+      setPersonName(currentUser?.name || '');
+      setReceiverName('');
+      setReceiverDept('');
+      setSupervisorName('');
+      setRemarks('');
 
-    // Clear success message after 5 seconds
-    setTimeout(() => setFormSuccess(''), 5000);
+      // Clear success message after 5 seconds
+      setTimeout(() => setFormSuccess(''), 5000);
+    } catch (err) {
+      console.error('Material issue DB commit failed:', err);
+      playFeedbackSound('error');
+      setFormError(`❌ Database Save Failed — Issue was NOT confirmed: ${err?.message || 'Server error'}`);
+    } finally {
+      setIsConfirmingIssue(false);
+    }
   };
 
   const handlePrintPreview = () => {

@@ -1,5 +1,6 @@
 import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl, computeEffectiveFactor, getMultiplierFormulaText } from '../utils/designHelpers';
+import { mergeLogsWithIssueCache, getDbSyncBadgeInfo, getIssueSyncStatus } from '../utils/issueCache';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -2611,7 +2612,7 @@ export default function WithoutBomMaterialIssueView({
 
   // Raw without-bom issue logs for history tab (Strictly Without-BOM only)
   const rawWithoutBomLogs = useMemo(() => {
-    const logs = [...(issueLogs || [])];
+    const logs = mergeLogsWithIssueCache(issueLogs || []);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const localElastic = localStorage.getItem('gpdms_elastic_issue_history');
@@ -2633,6 +2634,7 @@ export default function WithoutBomMaterialIssueView({
                   date: p.date || p.issueDate || '',
                   style: p.style || 'LOWER',
                   remarks: p.remarks || 'Other Accessories Issue',
+                  syncStatus: p.syncStatus || getIssueSyncStatus(p.slipNo || p.slip_no, 'confirmed'),
                   materials: [{
                     name: p.otherMaterialName || 'Other Accessory',
                     bomItemName: 'OTHER ACCESSORIES',
@@ -4179,9 +4181,9 @@ export default function WithoutBomMaterialIssueView({
         };
       });
 
-      // Call parent handleIssueMaterials (isWithoutBom = true, customId = voucherId)
+      // Call parent handleIssueMaterials (isWithoutBom = true, customId = voucherId) & wait for DB commit
       if (typeof onIssueMaterials === 'function') {
-        await onIssueMaterials(
+        const txRes = await onIssueMaterials(
           effectiveLot,
           issueMode === 'item_only' ? 1 : (parseInt(pieces, 10) || 1),
           issuedItemsPayload,
@@ -4193,6 +4195,9 @@ export default function WithoutBomMaterialIssueView({
           voucherId, // customId
           remarks.trim() // remarks
         );
+        if (txRes && txRes.ok === false) {
+          throw new Error('Database save failed.');
+        }
       }
 
       // Prepare issue Data
@@ -4245,7 +4250,7 @@ export default function WithoutBomMaterialIssueView({
       // Do NOT block screen with preview modal on confirm; keep the reset form visible for the next bill
       setPreviewModal(null);
       setFormError('');
-      setFormSuccess(`✓ Bill #${voucherId} (Lot #${effectiveLot}${brandName ? ` • ${brandName}` : ''}) confirmed & stock deducted. Printing window opened. Form is reset & ready for next bill.`);
+      setFormSuccess(`✓ Saved in DB: Bill #${voucherId} (Lot #${effectiveLot}${brandName ? ` • ${brandName}` : ''}) committed & stock deducted. Printing window opened. Form is reset & ready for next bill.`);
 
       // Automatically launch the printing window directly
       setTimeout(() => {
@@ -10032,9 +10037,19 @@ export default function WithoutBomMaterialIssueView({
 
                                         {/* Challan # */}
                                         <td style={{ padding: '6px 8px', fontWeight: '800', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                          <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '10.5px' }}>
-                                            {it.challanId}
-                                          </span>
+                                          {(() => {
+                                            const badge = getDbSyncBadgeInfo(getIssueSyncStatus(it.challanId, 'confirmed'));
+                                            return (
+                                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                                <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '10.5px', width: 'fit-content' }}>
+                                                  {it.challanId}
+                                                </span>
+                                                <span style={{ fontSize: '9px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content' }}>
+                                                  {badge.label}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
                                         </td>
 
                                         {/* Category */}
@@ -10345,6 +10360,14 @@ export default function WithoutBomMaterialIssueView({
                                           <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap', width: 'fit-content' }}>
                                             {log.id}
                                           </span>
+                                          {(() => {
+                                            const badge = getDbSyncBadgeInfo(getIssueSyncStatus(log, 'confirmed'));
+                                            return (
+                                              <span style={{ fontSize: '9px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content', whiteSpace: 'nowrap' }}>
+                                                {badge.label}
+                                              </span>
+                                            );
+                                          })()}
                                           {matCount > 1 && (
                                             <span style={{ fontSize: '9px', background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content' }}>
                                               {matCount} items
