@@ -574,6 +574,10 @@ export default function App() {
     const saved = localStorage.getItem('gpdms_allow_warehouse_add_rack');
     return saved !== null ? saved === 'true' : false; // OFF by default as requested
   });
+  const [allowAgainstLotPo, setAllowAgainstLotPo] = useState(() => {
+    const saved = localStorage.getItem('gpdms_allow_against_lot_po');
+    return saved !== null ? saved === 'true' : false; // OFF by default as requested
+  });
 
   // Modal State
   const [isNewDesignModalOpen, setIsNewDesignModalOpen] = useState(false);
@@ -1030,6 +1034,10 @@ export default function App() {
       if (data.allowWarehouseAddRack !== undefined) {
         setAllowWarehouseAddRack(Boolean(data.allowWarehouseAddRack));
         localStorage.setItem('gpdms_allow_warehouse_add_rack', Boolean(data.allowWarehouseAddRack).toString());
+      }
+      if (data.allowAgainstLotPo !== undefined) {
+        setAllowAgainstLotPo(Boolean(data.allowAgainstLotPo));
+        localStorage.setItem('gpdms_allow_against_lot_po', Boolean(data.allowAgainstLotPo).toString());
       }
     } catch (err) {
       console.error('Failed to fetch settings from DB:', err);
@@ -1934,6 +1942,28 @@ export default function App() {
       setTimeout(() => setToast(null), 4000);
     } catch (err) {
       console.error('Failed to save allow_warehouse_add_rack setting:', err);
+    }
+  };
+
+  const handleToggleAllowAgainstLotPo = async (newValue) => {
+    setAllowAgainstLotPo(newValue);
+    localStorage.setItem('gpdms_allow_against_lot_po', newValue.toString());
+    try {
+      await fetch(`${getBackendUrl()}/api/settings/allow_against_lot_po`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: newValue })
+      });
+      setToast({
+        type: 'success',
+        title: 'Against Lot PO Setting Saved',
+        message: newValue
+          ? 'Against Lot PO mode is now ENABLED in Generate PO.'
+          : 'Against Lot PO mode is now HIDDEN (Normal PO only).'
+      });
+      setTimeout(() => setToast(null), 4000);
+    } catch (err) {
+      console.error('Failed to save allow_against_lot_po setting:', err);
     }
   };
 
@@ -3373,6 +3403,8 @@ export default function App() {
                   setPrefilledPoData={setPrefilledPoData}
                   materials={materials}
                   currentUser={currentUser}
+                  allowAgainstLotPo={allowAgainstLotPo}
+                  approvalRequests={approvalRequests}
                 />
               )}
 
@@ -3586,6 +3618,8 @@ export default function App() {
                   onToggleAllowMaterialPhotoEdit={handleToggleAllowMaterialPhotoEdit}
                   allowWarehouseAddRack={allowWarehouseAddRack}
                   onToggleAllowWarehouseAddRack={handleToggleAllowWarehouseAddRack}
+                  allowAgainstLotPo={allowAgainstLotPo}
+                  onToggleAllowAgainstLotPo={handleToggleAllowAgainstLotPo}
                 />
               )}
 

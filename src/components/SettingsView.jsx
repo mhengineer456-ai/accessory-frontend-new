@@ -180,7 +180,9 @@ export default function SettingsView({
   allowMaterialPhotoEdit = true,
   onToggleAllowMaterialPhotoEdit,
   allowWarehouseAddRack = false,
-  onToggleAllowWarehouseAddRack
+  onToggleAllowWarehouseAddRack,
+  allowAgainstLotPo = false,
+  onToggleAllowAgainstLotPo
 }) {
   // Registered Users (Signup Name & Gmail / Email) State
   const [registeredUsers, setRegisteredUsers] = useState([]);
@@ -2047,6 +2049,197 @@ export default function SettingsView({
                   }}
                 >
                   {allowWarehouseAddRack ? (
+                    <CheckCircle size={14} style={{ color: '#10b981' }} />
+                  ) : (
+                    <Eye size={13} style={{ color: '#64748b' }} />
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Against Lot PO Mode Permission Control */}
+          <div className="panel" style={{
+            marginBottom: 0,
+            border: allowAgainstLotPo ? '1.5px solid rgba(16, 185, 129, 0.35)' : '1.5px solid rgba(99, 102, 241, 0.35)',
+            background: allowAgainstLotPo ? 'linear-gradient(180deg, rgba(16, 185, 129, 0.03) 0%, var(--bg-primary) 100%)' : 'linear-gradient(180deg, rgba(99, 102, 241, 0.03) 0%, var(--bg-primary) 100%)'
+          }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Package size={18} className="text-accent" />
+                Against Lot PO Mode
+              </h3>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                color: '#4f46e5',
+                border: '1px solid rgba(99, 102, 241, 0.2)'
+              }}>
+                <Shield size={11} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'middle' }} />
+                PO Setting
+              </span>
+            </div>
+
+            <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.45' }}>
+              Control whether the <strong>Against Lot</strong> mode button is shown in <strong>Generate PO</strong>. Turn OFF to hide Against Lot and use Normal PO directly.
+            </p>
+
+            <div
+              onClick={() => {
+                if (onToggleAllowAgainstLotPo) {
+                  onToggleAllowAgainstLotPo(!allowAgainstLotPo);
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '14px 18px',
+                borderRadius: '12px',
+                backgroundColor: allowAgainstLotPo ? 'rgba(16, 185, 129, 0.07)' : 'rgba(100, 116, 139, 0.06)',
+                border: allowAgainstLotPo ? '1.5px solid rgba(16, 185, 129, 0.35)' : '1.5px solid rgba(100, 116, 139, 0.22)',
+                cursor: 'pointer',
+                transition: 'all 0.25s ease',
+                userSelect: 'none',
+                boxShadow: allowAgainstLotPo ? '0 4px 16px rgba(16, 185, 129, 0.08)' : '0 2px 8px rgba(0,0,0,0.03)'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'translateY(-1px)';
+                e.currentTarget.style.borderColor = allowAgainstLotPo ? '#10b981' : '#64748b';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.borderColor = allowAgainstLotPo ? 'rgba(16, 185, 129, 0.35)' : 'rgba(100, 116, 139, 0.22)';
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: allowAgainstLotPo
+                    ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
+                    : 'linear-gradient(135deg, #64748b 0%, #475569 100%)',
+                  color: '#ffffff',
+                  boxShadow: allowAgainstLotPo
+                    ? '0 4px 12px rgba(16, 185, 129, 0.35)'
+                    : '0 3px 8px rgba(100, 116, 139, 0.25)',
+                  transition: 'all 0.3s ease'
+                }}>
+                  {allowAgainstLotPo ? <Package size={22} /> : <Eye size={22} />}
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
+                    <span style={{
+                      fontSize: '14px',
+                      fontWeight: '800',
+                      color: allowAgainstLotPo ? '#065f46' : 'var(--text-main)'
+                    }}>
+                      {allowAgainstLotPo ? 'Against Lot PO: ON' : 'Against Lot PO: OFF (Hidden)'}
+                    </span>
+                    <span style={{
+                      fontSize: '10px',
+                      fontWeight: '800',
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      padding: '2px 7px',
+                      borderRadius: '9999px',
+                      backgroundColor: allowAgainstLotPo ? '#dcfce7' : '#e2e8f0',
+                      color: allowAgainstLotPo ? '#15803d' : '#475569',
+                      border: allowAgainstLotPo ? '1px solid #86efac' : '1px solid #cbd5e1',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}>
+                      <span style={{
+                        width: '6px',
+                        height: '6px',
+                        borderRadius: '50%',
+                        backgroundColor: allowAgainstLotPo ? '#16a34a' : '#94a3b8',
+                        boxShadow: allowAgainstLotPo ? '0 0 6px #16a34a' : 'none'
+                      }} />
+                      {allowAgainstLotPo ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                    {allowAgainstLotPo
+                      ? 'Against Lot mode is visible in Purchase Order Mode.'
+                      : 'Against Lot mode is hidden. Purchase Orders open directly in Normal PO mode.'}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  position: 'relative',
+                  width: '68px',
+                  height: '36px',
+                  borderRadius: '9999px',
+                  background: allowAgainstLotPo
+                    ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
+                    : 'linear-gradient(135deg, #94a3b8 0%, #64748b 100%)',
+                  boxShadow: allowAgainstLotPo
+                    ? '0 4px 14px rgba(16, 185, 129, 0.4), inset 0 1px 2px rgba(255,255,255,0.3)'
+                    : 'inset 0 2px 4px rgba(0,0,0,0.15)',
+                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  padding: '3px',
+                  boxSizing: 'border-box',
+                  flexShrink: 0
+                }}
+                title={allowAgainstLotPo ? 'Click to switch OFF (Hide Against Lot)' : 'Click to switch ON (Show Against Lot)'}
+              >
+                <span style={{
+                  position: 'absolute',
+                  left: '10px',
+                  fontSize: '10px',
+                  fontWeight: '900',
+                  letterSpacing: '0.05em',
+                  color: '#ffffff',
+                  opacity: allowAgainstLotPo ? 1 : 0,
+                  transform: allowAgainstLotPo ? 'scale(1)' : 'scale(0.7)',
+                  transition: 'all 0.25s ease',
+                  pointerEvents: 'none'
+                }}>
+                  ON
+                </span>
+                <span style={{
+                  position: 'absolute',
+                  right: '9px',
+                  fontSize: '9.5px',
+                  fontWeight: '900',
+                  letterSpacing: '0.05em',
+                  color: '#ffffff',
+                  opacity: !allowAgainstLotPo ? 1 : 0,
+                  transform: !allowAgainstLotPo ? 'scale(1)' : 'scale(0.7)',
+                  transition: 'all 0.25s ease',
+                  pointerEvents: 'none'
+                }}>
+                  OFF
+                </span>
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '50%',
+                    backgroundColor: '#ffffff',
+                    boxShadow: '0 3px 8px rgba(0,0,0,0.22), 0 1px 3px rgba(0,0,0,0.1)',
+                    transform: `translateX(${allowAgainstLotPo ? '34px' : '2px'})`,
+                    transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: allowAgainstLotPo ? '#10b981' : '#64748b'
+                  }}
+                >
+                  {allowAgainstLotPo ? (
                     <CheckCircle size={14} style={{ color: '#10b981' }} />
                   ) : (
                     <Eye size={13} style={{ color: '#64748b' }} />

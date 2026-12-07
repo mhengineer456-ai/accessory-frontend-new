@@ -670,7 +670,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       if (brandEnabled && shadeEnabled) {
         cols = [
           { key: "line", title: "#", pct: 0.05, align: "right" },
-          { key: "department", title: "DEPARTMENT", pct: 0.13 },
+          { key: "department", title: "ITEM NAME", pct: 0.13 },
           { key: "description", title: "DESCRIPTION", pct: 0.25 },
           { key: "brand", title: "BRAND", pct: 0.12 },
           { key: "shade", title: "SHADE", pct: 0.12 },
@@ -682,7 +682,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       } else if (brandEnabled) {
         cols = [
           { key: "line", title: "#", pct: 0.05, align: "right" },
-          { key: "department", title: "DEPARTMENT", pct: 0.14 },
+          { key: "department", title: "ITEM NAME", pct: 0.14 },
           { key: "description", title: "DESCRIPTION", pct: 0.31 },
           { key: "brand", title: "BRAND", pct: 0.15 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
@@ -693,7 +693,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       } else if (shadeEnabled) {
         cols = [
           { key: "line", title: "#", pct: 0.05, align: "right" },
-          { key: "department", title: "DEPARTMENT", pct: 0.15 },
+          { key: "department", title: "ITEM NAME", pct: 0.15 },
           { key: "description", title: "DESCRIPTION", pct: 0.30 },
           { key: "shade", title: "SHADE", pct: 0.15 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
@@ -704,7 +704,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       } else {
         cols = [
           { key: "line", title: "#", pct: 0.05, align: "right" },
-          { key: "department", title: "DEPARTMENT", pct: 0.15 },
+          { key: "department", title: "ITEM NAME", pct: 0.15 },
           { key: "description", title: "DESCRIPTION", pct: 0.45 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
           { key: "qty", title: "QTY", pct: 0.09, align: "right" },
@@ -1052,7 +1052,8 @@ function SmartDropdown({
   placeholder = "Select or type...",
   onSaveToLocalStorage,
   localStorageKey,
-  required = false
+  required = false,
+  inputStyle = {}
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [inputValue, setInputValue] = useState(value || "");
@@ -1215,7 +1216,7 @@ function SmartDropdown({
         placeholder={placeholder}
         autoComplete="off"
         required={required}
-        style={{ width: '100%', boxSizing: 'border-box' }}
+        style={{ width: '100%', boxSizing: 'border-box', ...inputStyle }}
       />
       {isOpen && (filteredOptions.length > 0 || (inputValue && inputValue.trim())) && createPortal(
         <div
@@ -1484,7 +1485,9 @@ export default function GeneratePOView({
   setPrefilledPoData = () => { },
   materials = [],
   initialPoViewMode = 'create',
-  currentUser = null
+  currentUser = null,
+  allowAgainstLotPo = false,
+  approvalRequests = []
 }) {
   const approvedDesigns = designs.filter(d => d.status === 'Approved');
   const navigate = useNavigate();
@@ -1963,7 +1966,7 @@ export default function GeneratePOView({
           po.vendorName || '—',
           po.designName && po.designName !== 'Custom PO' ? po.designName : 'General',
           itemSummaryStr || 'N/A',
-          `₹${fmtMoney(po.total)}`,
+          `Rs. ${fmtMoney(po.total)}`,
           statusTxt,
           scanStr,
           auditStr
@@ -1994,12 +1997,12 @@ export default function GeneratePOView({
         columnStyles: {
           0: { fontStyle: 'bold', cellWidth: 62 },
           1: { cellWidth: 60 },
-          2: { fontStyle: 'bold', cellWidth: 85 },
+          2: { fontStyle: 'bold', cellWidth: 78 },
           3: { cellWidth: 58 },
           4: { cellWidth: 145 },
-          5: { halign: 'right', fontStyle: 'bold', cellWidth: 65 },
+          5: { halign: 'right', fontStyle: 'bold', cellWidth: 76 },
           6: { halign: 'center', fontStyle: 'bold', cellWidth: 72 },
-          7: { cellWidth: 105 },
+          7: { cellWidth: 101 },
           8: { cellWidth: 105 }
         },
         didDrawPage: (data) => {
@@ -2598,82 +2601,333 @@ export default function GeneratePOView({
   const [isManualVendor, setIsManualVendor] = useState(false);
   const [saveManualVendorToDb, setSaveManualVendorToDb] = useState(false);
   const [isSavingVendor, setIsSavingVendor] = useState(false);
-  const [poMode, setPoMode] = useState('lot'); // 'lot' | 'normal'
+  const [poMode, setPoMode] = useState(() => (allowAgainstLotPo ? 'lot' : 'normal')); // 'lot' | 'normal'
+  useEffect(() => {
+    if (!allowAgainstLotPo && poMode === 'lot' && poViewMode !== 'lot_po') {
+      setPoMode('normal');
+      setSelectedDesignId('');
+      setLotNoEnabled(false);
+    }
+  }, [allowAgainstLotPo, poMode, poViewMode]);
   const [isLotDropdown, setIsLotDropdown] = useState(false);
   const [lotCuttingPieces, setLotCuttingPieces] = useState(null);
   const [showLotBomTable, setShowLotBomTable] = useState(false);
   const [isLotDetailsExpanded, setIsLotDetailsExpanded] = useState(true);
 
-  // Same-Lot PO Eligibility Check & Approval Request state
+  // Combined (Lot No + Material Name) PO Eligibility Check state
   const [showPoEligiblePanel, setShowPoEligiblePanel] = useState(false);
   const [lotCheckInput, setLotCheckInput] = useState('');
+  const [materialCheckInput, setMaterialCheckInput] = useState('');
   const [lotEligibility, setLotEligibility] = useState(null);
   const [checkingLotElig, setCheckingLotElig] = useState(false);
+  const [eligCheckRows, setEligCheckRows] = useState([
+    { id: 1, lotNo: '', materialName: '', result: null, checking: false }
+  ]);
   const [approvalPersonName, setApprovalPersonName] = useState(() => currentUser?.name || '');
   const [approvalDepartment, setApprovalDepartment] = useState('Design');
   const [approvalReason, setApprovalReason] = useState('');
   const [submittingLotApproval, setSubmittingLotApproval] = useState(false);
   const [lotApprovalMsg, setLotApprovalMsg] = useState('');
 
-  const checkLotEligibility = useCallback(async (lotToCheck) => {
+  const normalizeLotToken = useCallback((v) =>
+    String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase(), []);
+
+  const normalizeMatToken = useCallback((v) =>
+    String(v || '').trim().replace(/\s+/g, ' ').toLowerCase(), []);
+
+  // Build local lookup map of all existing (non-cancelled) POs keyed by normalized lot -> material entries
+  const poLotMaterialEntries = useMemo(() => {
+    const designNameToLot = new Map();
+    (Array.isArray(designs) ? designs : []).forEach(d => {
+      const dId = normalizeLotToken(d?.id);
+      const dName = normalizeMatToken(d?.name);
+      if (dName && dId) designNameToLot.set(dName, dId);
+      const dLot2 = normalizeLotToken(d?.lotNo2);
+      if (dName && dLot2 && !designNameToLot.has(dName)) designNameToLot.set(dName, dLot2);
+    });
+
+    const poolMap = new Map();
+    [...(Array.isArray(pos) ? pos : []), ...(Array.isArray(livePOs) ? livePOs : [])].forEach(p => {
+      const pNum = String(p?.poNumber || '').trim();
+      if (!pNum) return;
+      if (String(p?.status || '').trim().toLowerCase() === 'cancelled') return;
+      poolMap.set(pNum.toLowerCase(), p);
+    });
+
+    const entries = [];
+    poolMap.forEach(p => {
+      const pNum = String(p?.poNumber || '').trim();
+      const headerLots = new Set();
+      String(p?.lotNo || '').split(',').map(normalizeLotToken).filter(Boolean).forEach(t => headerLots.add(t));
+      const rawDesign = String(p?.designName || '').trim();
+      if (/^(lot\s*#?|#)/i.test(rawDesign) || /^\d+[a-z0-9-]*$/i.test(rawDesign)) {
+        rawDesign.split(',').map(normalizeLotToken).filter(Boolean).forEach(t => headerLots.add(t));
+      }
+      const mapped = designNameToLot.get(normalizeMatToken(rawDesign));
+      if (mapped) headerLots.add(mapped);
+
+      let items = [];
+      try {
+        items = p?.items ? (typeof p.items === 'string' ? JSON.parse(p.items) : p.items) : [];
+      } catch (_) {
+        items = [];
+      }
+      (Array.isArray(items) ? items : []).forEach(itm => {
+        const rawDesc = String(itm?.name || itm?.description || itm?.item || '').trim();
+        const normDesc = normalizeMatToken(rawDesc);
+        const rawItemCat = String(itm?.department || itm?.dept || '').trim();
+        const normItemCat = normalizeMatToken(rawItemCat);
+        if (!normDesc && !normItemCat) return;
+        const itemLots = String(itm?.lotNo || itm?.lotNumber || '').split(',').map(normalizeLotToken).filter(Boolean);
+        const effLots = itemLots.length > 0 ? itemLots : Array.from(headerLots);
+        effLots.forEach(lotKey => {
+          if (!lotKey) return;
+          entries.push({
+            lotKey,
+            normMat: normDesc,
+            normItemCat,
+            materialName: rawDesc || rawItemCat,
+            itemCategory: rawItemCat,
+            poNumber: pNum,
+            vendorName: p?.vendorName || '',
+            date: p?.date || '',
+            status: p?.status || ''
+          });
+        });
+      });
+    });
+    return entries;
+  }, [livePOs, pos, designs, normalizeLotToken, normalizeMatToken]);
+
+  const poLotApprovalLookup = useMemo(() => {
+    const approvedKeys = new Set();
+    const pendingKeys = new Set();
+    (Array.isArray(approvalRequests) ? approvalRequests : []).forEach(req => {
+      if (!req || req.type !== 'po_lot_approval') return;
+      const status = String(req.status || '').toLowerCase();
+      if (status !== 'approved' && status !== 'pending') return;
+      const lotNorm = normalizeLotToken(req.lotId || '');
+      const matNorm = normalizeMatToken(req.materialName || '');
+      if (!lotNorm || !matNorm) return;
+      const key = `${lotNorm}||${matNorm}`;
+      if (status === 'approved') approvedKeys.add(key);
+      else pendingKeys.add(key);
+    });
+    const hasApprovedOverride = (lotStr, matStr) => {
+      const l = normalizeLotToken(lotStr);
+      const m = normalizeMatToken(matStr);
+      return Boolean(l && m && approvedKeys.has(`${l}||${m}`));
+    };
+    const hasPendingApproval = (lotStr, matStr) => {
+      const l = normalizeLotToken(lotStr);
+      const m = normalizeMatToken(matStr);
+      return Boolean(l && m && pendingKeys.has(`${l}||${m}`));
+    };
+    return { approvedKeys, pendingKeys, hasApprovedOverride, hasPendingApproval };
+  }, [approvalRequests, normalizeLotToken, normalizeMatToken]);
+
+  const checkSingleLotEligibility = useCallback(async (lotToCheck, materialToCheck = '') => {
+    const clean = String(lotToCheck || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
+    const cleanMat = String(materialToCheck || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return null;
+
+    const targetLotLower = clean.toLowerCase();
+    const targetMatLower = cleanMat.toLowerCase();
+    const currentPoNorm = String(poNumber || '').trim().toLowerCase();
+
+    const localLotEntries = poLotMaterialEntries.filter(e =>
+      e.lotKey === targetLotLower && (!currentPoNorm || e.poNumber.toLowerCase() !== currentPoNorm)
+    );
+    const localLotMatList = [];
+    const seenLocalMat = new Set();
+    localLotEntries.forEach(e => {
+      const k = `${e.poNumber.toLowerCase()}||${e.normItemCat}||${e.normMat}`;
+      if (seenLocalMat.has(k)) return;
+      seenLocalMat.add(k);
+      localLotMatList.push({
+        poNumber: e.poNumber,
+        materialName: e.itemCategory && e.materialName && e.itemCategory.toLowerCase() !== e.materialName.toLowerCase()
+          ? `${e.itemCategory} (${e.materialName})`
+          : (e.materialName || e.itemCategory),
+        itemCategory: e.itemCategory || '',
+        vendorName: e.vendorName,
+        date: e.date,
+        status: e.status
+      });
+    });
+
+    const localMatMatches = targetMatLower
+      ? localLotEntries.filter(e =>
+        (e.normMat && e.normMat === targetMatLower) ||
+        (e.normItemCat && e.normItemCat === targetMatLower)
+      )
+      : [];
+    const localMatchedPoNums = Array.from(new Set(localMatMatches.map(e => e.poNumber)));
+
+    try {
+      const qs = new URLSearchParams({
+        lotNo: clean,
+        materialName: cleanMat,
+        excludePoNumber: poNumber || ''
+      });
+      const res = await fetch(`${getBackendUrl()}/api/pos/lot-eligibility?${qs.toString()}`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        const mergedLotMaterials = [...(Array.isArray(data.lotCreatedMaterials) ? data.lotCreatedMaterials : [])];
+        const seenMerged = new Set(mergedLotMaterials.map(m => `${String(m.poNumber).toLowerCase()}||${normalizeMatToken(m.materialName)}`));
+        localLotMatList.forEach(m => {
+          const k = `${String(m.poNumber).toLowerCase()}||${normalizeMatToken(m.materialName)}`;
+          if (!seenMerged.has(k)) {
+            seenMerged.add(k);
+            mergedLotMaterials.push(m);
+          }
+        });
+
+        const mergedMatchNums = targetMatLower
+          ? Array.from(new Set([...(data.existingPoNumbers || []), ...localMatchedPoNums]))
+          : Array.from(new Set([...(data.lotExistingPoNumbers || data.existingPoNumbers || []), ...localLotEntries.map(e => e.poNumber)]));
+
+        const isApprovedOverride = Boolean(
+          data.approvedOverride ||
+          data.approvalStatus === 'approved' ||
+          poLotApprovalLookup.hasApprovedOverride(clean, cleanMat)
+        );
+        const isPendingApproval = !isApprovedOverride && Boolean(
+          data.approvalStatus === 'pending' ||
+          poLotApprovalLookup.hasPendingApproval(clean, cleanMat)
+        );
+        const alreadyCreated = Boolean(targetMatLower) && !isApprovedOverride && (Boolean(data.alreadyCreated) || mergedMatchNums.length > 0);
+        return {
+          ...data,
+          lotNo: clean,
+          materialName: cleanMat,
+          alreadyCreated,
+          approvedOverride: Boolean(isApprovedOverride && mergedMatchNums.length > 0),
+          approvalStatus: isApprovedOverride ? 'approved' : (isPendingApproval ? 'pending' : (data.approvalStatus || null)),
+          existingPoNumbers: mergedMatchNums,
+          existingPoCount: mergedMatchNums.length,
+          lotCreatedMaterials: mergedLotMaterials,
+          isAllowed: !alreadyCreated,
+          needsApproval: alreadyCreated
+        };
+      }
+    } catch (_) { }
+
+    const localLotPoNums = Array.from(new Set(localLotEntries.map(e => e.poNumber)));
+    const isLocalApprovedOverride = poLotApprovalLookup.hasApprovedOverride(clean, cleanMat);
+    const isLocalPending = !isLocalApprovedOverride && poLotApprovalLookup.hasPendingApproval(clean, cleanMat);
+    const alreadyCreated = Boolean(targetMatLower) && !isLocalApprovedOverride && localMatchedPoNums.length > 0;
+    return {
+      lotNo: clean,
+      materialName: cleanMat,
+      alreadyCreated,
+      approvedOverride: Boolean(isLocalApprovedOverride && localMatchedPoNums.length > 0),
+      approvalStatus: isLocalApprovedOverride ? 'approved' : (isLocalPending ? 'pending' : null),
+      existingPoCount: targetMatLower ? localMatchedPoNums.length : localLotPoNums.length,
+      existingPoNumbers: targetMatLower ? localMatchedPoNums : localLotPoNums,
+      lotCreatedMaterials: localLotMatList,
+      matchingEntries: localMatMatches,
+      isAllowed: !alreadyCreated,
+      needsApproval: alreadyCreated
+    };
+  }, [poLotMaterialEntries, poNumber, normalizeMatToken]);
+
+  const checkLotEligibility = useCallback(async (lotToCheck, materialToCheck = '') => {
     const clean = String(lotToCheck || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
     if (!clean) {
       setLotEligibility(null);
       return null;
     }
     setCheckingLotElig(true);
-    const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
-    const targetLower = clean.toLowerCase();
-    const localPool = [...(Array.isArray(livePOs) ? livePOs : []), ...(Array.isArray(pos) ? pos : [])];
-    const seenPoNums = new Set();
-    const localMatches = [];
-    localPool.forEach(p => {
-      const pNum = String(p?.poNumber || '').trim();
-      if (!pNum || seenPoNums.has(pNum)) return;
-      if (normLot(p?.lotNo) === targetLower || normLot(p?.designName) === targetLower) {
-        seenPoNums.add(pNum);
-        localMatches.push(pNum);
-      }
-    });
-
     try {
-      const res = await fetch(`${getBackendUrl()}/api/pos/lot-eligibility?lotNo=${encodeURIComponent(clean)}`);
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        const mergedNums = Array.from(new Set([...(data.existingPoNumbers || []), ...localMatches]));
-        const mergedCount = Math.max(Number(data.existingPoCount) || 0, mergedNums.length);
-        const allowedCount = Number(data.allowedCount) || (1 + (Number(data.approvedCount) || 0));
-        const isAllowed = mergedCount < allowedCount;
-        const merged = {
-          ...data,
-          existingPoNumbers: mergedNums,
-          existingPoCount: mergedCount,
-          isAllowed,
-          needsApproval: !isAllowed
-        };
-        setLotEligibility(merged);
-        return merged;
-      }
-    } catch (_) { }
-    finally {
+      const result = await checkSingleLotEligibility(lotToCheck, materialToCheck);
+      setLotEligibility(result);
+      return result;
+    } finally {
       setCheckingLotElig(false);
     }
+  }, [checkSingleLotEligibility]);
 
-    // Fallback using livePOs/pos if backend endpoint is not yet restarted
-    const fallback = {
-      lotNo: clean,
-      existingPoCount: localMatches.length,
-      existingPoNumbers: localMatches,
-      approvedCount: 0,
-      allowedCount: 1,
-      isAllowed: localMatches.length === 0,
-      needsApproval: localMatches.length > 0,
-      latestApproved: null,
-      latestPending: null
-    };
-    setLotEligibility(fallback);
-    return fallback;
-  }, [livePOs, pos]);
+  const openEligModal = useCallback((initialLot = '', initialMat = '', autoCheck = false) => {
+    const cleanLot = String(initialLot || '').trim();
+    const cleanMat = String(initialMat || '').trim();
+    setLotCheckInput(cleanLot);
+    if (cleanMat) setMaterialCheckInput(cleanMat);
+    setEligCheckRows(prev => {
+      if (prev.length > 1 || (prev.length === 1 && prev[0].lotNo.trim() && !cleanLot)) {
+        return prev;
+      }
+      return [{
+        id: prev[0]?.id || 1,
+        lotNo: cleanLot || prev[0]?.lotNo || '',
+        materialName: cleanMat || prev[0]?.materialName || '',
+        result: null,
+        checking: false
+      }];
+    });
+    setShowPoEligiblePanel(true);
+    if (autoCheck && cleanLot) {
+      setTimeout(async () => {
+        setCheckingLotElig(true);
+        const res = await checkSingleLotEligibility(cleanLot, cleanMat);
+        setCheckingLotElig(false);
+        setLotEligibility(res);
+        setEligCheckRows(prev => prev.map((r, idx) => idx === 0 ? { ...r, lotNo: cleanLot, materialName: cleanMat, result: res, checking: false } : r));
+      }, 0);
+    }
+  }, [checkSingleLotEligibility]);
+
+  const addEligCheckRow = useCallback(() => {
+    setEligCheckRows(prev => [
+      ...prev,
+      { id: Date.now() + Math.random(), lotNo: '', materialName: '', result: null, checking: false }
+    ]);
+  }, []);
+
+  const removeEligCheckRow = useCallback((rowId) => {
+    setEligCheckRows(prev =>
+      prev.length > 1
+        ? prev.filter(r => r.id !== rowId)
+        : [{ id: 1, lotNo: '', materialName: '', result: null, checking: false }]
+    );
+  }, []);
+
+  const updateEligCheckRow = useCallback((rowId, patch) => {
+    setEligCheckRows(prev => prev.map(r => {
+      if (r.id !== rowId) return r;
+      const changedInput = patch.lotNo !== undefined || patch.materialName !== undefined;
+      return { ...r, ...patch, ...(changedInput ? { result: null } : {}) };
+    }));
+  }, []);
+
+  const handleCheckAllEligRows = useCallback(async () => {
+    const activeRows = eligCheckRows.filter(r => String(r.lotNo || '').trim());
+    if (activeRows.length === 0) {
+      return alert('Please enter at least one Lot No to check eligibility.');
+    }
+    setCheckingLotElig(true);
+    setEligCheckRows(prev => prev.map(r => String(r.lotNo || '').trim() ? { ...r, checking: true } : r));
+    try {
+      const resultsById = new Map();
+      await Promise.all(
+        activeRows.map(async (r) => {
+          const res = await checkSingleLotEligibility(r.lotNo, r.materialName);
+          resultsById.set(r.id, res);
+        })
+      );
+      setEligCheckRows(prev => prev.map(r => (
+        resultsById.has(r.id) ? { ...r, checking: false, result: resultsById.get(r.id) } : { ...r, checking: false }
+      )));
+      const firstResult = resultsById.get(activeRows[0].id) || null;
+      if (firstResult) {
+        setLotCheckInput(firstResult.lotNo);
+        setMaterialCheckInput(firstResult.materialName || '');
+        setLotEligibility(firstResult);
+      }
+    } finally {
+      setCheckingLotElig(false);
+    }
+  }, [eligCheckRows, checkSingleLotEligibility]);
 
   const handleSubmitLotApproval = async () => {
     const cleanLot = String(lotCheckInput || selectedDesignId || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
@@ -2718,9 +2972,11 @@ export default function GeneratePOView({
   const [gateSupplierName, setGateSupplierName] = useState('');
   const [gateSelectedVendorId, setGateSelectedVendorId] = useState('');
   const [gateIsManualSupplier, setGateIsManualSupplier] = useState(false);
-  const [gateLotPickMode, setGateLotPickMode] = useState('pick'); // 'pick' | 'manual'
+  const [gateLotPickMode, setGateLotPickMode] = useState('manual'); // 'manual' | 'pick'
   const [gateLotInput, setGateLotInput] = useState('');
-  const [gateLots, setGateLots] = useState([]); // [{ lotNo, design, eligibility, checking, personName, department, reason, sending, msg }]
+  const [gateLotSelectedPick, setGateLotSelectedPick] = useState('');
+  const [gateItemNameInput, setGateItemNameInput] = useState('');
+  const [gateLots, setGateLots] = useState([]); // [{ id, lotNo, itemName, design, eligibility, checking }]
 
   const findDesignForLotNo = (lotStr) => {
     const clean = String(lotStr || '').trim().toLowerCase();
@@ -2733,84 +2989,132 @@ export default function GeneratePOView({
     );
   };
 
-  const handleAddGateLot = async (rawLotVal) => {
-    const clean = String(rawLotVal || gateLotInput || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
-    if (!clean) return;
-    if (gateLots.some(l => l.lotNo.toLowerCase() === clean.toLowerCase())) {
-      setGateLotInput('');
+  const handleAddGateLot = async (rawLotVal, rawItemVal) => {
+    const rawLotSource = rawLotVal !== undefined ? rawLotVal : (gateLotPickMode === 'pick' ? gateLotSelectedPick : gateLotInput);
+    const cleanLot = String(rawLotSource || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
+    const cleanItem = String(rawItemVal !== undefined ? rawItemVal : gateItemNameInput || '').trim().replace(/\s+/g, ' ');
+    if (!cleanLot) return alert('Please select or enter a Lot No.');
+    if (!cleanItem) return alert('Please select or enter an Item Name (e.g. Labels, Fabric).');
+
+    const matched = findDesignForLotNo(cleanLot);
+    const resolvedLot = matched?.id ? String(matched.id) : cleanLot;
+    const entryKey = `${resolvedLot.toLowerCase()}||${cleanItem.toLowerCase()}`;
+
+    if (gateLots.some(l => l.key === entryKey)) {
+      alert(`Lot #${resolvedLot} + "${cleanItem}" is already in the list above.`);
       return;
     }
-    const matched = findDesignForLotNo(clean);
-    const resolvedLot = matched?.id ? String(matched.id) : clean;
+
+    const rowId = `${entryKey}-${Date.now()}`;
     setGateLots(prev => [
       ...prev,
       {
+        id: rowId,
+        key: entryKey,
         lotNo: resolvedLot,
+        itemName: cleanItem,
         design: matched,
         eligibility: null,
-        checking: true,
-        personName: currentUser?.name || approvalPersonName || '',
-        department: 'Design',
-        reason: '',
-        sending: false,
-        msg: ''
+        checking: true
       }
     ]);
-    setGateLotInput('');
-    const elig = await checkLotEligibility(resolvedLot);
+    if (gateLotPickMode === 'manual') setGateLotInput('');
+    else setGateLotSelectedPick('');
+    setGateItemNameInput('');
+
+    const elig = await checkSingleLotEligibility(resolvedLot, cleanItem);
     setGateLots(prev => prev.map(item =>
-      item.lotNo.toLowerCase() === resolvedLot.toLowerCase()
+      item.id === rowId
         ? { ...item, eligibility: elig, checking: false }
         : item
     ));
+    if (elig && !elig.isAllowed) {
+      alert(`⚠ Not Allowed — Already Created!\n\nLot #${resolvedLot} + "${cleanItem}" already has a PO (${(elig.existingPoNumbers || []).join(', ')}).\nFirst time is allowed, second time for the same Lot No & Item Name is NOT allowed.`);
+    }
   };
 
-  const handleRecheckGateLot = async (lotNo) => {
-    setGateLots(prev => prev.map(item => item.lotNo === lotNo ? { ...item, checking: true } : item));
-    const elig = await checkLotEligibility(lotNo);
-    setGateLots(prev => prev.map(item => item.lotNo === lotNo ? { ...item, eligibility: elig, checking: false } : item));
-  };
-
-  const handleGateLotApprovalSubmit = async (lotNo) => {
-    const target = gateLots.find(l => l.lotNo === lotNo);
+  const handleRecheckGateLot = async (rowId, silent = false) => {
+    const target = gateLots.find(item => item.id === rowId);
     if (!target) return;
-    if (!target.personName.trim()) return alert('Please enter Approval Person Name.');
-    if (!target.department.trim()) return alert('Please select Department.');
-    if (!target.reason.trim()) return alert('Please enter Reason.');
+    setGateLots(prev => prev.map(item => item.id === rowId ? { ...item, checking: true } : item));
+    const elig = await checkSingleLotEligibility(target.lotNo, target.itemName);
+    setGateLots(prev => prev.map(item => item.id === rowId ? { ...item, eligibility: elig, checking: false } : item));
+    if (!silent && elig && !elig.isAllowed) {
+      if (elig.approvalStatus === 'pending') {
+        alert(`⏳ Approval Pending for Lot #${target.lotNo} + "${target.itemName}". Please wait for Admin approval in Approval Queue, then click Re-Check.`);
+      } else {
+        alert(`⚠ Not Allowed — Already Created!\n\nLot #${target.lotNo} + "${target.itemName}" already has a PO (${(elig.existingPoNumbers || []).join(', ')}).\n\nClick "Get Approved" to request approval.`);
+      }
+    }
+  };
 
-    setGateLots(prev => prev.map(l => l.lotNo === lotNo ? { ...l, sending: true, msg: '' } : l));
+  const [approvalTargetGateId, setApprovalTargetGateId] = useState(null);
+  const [gateApprovalUserName, setGateApprovalUserName] = useState('');
+  const [gateApprovalDept, setGateApprovalDept] = useState('');
+  const [gateApprovalReason, setGateApprovalReason] = useState('');
+  const [submittingGateApproval, setSubmittingGateApproval] = useState(false);
+
+  const openGateApprovalForm = (gl) => {
+    setApprovalTargetGateId(gl.id);
+    setGateApprovalUserName(currentUser?.name || currentUser?.username || '');
+    setGateApprovalDept(gl.itemName || '');
+    setGateApprovalReason('');
+  };
+
+  const handleSubmitGateLotApproval = async (gl) => {
+    const cleanUser = gateApprovalUserName.trim();
+    const cleanDept = gateApprovalDept.trim();
+    const cleanReason = gateApprovalReason.trim();
+    if (!cleanUser) return alert('Please enter User Name.');
+    if (!cleanDept) return alert('Please select or enter Department.');
+    if (!cleanReason) return alert('Please enter Reason.');
+
+    setSubmittingGateApproval(true);
     try {
-      const reqPayload = {
-        id: `POLOT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      const existingPos = (gl.eligibility?.existingPoNumbers || []).join(', ');
+      const payload = {
+        id: `AR-POLOT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         type: 'po_lot_approval',
-        status: 'pending',
-        requesterName: target.personName.trim(),
-        requesterRole: target.department.trim(),
-        personName: target.personName.trim(),
-        lotId: lotNo,
-        materialId: `LOT-${lotNo}`,
-        materialName: `Same-Lot PO Approval (Lot #${lotNo})`,
-        reason: target.reason.trim(),
-        date: new Date().toLocaleDateString('en-GB')
+        requesterName: cleanUser,
+        requesterRole: cleanDept,
+        personName: cleanUser,
+        date: new Date().toLocaleDateString('en-GB'),
+        lotId: gl.lotNo,
+        materialId: cleanDept,
+        materialName: gl.itemName,
+        reason: `[Dept: ${cleanDept}] ${cleanReason}${existingPos ? ` (Existing PO: ${existingPos})` : ''}`,
+        items: [{
+          lotNo: gl.lotNo,
+          itemName: gl.itemName,
+          department: cleanDept,
+          existingPoNumbers: gl.eligibility?.existingPoNumbers || []
+        }]
       };
       const res = await fetch(`${getBackendUrl()}/api/approval-requests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(reqPayload)
+        body: JSON.stringify(payload)
       });
-      if (!res.ok) throw new Error('Failed to submit approval request');
-      const elig = await checkLotEligibility(lotNo);
-      setGateLots(prev => prev.map(l => l.lotNo === lotNo
-        ? { ...l, sending: false, reason: '', eligibility: elig, msg: 'Approval request sent to Approval Queue!' }
-        : l));
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to submit approval request');
+      }
+      setApprovalTargetGateId(null);
+      setGateApprovalUserName('');
+      setGateApprovalDept('');
+      setGateApprovalReason('');
+      await handleRecheckGateLot(gl.id, true);
+      alert(`✓ Approval request submitted for Lot #${gl.lotNo} + "${gl.itemName}".\nOnce approved in Approval Queue, click "Re-Check" to proceed.`);
     } catch (err) {
-      setGateLots(prev => prev.map(l => l.lotNo === lotNo ? { ...l, sending: false } : l));
-      alert(err.message || 'Failed to send approval request');
+      alert(`Failed to submit approval request: ${err.message}`);
+    } finally {
+      setSubmittingGateApproval(false);
     }
   };
 
   const allGateLotsEligible = gateLots.length > 0 && gateLots.every(l => !l.checking && l.eligibility && l.eligibility.isAllowed);
-  const canProceedFromLotGate = Boolean(gateSupplierName.trim()) && allGateLotsEligible;
+  const canProceedFromLotGate = allGateLotsEligible;
+  const [gateItemManualMode, setGateItemManualMode] = useState(false);
 
   const [lotGateListMsg, setLotGateListMsg] = useState('');
   const [lotPoStep, setLotPoStep] = useState(1); // 1 = Add Lots & Check Eligibility, 2 = PO Items List, 3 = Signatures & Save
@@ -2839,97 +3143,378 @@ export default function GeneratePOView({
   const handleProceedFromLotGate = () => {
     if (!canProceedFromLotGate) return;
 
-    // 1. Auto-fill Supplier
-    if (gateIsManualSupplier || !gateSelectedVendorId) {
-      setIsManualVendor(true);
-      setSelectedVendorId('__manual__');
-      setSupplierName(gateSupplierName.trim());
-    } else {
-      setIsManualVendor(false);
-      setSelectedVendorId(gateSelectedVendorId);
-      setSupplierName(gateSupplierName.trim());
-    }
-
-    // 2. Auto-fill Lots & BOM items into live PO Document
+    // 1. Auto-fill verified (Lot No + Item Name) entries into live PO Document
     setPoMode('lot');
-    if (gateLots.length === 1) {
-      const onlyLot = gateLots[0];
-      setLotNoEnabled(true);
-      const d = onlyLot.design;
-      setSelectedDesignId(onlyLot.lotNo);
-      const supFound = d?.supervisor || d?.Supervisor || d?.submittedBy;
-      if (supFound) setSupervisorName(supFound);
-      const bomItems = (d && Array.isArray(d.bom))
+    setLotNoEnabled(true);
+    setSelectedDesignId(gateLots[0].lotNo);
+    const supFound = gateLots.map(l => l.design?.supervisor || l.design?.Supervisor || l.design?.submittedBy).find(Boolean);
+    if (supFound) setSupervisorName(supFound);
+
+    const combinedRows = gateLots.map(gl => {
+      const d = gl.design;
+      const itemNorm = gl.itemName.trim().toLowerCase();
+      const matchedDept = departments.find(dep => dep.toLowerCase() === itemNorm);
+      const bomList = (d && Array.isArray(d.bom))
         ? d.bom.filter(item => String(item.status).toLowerCase() === 'yes')
         : [];
-      const mapped = bomItems.length > 0
-        ? bomItems.map(item => ({
-            department: item.category || 'Trims',
-            description: item.name + (item.detail ? ` (${item.detail})` : ''),
-            lotNo: onlyLot.lotNo,
-            brand: d.brand || '',
-            shade: '',
-            uom: 'PCS',
-            qty: 100,
-            rate: 0
-          }))
-        : [{
-            department: 'Trims',
-            description: d?.name ? `${d.name}` : `Material for Lot #${onlyLot.lotNo}`,
-            lotNo: onlyLot.lotNo,
-            brand: d?.brand || '',
-            shade: '',
-            uom: 'PCS',
-            qty: 100,
-            rate: 0
-          }];
-      setRows(mapped);
-    } else {
-      setLotNoEnabled(true);
-      setSelectedDesignId(gateLots[0].lotNo);
-      const supFound = gateLots.map(l => l.design?.supervisor || l.design?.Supervisor || l.design?.submittedBy).find(Boolean);
-      if (supFound) setSupervisorName(supFound);
+      const matchingBom = bomList.find(b =>
+        String(b.category || '').trim().toLowerCase() === itemNorm ||
+        String(b.name || '').trim().toLowerCase() === itemNorm
+      );
+      const descText = matchedDept
+        ? (matchingBom ? matchingBom.name + (matchingBom.detail ? ` (${matchingBom.detail})` : '') : '')
+        : gl.itemName;
+      return {
+        department: matchedDept || gl.itemName,
+        description: descText,
+        lotNo: gl.lotNo,
+        brand: d?.brand || '',
+        shade: '',
+        uom: 'PCS',
+        qty: 100,
+        rate: 0
+      };
+    });
+    setRows(combinedRows.length > 0 ? combinedRows : [blankRow()]);
 
-      const combinedRows = [];
-      gateLots.forEach(gl => {
-        const d = gl.design;
-        const bomItems = (d && Array.isArray(d.bom))
-          ? d.bom.filter(item => String(item.status).toLowerCase() === 'yes')
-          : [];
-        if (bomItems.length > 0) {
-          bomItems.forEach(item => {
-            combinedRows.push({
-              department: item.category || 'Trims',
-              description: item.name + (item.detail ? ` (${item.detail})` : ''),
-              lotNo: gl.lotNo,
-              brand: d.brand || '',
-              shade: '',
-              uom: 'PCS',
-              qty: 100,
-              rate: 0
-            });
-          });
-        } else {
-          combinedRows.push({
-            department: 'Trims',
-            description: d?.name ? `${d.name}` : `Material for Lot #${gl.lotNo}`,
-            lotNo: gl.lotNo,
-            brand: d?.brand || '',
-            shade: '',
-            uom: 'PCS',
-            qty: 100,
-            rate: 0
-          });
-        }
-      });
-      setRows(combinedRows.length > 0 ? combinedRows : [blankRow()]);
-    }
-
-    // 3. Reset Step 1 Added-Lots form & go to Step 2 (All List Page)
+    // 2. Reset Step 1 Added-Lots form & go to Step 2 (All List Page)
     setGateLots([]);
     setGateLotInput('');
+    setGateLotSelectedPick('');
+    setGateItemNameInput('');
     setLotGateListMsg('');
     setLotPoStep(2);
+  };
+
+  const renderLotPoStep1Gatekeeper = () => {
+    const typedLotNorm = normalizeLotToken(gateLotInput);
+    const liveLotExistingItems = [];
+    if (typedLotNorm) {
+      const seenLive = new Set();
+      poLotMaterialEntries
+        .filter(e => e.lotKey === typedLotNorm)
+        .forEach(e => {
+          const disp = e.itemCategory && e.materialName && e.itemCategory.toLowerCase() !== e.materialName.toLowerCase()
+            ? `${e.itemCategory} (${e.materialName})`
+            : (e.materialName || e.itemCategory);
+          const key = `${e.poNumber.toLowerCase()}||${disp.toLowerCase()}`;
+          if (seenLive.has(key)) return;
+          seenLive.add(key);
+          liveLotExistingItems.push({
+            poNumber: e.poNumber,
+            label: disp,
+            rawPick: e.itemCategory || e.materialName
+          });
+        });
+    }
+
+    return (
+      <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px', paddingBottom: '12px', borderBottom: '1px solid #e9d5ff' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
+              STEP 1 / 3 • LOT PO
+            </span>
+            <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
+              Check Eligibility (Lot No + Item Name)
+            </span>
+          </div>
+          {rows.some(r => String(r.description || '').trim()) && (
+            <button
+              type="button"
+              onClick={() => setLotPoStep(2)}
+              style={{ padding: '7px 16px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
+            >
+              View Current PO List ({rows.length}) →
+            </button>
+          )}
+        </div>
+
+        <datalist id="step1-lot-no-list">
+          {approvedDesigns.map(d => (
+            <option key={d.id} value={String(d.id)}>
+              Lot #{d.id}{d.name ? ` — ${d.name}` : ''}
+            </option>
+          ))}
+        </datalist>
+        <datalist id="step1-item-names-list">
+          {eligMaterialOptions.map(name => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+
+        <div style={{ marginBottom: '18px', background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e9d5ff' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '12.5px', color: '#4c1d95' }}>
+              Enter Lot No &amp; Search Item Name *
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {gateItemNameInput && (
+                <button
+                  type="button"
+                  onClick={() => setGateItemNameInput('')}
+                  style={{ background: 'none', border: 'none', color: '#64748b', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', padding: '2px 6px' }}
+                >
+                  ✕ Clear Item
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetRowForDept(null);
+                  setNewDeptInput('');
+                  setShowAddDeptDialog(true);
+                }}
+                style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '6px', color: '#1d4ed8', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', padding: '3px 10px' }}
+                title="Add new Item Name to list"
+              >
+                + Add Item Name
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 0.9fr) minmax(240px, 1.3fr) auto', gap: '10px', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="form-input"
+              list="step1-lot-no-list"
+              placeholder="Enter Lot No * (e.g. 62115)"
+              value={gateLotInput}
+              onChange={e => setGateLotInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddGateLot(); } }}
+              style={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
+            />
+            <SmartDropdown
+              value={gateItemNameInput}
+              onChange={(val) => setGateItemNameInput(val)}
+              options={eligMaterialOptions}
+              placeholder={`🔍 Search Item Name * (${eligMaterialOptions.length} items)...`}
+              inputStyle={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe', fontWeight: '600' }}
+            />
+            <button
+              type="button"
+              onClick={() => handleAddGateLot()}
+              style={{ height: '42px', padding: '0 18px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#ffffff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              🔍 Search &amp; Check
+            </button>
+          </div>
+
+          {typedLotNorm && (
+            <div style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '8px', background: liveLotExistingItems.length > 0 ? '#fff7ed' : '#f0fdf4', border: liveLotExistingItems.length > 0 ? '1px solid #fed7aa' : '1px solid #bbf7d0', fontSize: '12px' }}>
+              {liveLotExistingItems.length > 0 ? (
+                <div>
+                  <div style={{ fontWeight: '800', color: '#9a3412', marginBottom: '6px' }}>
+                    Already Created Items for Lot #{gateLotInput.trim().replace(/^(lot\s*#?|#)/i, '')} ({liveLotExistingItems.length}):
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {liveLotExistingItems.map((it, iIdx) => (
+                      <span
+                        key={iIdx}
+                        onClick={() => setGateItemNameInput(it.rawPick)}
+                        style={{ cursor: 'pointer', padding: '3px 9px', borderRadius: '6px', background: '#ffffff', border: '1px solid #fdba74', color: '#7c2d12', fontWeight: '700', fontSize: '11.5px' }}
+                        title="Click to select this item name"
+                      >
+                        {it.label} <strong>({it.poNumber})</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <span style={{ fontWeight: '700', color: '#15803d' }}>
+                  ✓ No existing PO items created yet for Lot #{gateLotInput.trim().replace(/^(lot\s*#?|#)/i, '')}.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Added Lots & Items Verification List */}
+        <div style={{ marginBottom: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
+            <span style={{ fontSize: '13px', fontWeight: '800', color: '#4c1d95' }}>Checked Lots &amp; Items ({gateLots.length})</span>
+            {gateLots.length > 0 && !allGateLotsEligible && (
+              <span style={{ fontSize: '11px', fontWeight: '800', color: '#b91c1c', background: '#fef2f2', padding: '3px 10px', borderRadius: '999px', border: '1px solid #fca5a5' }}>
+                Remove Already Created item(s) — same Lot No &amp; Item Name cannot be ordered twice
+              </span>
+            )}
+          </div>
+
+          {gateLots.length === 0 ? (
+            <div style={{ padding: '28px', textAlign: 'center', border: '1.5px dashed #ddd6fe', borderRadius: '12px', color: '#6b7280', fontSize: '13px', background: '#ffffff' }}>
+              Enter <strong>Lot No</strong> and select/add <strong>Item Name</strong> above to check eligibility (1st time allowed, 2nd time blocked), then click <strong>+ Add Eligible Lots to PO List</strong>.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: gateLots.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(460px, 1fr))', gap: '10px' }}>
+              {gateLots.map((gl) => {
+                const elig = gl.eligibility;
+                const isOk = !gl.checking && elig && elig.isAllowed;
+                const isBlocked = !gl.checking && elig && !elig.isAllowed;
+                return (
+                  <div
+                    key={gl.id}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: isOk ? '1px solid #86efac' : isBlocked ? '1.5px solid #fca5a5' : '1px solid #ddd6fe',
+                      background: isOk ? '#f0fdf4' : isBlocked ? '#fef2f2' : '#ffffff'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ padding: '3px 9px', borderRadius: '6px', background: '#7c3aed', color: '#ffffff', fontWeight: '800', fontSize: '11.5px' }}>
+                          Lot #{gl.lotNo}
+                        </span>
+                        <span style={{ padding: '3px 9px', borderRadius: '6px', background: '#e0e7ff', color: '#1e3a8a', fontWeight: '800', fontSize: '11.5px' }}>
+                          Item: {gl.itemName}
+                        </span>
+                        {gl.design && (
+                          <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a' }}>{gl.design.name}</span>
+                        )}
+                        {gl.checking && <span style={{ fontSize: '11.5px', color: '#7c3aed', fontWeight: '700' }}>Checking...</span>}
+                        {isOk && (
+                          <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#15803d' }}>
+                            {elig?.approvedOverride
+                              ? `✓ Approved Override — Allowed (Prev: ${(elig.existingPoNumbers || []).join(', ')})`
+                              : '✓ Eligible (Allowed)'}
+                          </span>
+                        )}
+                        {isBlocked && (
+                          <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#b91c1c' }}>
+                            ✗ Not Allowed — Already Created ({(elig.existingPoNumbers || []).join(', ')})
+                          </span>
+                        )}
+                        {isBlocked && elig?.approvalStatus === 'pending' && (
+                          <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', fontSize: '11px', fontWeight: '800' }}>
+                            ⏳ Approval Pending
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {isBlocked && elig?.approvalStatus !== 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => approvalTargetGateId === gl.id ? setApprovalTargetGateId(null) : openGateApprovalForm(gl)}
+                            style={{ padding: '3px 10px', borderRadius: '5px', border: '1px solid #f59e0b', background: '#fffbeb', color: '#b45309', fontSize: '11px', fontWeight: '800', cursor: 'pointer' }}
+                          >
+                            {approvalTargetGateId === gl.id ? 'Close Form' : 'Get Approved'}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => handleRecheckGateLot(gl.id)} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Re-Check</button>
+                        <button type="button" onClick={() => setGateLots(prev => prev.filter(x => x.id !== gl.id))} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Remove</button>
+                      </div>
+                    </div>
+
+                    {isBlocked && approvalTargetGateId === gl.id && (
+                      <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: '#fffbeb', border: '1.5px solid #fcd34d' }}>
+                        <div style={{ fontSize: '12px', fontWeight: '800', color: '#92400e', marginBottom: '8px' }}>
+                          Request Approval for Lot #{gl.lotNo} — {gl.itemName}
+                        </div>
+                        <datalist id="po-approval-depts-list">
+                          {departments.map(dep => (
+                            <option key={dep} value={dep} />
+                          ))}
+                        </datalist>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', marginBottom: '8px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#78350f', marginBottom: '3px' }}>
+                              User Name *
+                            </label>
+                            <input
+                              type="text"
+                              className="form-input"
+                              placeholder="Enter User Name..."
+                              value={gateApprovalUserName}
+                              onChange={e => setGateApprovalUserName(e.target.value)}
+                              style={{ height: '34px', fontSize: '12px', padding: '4px 8px', background: '#fff' }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#78350f', marginBottom: '3px' }}>
+                              Department *
+                            </label>
+                            <input
+                              type="text"
+                              className="form-input"
+                              list="po-approval-depts-list"
+                              placeholder="Select or enter Department..."
+                              value={gateApprovalDept}
+                              onChange={e => setGateApprovalDept(e.target.value)}
+                              style={{ height: '34px', fontSize: '12px', padding: '4px 8px', background: '#fff' }}
+                            />
+                          </div>
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#78350f', marginBottom: '3px' }}>
+                              Reason *
+                            </label>
+                            <input
+                              type="text"
+                              className="form-input"
+                              placeholder="Enter reason for ordering this item again..."
+                              value={gateApprovalReason}
+                              onChange={e => setGateApprovalReason(e.target.value)}
+                              style={{ height: '34px', fontSize: '12px', padding: '4px 8px', background: '#fff' }}
+                            />
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => setApprovalTargetGateId(null)}
+                            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submittingGateApproval}
+                            onClick={() => handleSubmitGateLotApproval(gl)}
+                            style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#fff', fontSize: '11.5px', fontWeight: '800', cursor: submittingGateApproval ? 'wait' : 'pointer' }}
+                          >
+                            {submittingGateApproval ? 'Submitting...' : 'Submit Approval Request'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!gl.checking && elig && Array.isArray(elig.lotCreatedMaterials) && elig.lotCreatedMaterials.length > 0 && (
+                      <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px dashed rgba(148, 163, 184, 0.45)', display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center', fontSize: '11px', color: '#334155' }}>
+                        <span style={{ fontWeight: '800' }}>All Existing Items on Lot #{gl.lotNo}:</span>
+                        {elig.lotCreatedMaterials.map((m, mIdx) => (
+                          <span key={mIdx} style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '5px', padding: '2px 7px', fontWeight: '600' }}>
+                            {m.materialName} <strong style={{ color: '#004b87' }}>({m.poNumber})</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleProceedFromLotGate}
+          disabled={!canProceedFromLotGate}
+          style={{
+            width: '100%',
+            padding: '12px 18px',
+            borderRadius: '10px',
+            border: 'none',
+            background: canProceedFromLotGate ? 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)' : '#cbd5e1',
+            color: '#ffffff',
+            fontSize: '13.5px',
+            fontWeight: '800',
+            cursor: canProceedFromLotGate ? 'pointer' : 'not-allowed',
+            boxShadow: canProceedFromLotGate ? '0 4px 12px rgba(124, 58, 237, 0.25)' : 'none'
+          }}
+        >
+          + Add Eligible Lots to PO List ({gateLots.length}) →
+        </button>
+      </div>
+    );
   };
 
   // Smart resolution of design from ID, Style, LotNo2, or Name
@@ -2946,6 +3531,171 @@ export default function GeneratePOView({
       null
     );
   }, [designs, selectedDesignId]);
+
+  const [serverRowDupes, setServerRowDupes] = useState({});
+  const lastRowDupAlertRef = useRef('');
+  const rowDupTimerRef = useRef(null);
+
+  // Live duplicate check for all rows in the current PO draft: checks (Lot No + Item Name) and (Lot No + Description)
+  // Declared after `matchedDesign` so it never hits TDZ during component initialization.
+  const duplicatePoRowMatches = useMemo(() => {
+    const currentPoNorm = String(poNumber || '').trim().toLowerCase();
+    const designLotNorm = normalizeLotToken(matchedDesign?.id || selectedDesignId);
+    const byRowIdx = new Map();
+    const uniqueDupes = [];
+    const seenUnique = new Set();
+
+    (Array.isArray(rows) ? rows : []).forEach((r, idx) => {
+      const descRaw = String(r?.description || '').trim();
+      const descNorm = normalizeMatToken(descRaw);
+      const itemNameRaw = String(r?.department || '').trim();
+      const itemNameNorm = normalizeMatToken(itemNameRaw);
+      const rowLotRaw = String(r?.lotNo || '').trim() || String(matchedDesign?.id || selectedDesignId || '').trim();
+      const rowLotNorm = normalizeLotToken(rowLotRaw) || designLotNorm;
+      if (!rowLotNorm || (!descNorm && !itemNameNorm)) return;
+      if (
+        (itemNameNorm && poLotApprovalLookup.hasApprovedOverride(rowLotNorm, itemNameRaw)) ||
+        (descNorm && poLotApprovalLookup.hasApprovedOverride(rowLotNorm, descRaw))
+      ) {
+        return;
+      }
+
+      const localMatches = poLotMaterialEntries.filter(e =>
+        e.lotKey === rowLotNorm &&
+        (!currentPoNorm || e.poNumber.toLowerCase() !== currentPoNorm) &&
+        (
+          (itemNameNorm && e.normItemCat && e.normItemCat === itemNameNorm) ||
+          (descNorm && e.normMat && e.normMat === descNorm)
+        )
+      );
+      const serverEntry = serverRowDupes[idx];
+      const serverMatchNums = (
+        serverEntry &&
+        normalizeLotToken(serverEntry.lotNo) === rowLotNorm &&
+        (normalizeMatToken(serverEntry.itemName) === itemNameNorm || normalizeMatToken(serverEntry.description) === descNorm)
+      ) ? (serverEntry.existingPoNumbers || []) : [];
+
+      const existingPoNumbers = Array.from(new Set([
+        ...localMatches.map(m => m.poNumber),
+        ...serverMatchNums
+      ]));
+
+      if (existingPoNumbers.length > 0) {
+        const displayLabel = itemNameRaw && descRaw
+          ? `${itemNameRaw} (${descRaw})`
+          : (itemNameRaw || descRaw);
+        const info = {
+          rowIndex: idx,
+          lotNo: rowLotRaw.replace(/^(lot\s*#?|#)/i, '').trim() || rowLotNorm,
+          materialName: displayLabel,
+          existingPoNumbers
+        };
+        byRowIdx.set(idx, info);
+        const key = `${rowLotNorm}||${itemNameNorm}||${descNorm}`;
+        if (!seenUnique.has(key)) {
+          seenUnique.add(key);
+          uniqueDupes.push(info);
+        }
+      }
+    });
+
+    return { byRowIdx, list: uniqueDupes };
+  }, [rows, selectedDesignId, matchedDesign, poNumber, poLotMaterialEntries, serverRowDupes, normalizeLotToken, normalizeMatToken, poLotApprovalLookup]);
+
+  const checkRowDuplicateAndAlert = useCallback(async (rowIdx, candidateRow) => {
+    const rawLot = String(candidateRow?.lotNo || matchedDesign?.id || selectedDesignId || '').trim();
+    const cleanLot = rawLot.replace(/^(lot\s*#?|#)/i, '').trim();
+    const lotNorm = normalizeLotToken(cleanLot);
+    const itemNameRaw = String(candidateRow?.department || '').trim();
+    const itemNameNorm = normalizeMatToken(itemNameRaw);
+    const descRaw = String(candidateRow?.description || '').trim();
+    const descNorm = normalizeMatToken(descRaw);
+    const currentPoNorm = String(poNumber || '').trim().toLowerCase();
+
+    if (
+      !lotNorm ||
+      (!itemNameNorm && !descNorm) ||
+      (itemNameNorm && poLotApprovalLookup.hasApprovedOverride(lotNorm, itemNameRaw)) ||
+      (descNorm && poLotApprovalLookup.hasApprovedOverride(lotNorm, descRaw))
+    ) {
+      setServerRowDupes(prev => {
+        if (!prev[rowIdx]) return prev;
+        const next = { ...prev };
+        delete next[rowIdx];
+        return next;
+      });
+      return;
+    }
+
+    const localMatches = poLotMaterialEntries.filter(e =>
+      e.lotKey === lotNorm &&
+      (!currentPoNorm || e.poNumber.toLowerCase() !== currentPoNorm) &&
+      (
+        (itemNameNorm && e.normItemCat && e.normItemCat === itemNameNorm) ||
+        (descNorm && e.normMat && e.normMat === descNorm)
+      )
+    );
+    let foundPoNumbers = Array.from(new Set(localMatches.map(m => m.poNumber)));
+
+    try {
+      const checkRes = await fetch(`${getBackendUrl()}/api/pos/check-items-eligibility`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          poNumber,
+          lotNo: cleanLot,
+          designName: matchedDesign ? matchedDesign.name : `Lot #${cleanLot}`,
+          items: [{
+            department: itemNameRaw,
+            name: descRaw,
+            description: descRaw,
+            lotNo: cleanLot
+          }]
+        })
+      });
+      const checkData = await checkRes.json().catch(() => null);
+      if (checkRes.ok && checkData && checkData.isAllowed === false && Array.isArray(checkData.duplicates)) {
+        const srvPos = checkData.duplicates.flatMap(d => d.existingPoNumbers || []);
+        foundPoNumbers = Array.from(new Set([...foundPoNumbers, ...srvPos]));
+      }
+    } catch (_) { }
+
+    if (foundPoNumbers.length > 0) {
+      setServerRowDupes(prev => ({
+        ...prev,
+        [rowIdx]: {
+          lotNo: cleanLot,
+          itemName: itemNameRaw,
+          description: descRaw,
+          existingPoNumbers: foundPoNumbers
+        }
+      }));
+      const label = itemNameRaw || descRaw;
+      const alertKey = `${rowIdx}||${lotNorm}||${normalizeMatToken(label)}||${foundPoNumbers.join(',')}`;
+      if (lastRowDupAlertRef.current !== alertKey) {
+        lastRowDupAlertRef.current = alertKey;
+        alert(`⚠ Already Created!\n\nLot #${cleanLot} + "${label}" already has PO: ${foundPoNumbers.join(', ')}`);
+      }
+    } else {
+      setServerRowDupes(prev => {
+        if (!prev[rowIdx]) return prev;
+        const next = { ...prev };
+        delete next[rowIdx];
+        return next;
+      });
+    }
+  }, [matchedDesign, selectedDesignId, poNumber, poLotMaterialEntries, normalizeLotToken, normalizeMatToken]);
+
+  const scheduleRowDupCheck = useCallback((rowIdx, candidateRow, immediate = false) => {
+    if (rowDupTimerRef.current) clearTimeout(rowDupTimerRef.current);
+    if (immediate) {
+      checkRowDuplicateAndAlert(rowIdx, candidateRow);
+    } else {
+      rowDupTimerRef.current = setTimeout(() => {
+        checkRowDuplicateAndAlert(rowIdx, candidateRow);
+      }, 450);
+    }
+  }, [checkRowDuplicateAndAlert]);
 
   useEffect(() => {
     const rawTarget = matchedDesign?.id || selectedDesignId || '';
@@ -3070,6 +3820,7 @@ export default function GeneratePOView({
     setPoMode(mode);
     if (mode === 'normal') {
       setSelectedDesignId('');
+      setLotNoEnabled(false);
       setRows([blankRow()]);
       setIsLotDropdown(false);
       setLotCuttingPieces(null);
@@ -3333,6 +4084,22 @@ export default function GeneratePOView({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [sheetRows, customDepartments, rows]);
 
+  const eligMaterialOptions = useMemo(() => {
+    const set = new Set();
+    (Array.isArray(departments) ? departments : []).forEach(d => { if (d) set.add(String(d).trim()); });
+    (Array.isArray(materials) ? materials : []).forEach(m => { if (m?.name) set.add(String(m.name).trim()); });
+    (Array.isArray(sheetRows) ? sheetRows : []).forEach(r => { if (r?.item) set.add(String(r.item).trim()); });
+    (Array.isArray(designs) ? designs : []).forEach(d => {
+      (Array.isArray(d?.bom) ? d.bom : []).forEach(b => { if (b?.name) set.add(String(b.name).trim()); });
+    });
+    (Array.isArray(savedDescriptions) ? savedDescriptions : []).forEach(s => { if (s) set.add(String(s).trim()); });
+    poLotMaterialEntries.forEach(e => {
+      if (e?.materialName) set.add(String(e.materialName).trim());
+      if (e?.itemCategory) set.add(String(e.itemCategory).trim());
+    });
+    return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }, [departments, materials, sheetRows, designs, savedDescriptions, poLotMaterialEntries]);
+
   const handleSaveNewDepartment = (deptNameOverride = null) => {
     const rawVal = deptNameOverride || newDeptInput;
     if (!rawVal || !rawVal.trim()) return;
@@ -3346,10 +4113,7 @@ export default function GeneratePOView({
     }
 
     if (targetRowForDept !== null && targetRowForDept !== undefined && targetRowForDept >= 0) {
-      const targetRow = rows[targetRowForDept];
-      const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(targetRow?.description).toLowerCase().trim());
-      const keepDescription = matchedRow && matchedRow.dept === formatted;
-      updateRow(targetRowForDept, { department: formatted, description: keepDescription ? targetRow?.description : "" });
+      updateRow(targetRowForDept, { department: formatted });
     }
 
     setNewDeptInput("");
@@ -3496,7 +4260,7 @@ export default function GeneratePOView({
     setIsLotDropdown(false);
     setLotCuttingPieces(null);
     setShowLotBomTable(false);
-    setPoMode("lot");
+    setPoMode(allowAgainstLotPo ? "lot" : "normal");
     setSupervisorName("");
     setLotSupervisorStatus("");
     setLotResolvedSupervisor("");
@@ -3758,9 +4522,6 @@ export default function GeneratePOView({
 
   // Submit and issue handler (Local MySQL save + Sheets sync + PDF download)
   const handleConfirmSubmit = async () => {
-    if (lotEligibility && !lotEligibility.eligible) {
-      return alert(`PO already exists for Lot #${lotEligibility.lotNo}. Please submit and get approval before creating another PO for the same lot.`);
-    }
     const errs = validate();
     if (errs.length) return alert("Please check inputs:\n\n" + errs.join("\n"));
 
@@ -3768,14 +4529,11 @@ export default function GeneratePOView({
     if (!preparedBy.trim()) return alert("Prepared By is required.");
     if (!approvedBy.trim()) return alert("Authorized By is required.");
 
-    if (selectedDesignId && String(selectedDesignId).trim()) {
-      const elig = await checkLotEligibility(selectedDesignId);
-      if (elig && !elig.isAllowed) {
-        return alert(
-          `PO already generated for Lot #${elig.lotNo} (${elig.existingPoNumbers.join(', ')}).\n\n` +
-          `Please submit and get Approval in the "PO Eligibility Check (Same Lot PO Prevention)" section above before creating another PO for this lot.`
-        );
-      }
+    if (duplicatePoRowMatches.list.length > 0) {
+      const summary = duplicatePoRowMatches.list
+        .map(d => `• Lot #${d.lotNo} + "${d.materialName}" (${d.existingPoNumbers.join(', ')})`)
+        .join('\n');
+      return alert(`Already Created!\n\nA PO already exists for the same Lot No & Material Name:\n${summary}`);
     }
 
     setIsSubmitting(true);
@@ -3802,6 +4560,29 @@ export default function GeneratePOView({
       }));
       const rowLotNos = Array.from(new Set(payload.rows.map(r => String(r.lotNo || '').trim()).filter(Boolean)));
       const effectiveLotNo = selectedDesignId || (rowLotNos.length > 0 ? rowLotNos.join(', ') : '');
+
+      // Verify on backend against latest MySQL POs before committing
+      try {
+        const checkRes = await fetch(`${getBackendUrl()}/api/pos/check-items-eligibility`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            poNumber: payload.meta.poNumber,
+            lotNo: effectiveLotNo,
+            designName: matchedDesign ? matchedDesign.name : (selectedDesignId ? `Lot #${selectedDesignId}` : 'Custom PO'),
+            items: mappedItemsForMySQL
+          })
+        });
+        const checkData = await checkRes.json().catch(() => null);
+        if (checkRes.ok && checkData && checkData.isAllowed === false && Array.isArray(checkData.duplicates) && checkData.duplicates.length > 0) {
+          const summary = checkData.duplicates
+            .map(d => `• Lot #${d.lotNo} + "${d.materialName}" (${d.existingPoNumbers.join(', ')})`)
+            .join('\n');
+          alert(`Already Created!\n\nA PO already exists for the same Lot No & Material Name:\n${summary}`);
+          setIsSubmitting(false);
+          return;
+        }
+      } catch (_) { }
 
       const formattedOrderDate = orderDate
         ? (orderDate.includes('-') ? orderDate.split('-').reverse().join('/') : orderDate) + (orderTime ? ` ${orderTime.slice(0, 5)}` : '')
@@ -4323,18 +5104,6 @@ export default function GeneratePOView({
           </button>
           <button
             type="button"
-            className={`btn ${poViewMode === 'itemcode' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => { setPoViewMode('itemcode'); fetchItemCodes(); }}
-            style={{
-              padding: '8px 20px', borderRadius: '8px', fontSize: '13px', fontWeight: 'bold', height: 'auto', minHeight: 'unset',
-              color: poViewMode === 'itemcode' ? '#fff' : 'var(--text-main)',
-              display: 'flex', alignItems: 'center', gap: '6px'
-            }}
-          >
-            <Award size={16} /> 🏷️ Item Code Generator & Report
-          </button>
-          <button
-            type="button"
             className="btn btn-ghost"
             onClick={() => navigate('/re-download?tab=po')}
             style={{
@@ -4383,908 +5152,419 @@ export default function GeneratePOView({
 
           {/* LEFT SIDE: Tabbed editor blocks (only in Create PO mode) */}
           {poViewMode === 'create' && (
-          <div className="po-left-pane" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02), 0 8px 10px -6px rgba(0,0,0,0.02)' }}>
-              <div className="step-tabs">
-                <div
-                  className={`step-tab ${leftActiveTab === 'specs' ? 'active' : ''}`}
-                  onClick={() => setLeftActiveTab('specs')}
-                >
-                  <Briefcase size={14} /> Specs & Ref
-                </div>
-                <div
-                  className={`step-tab ${leftActiveTab === 'supplier' ? 'active' : ''}`}
-                  onClick={() => setLeftActiveTab('supplier')}
-                >
-                  <Truck size={14} /> Supplier Profile
-                </div>
-                <div
-                  className={`step-tab ${leftActiveTab === 'verifications' ? 'active' : ''}`}
-                  onClick={() => setLeftActiveTab('verifications')}
-                >
-                  <UserCheck size={14} /> Signatures & Notes
-                </div>
-              </div>
-
-              {/* TAB 1: Specs & Ref */}
-              {leftActiveTab === 'specs' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ marginBottom: '4px' }}>
-                    <label className="FormLabel" style={{ display: 'block', marginBottom: '8px' }}>Purchase Order Mode</label>
-                    <div style={{ display: 'flex', gap: '8px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: '10px', width: 'fit-content', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className={`btn ${poMode === 'lot' ? 'btn-primary' : 'btn-ghost'}`}
-                        onClick={() => handlePoModeChange('lot')}
-                        style={{ padding: '6px 16px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', height: 'auto', minHeight: 'unset', color: poMode === 'lot' ? '#fff' : 'var(--text-color)' }}
-                      >
-                        Against Lot
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${poMode === 'normal' ? 'btn-primary' : 'btn-ghost'}`}
-                        onClick={() => handlePoModeChange('normal')}
-                        style={{ padding: '6px 16px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', height: 'auto', minHeight: 'unset', color: poMode === 'normal' ? '#fff' : 'var(--text-color)' }}
-                      >
-                        Normal PO
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${showPoEligiblePanel ? 'btn-primary' : 'btn-ghost'}`}
-                        onClick={() => setShowPoEligiblePanel(prev => !prev)}
-                        style={{
-                          padding: '6px 16px',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: 'bold',
-                          height: 'auto',
-                          minHeight: 'unset',
-                          background: showPoEligiblePanel
-                            ? '#004b87'
-                            : (lotEligibility?.needsApproval ? '#fef3c7' : '#eef2ff'),
-                          color: showPoEligiblePanel
-                            ? '#ffffff'
-                            : (lotEligibility?.needsApproval ? '#92400e' : '#1e40af'),
-                          border: lotEligibility?.needsApproval ? '1px solid #fcd34d' : '1px solid #c7d2fe'
-                        }}
-                      >
-                        PO Eligible{lotEligibility?.needsApproval ? ' • Approval Needed' : ''}
-                      </button>
-                    </div>
+            <div className="po-left-pane" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02), 0 8px 10px -6px rgba(0,0,0,0.02)' }}>
+                <div className="step-tabs">
+                  <div
+                    className={`step-tab ${leftActiveTab === 'specs' ? 'active' : ''}`}
+                    onClick={() => setLeftActiveTab('specs')}
+                  >
+                    <Briefcase size={14} /> Specs & Ref
                   </div>
+                  <div
+                    className={`step-tab ${leftActiveTab === 'supplier' ? 'active' : ''}`}
+                    onClick={() => setLeftActiveTab('supplier')}
+                  >
+                    <Truck size={14} /> Supplier Profile
+                  </div>
+                  <div
+                    className={`step-tab ${leftActiveTab === 'verifications' ? 'active' : ''}`}
+                    onClick={() => setLeftActiveTab('verifications')}
+                  >
+                    <UserCheck size={14} /> Signatures & Notes
+                  </div>
+                </div>
 
-                  {showPoEligiblePanel && (
-                    <div
-                      className="modal-overlay"
-                      style={{ zIndex: 99999 }}
-                      onClick={() => setShowPoEligiblePanel(false)}
-                    >
-                      <div
-                        className="modal-content animate-scale"
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ maxWidth: '560px', width: '94%', borderRadius: '16px', padding: '20px 22px', background: '#ffffff', boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)' }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                          <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>
-                            PO Eligibility Check (Same Lot PO Prevention)
-                          </label>
+                {/* TAB 1: Specs & Ref */}
+                {leftActiveTab === 'specs' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div style={{ marginBottom: '4px' }}>
+                      <label className="FormLabel" style={{ display: 'block', marginBottom: '8px' }}>Purchase Order Mode</label>
+                      <div style={{ display: 'flex', gap: '8px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: '10px', width: 'fit-content', flexWrap: 'wrap' }}>
+                        {allowAgainstLotPo && (
                           <button
                             type="button"
-                            onClick={() => setShowPoEligiblePanel(false)}
-                            style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', color: '#334155', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                            title="Close Eligibility Check"
+                            className={`btn ${poMode === 'lot' ? 'btn-primary' : 'btn-ghost'}`}
+                            onClick={() => handlePoModeChange('lot')}
+                            style={{ padding: '6px 16px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', height: 'auto', minHeight: 'unset', color: poMode === 'lot' ? '#fff' : 'var(--text-color)' }}
                           >
-                            ✕ Close
+                            Against Lot
                           </button>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <input
-                            type="text"
-                            className="form-input"
-                            placeholder="Enter Lot No (e.g. 62117)"
-                            value={lotCheckInput}
-                            onChange={(e) => setLotCheckInput(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); checkLotEligibility(lotCheckInput || selectedDesignId); } }}
-                            autoFocus={showPoEligiblePanel}
-                            style={{ flex: 1, height: '40px', borderRadius: '8px', background: '#ffffff' }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => checkLotEligibility(lotCheckInput || selectedDesignId)}
-                            disabled={checkingLotElig}
-                            style={{ height: '40px', padding: '0 16px', borderRadius: '8px', border: 'none', background: '#004b87', color: '#ffffff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                          >
-                            {checkingLotElig ? 'Checking...' : 'Check Eligibility'}
-                          </button>
-                        </div>
-
-                        {lotEligibility && lotEligibility.lotNo && (
-                          <div style={{ marginTop: '12px' }}>
-                            {lotEligibility.existingPoCount === 0 ? (
-                              <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#15803d', fontSize: '12.5px', fontWeight: '700', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                                <span>✓ Eligible — No PO created yet for Lot #{lotEligibility.lotNo}.</span>
-                                {showPoEligiblePanel && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handlePoModeChange('lot');
-                                      handleDesignChange(lotEligibility.lotNo);
-                                      setShowPoEligiblePanel(false);
-                                    }}
-                                    style={{ padding: '6px 14px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#ffffff', fontSize: '12px', fontWeight: '800', cursor: 'pointer' }}
-                                  >
-                                    Create PO
-                                  </button>
-                                )}
-                              </div>
-                            ) : lotEligibility.isAllowed ? (
-                              <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #86efac', color: '#166534', fontSize: '12px' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '4px' }}>
-                                  <span style={{ fontWeight: '800' }}>
-                                    ✓ Eligible (Approved for 1 Additional PO) — Lot #{lotEligibility.lotNo} • Already Created: {lotEligibility.existingPoNumbers.join(', ')}
-                                  </span>
-                                  {showPoEligiblePanel && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handlePoModeChange('lot');
-                                        handleDesignChange(lotEligibility.lotNo);
-                                        setShowPoEligiblePanel(false);
-                                      }}
-                                      style={{ padding: '6px 14px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#ffffff', fontSize: '12px', fontWeight: '800', cursor: 'pointer' }}
-                                    >
-                                      Create PO
-                                    </button>
-                                  )}
-                                </div>
-                                {lotEligibility.latestApproved && (
-                                  <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '11.5px', color: '#15803d' }}>
-                                    <span><strong>Person Name:</strong> {lotEligibility.latestApproved.requesterName || lotEligibility.latestApproved.personName || '—'}</span>
-                                    <span><strong>Department:</strong> {lotEligibility.latestApproved.requesterRole || '—'}</span>
-                                    <span><strong>Reason:</strong> {lotEligibility.latestApproved.reason || '—'}</span>
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <div style={{ padding: '12px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '12px' }}>
-                                <div style={{ fontWeight: '800', marginBottom: '6px' }}>
-                                  ⚠ Already Created PO for Lot #{lotEligibility.lotNo}: {lotEligibility.existingPoNumbers.join(', ')} — Approval Required.
-                                </div>
-
-                                {lotEligibility.latestPending ? (
-                                  <div style={{ padding: '8px 10px', borderRadius: '6px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '11.5px' }}>
-                                    <div style={{ fontWeight: '800', marginBottom: '3px' }}>⏳ Pending Approval Request in Approval Queue:</div>
-                                    <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-                                      <span><strong>Approval Person Name:</strong> {lotEligibility.latestPending.requesterName || lotEligibility.latestPending.personName || '—'}</span>
-                                      <span><strong>Department:</strong> {lotEligibility.latestPending.requesterRole || '—'}</span>
-                                      <span><strong>Reason:</strong> {lotEligibility.latestPending.reason || '—'}</span>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginTop: '8px', background: '#ffffff', padding: '10px', borderRadius: '8px', border: '1px solid #fde68a' }}>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Approval Person Name *</label>
-                                      <input
-                                        type="text"
-                                        placeholder="Enter person name"
-                                        value={approvalPersonName}
-                                        onChange={(e) => setApprovalPersonName(e.target.value)}
-                                        style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
-                                      />
-                                    </div>
-                                    <div>
-                                      <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Department *</label>
-                                      <select
-                                        value={approvalDepartment}
-                                        onChange={(e) => setApprovalDepartment(e.target.value)}
-                                        style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box', background: '#fff' }}
-                                      >
-                                        <option value="Design">Design</option>
-                                        <option value="Production">Production</option>
-                                        <option value="Store">Store</option>
-                                        <option value="Trims">Trims</option>
-                                        <option value="Stitching">Stitching</option>
-                                        <option value="Purchase">Purchase</option>
-                                        <option value="Admin">Admin</option>
-                                      </select>
-                                    </div>
-                                    <div style={{ gridColumn: '1 / -1' }}>
-                                      <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Reason *</label>
-                                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                        <input
-                                          type="text"
-                                          placeholder="Reason for creating another PO for same lot..."
-                                          value={approvalReason}
-                                          onChange={(e) => setApprovalReason(e.target.value)}
-                                          style={{ flex: 1, minWidth: '180px', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={handleSubmitLotApproval}
-                                          disabled={submittingLotApproval}
-                                          style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#ffffff', fontSize: '12px', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                        >
-                                          {submittingLotApproval ? 'Sending...' : 'Request Approval'}
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                                {lotApprovalMsg && (
-                                  <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '700', color: '#15803d' }}>{lotApprovalMsg}</div>
-                                )}
-                              </div>
-                            )}
-                          </div>
                         )}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="po-grid-2">
-                    {poMode === 'lot' ? (
-                      <div>
-                        <label className="FormLabel">Approved Design (Lot)</label>
-                        <SearchableDesignSelect
-                          designs={approvedDesigns}
-                          value={selectedDesignId}
-                          onChange={handleDesignChange}
-                          placeholder="-- Choose Approved Lot --"
-                        />
-                      </div>
-                    ) : (
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                          <label className="FormLabel" style={{ margin: 0 }}>
-                            Lot Number <span style={{ fontSize: '11px', fontWeight: '500', color: 'var(--text-muted, #64748b)' }}>(Optional)</span>
-                          </label>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {selectedDesignId && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDesignId('')}
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  color: 'var(--text-muted, #64748b)',
-                                  fontSize: '11px',
-                                  fontWeight: '600',
-                                  cursor: 'pointer',
-                                  padding: '2px 4px'
-                                }}
-                                title="Clear lot number"
-                              >
-                                ✕ Clear
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setIsLotDropdown(prev => !prev)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--primary-color, #2563eb)',
-                                fontSize: '11px',
-                                fontWeight: '700',
-                                cursor: 'pointer',
-                                padding: '2px 4px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title={isLotDropdown ? "Type lot number manually" : "Pick from approved lots"}
-                            >
-                              {isLotDropdown ? '✍️ Type Manually' : '📋 Pick Approved Lot'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {isLotDropdown ? (
-                          <SearchableDesignSelect
-                            designs={approvedDesigns}
-                            value={selectedDesignId}
-                            onChange={(id) => handleDesignChange(id)}
-                            placeholder="-- Choose Approved Lot (Optional) --"
-                          />
-                        ) : (
-                          <div style={{ position: 'relative' }}>
-                            <input
-                              type="text"
-                              className="form-input"
-                              list="normal-po-approved-lots"
-                              placeholder="Enter Lot No (Optional) or pick from list..."
-                              value={selectedDesignId}
-                              onChange={e => setSelectedDesignId(e.target.value)}
-                              style={{ height: '40px' }}
-                            />
-                            <datalist id="normal-po-approved-lots">
-                              {approvedDesigns.map(d => (
-                                <option key={d.id} value={d.id}>
-                                  Lot #{d.id} - {d.name} {d.brand ? `• ${d.brand}` : ''} {d.style ? `• Style: ${d.style}` : ''} ({d.category || 'General'})
-                                </option>
-                              ))}
-                            </datalist>
-                          </div>
-                        )}
-
-                        {matchedDesign ? (
-                          <div style={{ fontSize: '11px', color: '#16a34a', fontWeight: '700', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <span>✓</span>
-                            <span>Lot #{matchedDesign.id}: {matchedDesign.name} {matchedDesign.brand ? `(${matchedDesign.brand})` : ''}</span>
-                          </div>
-                        ) : (selectedDesignId ? (
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)', fontWeight: '500', marginTop: '4px' }}>
-                            Custom Lot #{selectedDesignId}
-                          </div>
-                        ) : null)}
-                      </div>
-                    )}
-
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <label className="FormLabel" style={{ margin: 0 }}>Vendor Profile</label>
                         <button
                           type="button"
+                          className={`btn ${poMode === 'normal' ? 'btn-primary' : 'btn-ghost'}`}
+                          onClick={() => handlePoModeChange('normal')}
+                          style={{ padding: '6px 16px', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', height: 'auto', minHeight: 'unset', color: poMode === 'normal' ? '#fff' : 'var(--text-color)' }}
+                        >
+                          Normal PO
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn ${showPoEligiblePanel ? 'btn-primary' : 'btn-ghost'}`}
                           onClick={() => {
-                            if (isManualVendor) {
-                              setIsManualVendor(false);
-                              setSelectedVendorId('');
-                              setSupplierName('');
+                            if (showPoEligiblePanel) {
+                              setShowPoEligiblePanel(false);
                             } else {
-                              setIsManualVendor(true);
-                              setSelectedVendorId('__manual__');
+                              openEligModal(selectedDesignId || '', materialCheckInput || rows[0]?.description || '');
                             }
                           }}
                           style={{
-                            background: 'none',
-                            border: 'none',
-                            color: isManualVendor ? 'var(--text-muted, #64748b)' : 'var(--primary-color, #2563eb)',
-                            fontSize: '11px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            padding: '2px 4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px'
+                            padding: '6px 16px',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            height: 'auto',
+                            minHeight: 'unset',
+                            background: showPoEligiblePanel
+                              ? '#004b87'
+                              : (duplicatePoRowMatches.list.length > 0 ? '#fef2f2' : '#eef2ff'),
+                            color: showPoEligiblePanel
+                              ? '#ffffff'
+                              : (duplicatePoRowMatches.list.length > 0 ? '#b91c1c' : '#1e40af'),
+                            border: duplicatePoRowMatches.list.length > 0 ? '1px solid #fca5a5' : '1px solid #c7d2fe'
                           }}
-                          title={isManualVendor ? "Switch to vendor list" : "Enter vendor name manually"}
                         >
-                          {isManualVendor ? '📋 Pick from Saved' : '✍️ Enter Manually'}
+                          PO Eligible{duplicatePoRowMatches.list.length > 0 ? ' • Already Created' : ''}
                         </button>
                       </div>
+                    </div>
 
-                      {isManualVendor ? (
-                        <div style={{ background: 'var(--bg-secondary, #f8fafc)', border: '1.5px dashed var(--primary-color, #2563eb)', borderRadius: '8px', padding: '10px' }}>
-                          <div style={{ display: 'flex', gap: '6px' }}>
-                            <input
-                              type="text"
-                              className="form-input"
-                              placeholder="Type vendor / supplier name manually..."
-                              value={supplierName}
-                              onChange={e => setSupplierName(e.target.value)}
-                              style={{
-                                flex: 1,
-                                height: '38px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--border-color)',
-                                fontWeight: '700',
-                                color: 'var(--text-main, #0f172a)',
-                                background: 'var(--bg-primary, #ffffff)'
-                              }}
-                              autoFocus
-                              required
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              onClick={() => {
-                                setIsManualVendor(false);
-                                setSelectedVendorId('');
-                                setSupplierName('');
-                              }}
-                              title="Switch back to vendor dropdown list"
-                              style={{ height: '38px', padding: '0 10px', fontSize: '11px', borderRadius: '8px', whiteSpace: 'nowrap' }}
-                            >
-                              List
-                            </button>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px', flexWrap: 'wrap', gap: '6px', fontSize: '11px' }}>
-                            <label style={{ color: 'var(--text-muted, #64748b)', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none' }}>
-                              <input
-                                type="checkbox"
-                                checked={saveManualVendorToDb}
-                                onChange={e => setSaveManualVendorToDb(e.target.checked)}
-                                style={{ cursor: 'pointer' }}
-                              />
-                              <span>Save to database for future POs</span>
-                            </label>
-                            {supplierName.trim() && (
+                    {showPoEligiblePanel && (() => {
+                      const checkedNonEmpty = eligCheckRows.filter(r => String(r.lotNo || '').trim() && r.result && !r.checking);
+                      const eligibleCheckedRows = checkedNonEmpty.filter(r => !r.result.alreadyCreated);
+                      const blockedCheckedRows = checkedNonEmpty.filter(r => r.result.alreadyCreated);
+
+                      const handleApplyEligibleRowsToPo = () => {
+                        if (eligibleCheckedRows.length === 0) return;
+                        const firstRow = eligibleCheckedRows[0];
+                        const firstLot = firstRow.result?.lotNo || firstRow.lotNo.trim();
+                        const firstMat = firstRow.result?.materialName || firstRow.materialName.trim();
+
+                        setLotEligibility(firstRow.result);
+                        setLotCheckInput(firstLot);
+                        setMaterialCheckInput(firstMat);
+                        setLotNoEnabled(true);
+
+                        if (eligibleCheckedRows.length === 1) {
+                          if (poMode === 'lot') {
+                            handleDesignChange(firstLot);
+                            if (firstMat) {
+                              setRows([{
+                                department: '',
+                                description: firstMat,
+                                lotNo: firstLot,
+                                brand: '',
+                                shade: '',
+                                uom: 'PCS',
+                                qty: 100,
+                                rate: 0
+                              }]);
+                            }
+                          } else {
+                            setSelectedDesignId(firstLot);
+                            if (firstMat) {
+                              setRows(prev => {
+                                if (prev.length === 1 && !String(prev[0]?.description || '').trim()) {
+                                  return [{ ...prev[0], description: firstMat, lotNo: firstLot, uom: prev[0]?.uom || 'PCS', qty: prev[0]?.qty || 100 }];
+                                }
+                                return prev.map(r => ({ ...r, lotNo: r.lotNo || firstLot }));
+                              });
+                            } else {
+                              setRows(prev => prev.map(r => ({ ...r, lotNo: r.lotNo || firstLot })));
+                            }
+                          }
+                        } else {
+                          setSelectedDesignId(firstLot);
+                          const mappedMultiRows = eligibleCheckedRows.map(r => {
+                            const rLot = r.result?.lotNo || r.lotNo.trim();
+                            const rMat = r.result?.materialName || r.materialName.trim();
+                            const dMatch = designs.find(d => String(d.id).trim().toLowerCase() === rLot.toLowerCase());
+                            const sheetMatch = sheetRows.find(sr => String(sr.item || '').trim().toLowerCase() === rMat.toLowerCase());
+                            return {
+                              department: sheetMatch?.dept || '',
+                              description: rMat || (dMatch?.name ? dMatch.name : ''),
+                              lotNo: rLot,
+                              brand: dMatch?.brand || '',
+                              shade: '',
+                              uom: 'PCS',
+                              qty: 100,
+                              rate: 0
+                            };
+                          });
+                          setRows(mappedMultiRows);
+                        }
+                        setShowPoEligiblePanel(false);
+                      };
+
+                      return (
+                        <div
+                          className="modal-overlay"
+                          style={{ zIndex: 99999 }}
+                          onClick={() => setShowPoEligiblePanel(false)}
+                        >
+                          <div
+                            className="modal-content animate-scale"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ maxWidth: '720px', width: '95%', maxHeight: '88vh', overflowY: 'auto', borderRadius: '16px', padding: '20px 22px', background: '#ffffff', boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)' }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                              <div>
+                                <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '15px', color: '#0f172a' }}>
+                                  PO Eligibility Check (Lot No + Material Name)
+                                </label>
+                                <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
+                                  Check one or click <strong>+ Add More</strong> to verify multiple Lot No &amp; Item/Material pairs together.
+                                </div>
+                              </div>
                               <button
                                 type="button"
-                                onClick={handleSaveVendorNow}
-                                disabled={isSavingVendor}
+                                onClick={() => setShowPoEligiblePanel(false)}
+                                style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 10px', color: '#334155', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                title="Close Eligibility Check"
+                              >
+                                ✕ Close
+                              </button>
+                            </div>
+
+                            <datalist id="po-elig-lots-list">
+                              {(Array.isArray(designs) ? designs : []).map(d => (
+                                <option key={d.id} value={String(d.id)}>{d.name ? `${d.id} — ${d.name}` : d.id}</option>
+                              ))}
+                            </datalist>
+                            <datalist id="po-elig-materials-list">
+                              {eligMaterialOptions.map(name => (
+                                <option key={name} value={name} />
+                              ))}
+                            </datalist>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              {eligCheckRows.map((row, rIdx) => {
+                                const res = row.result;
+                                return (
+                                  <div
+                                    key={row.id}
+                                    style={{
+                                      padding: '10px 12px',
+                                      borderRadius: '10px',
+                                      border: res?.alreadyCreated ? '1px solid #fca5a5' : res ? '1px solid #86efac' : '1px solid #e2e8f0',
+                                      background: res?.alreadyCreated ? '#fef2f2' : res ? '#f0fdf4' : '#f8fafc'
+                                    }}
+                                  >
+                                    <div style={{ display: 'grid', gridTemplateColumns: eligCheckRows.length > 1 ? 'auto minmax(120px, 0.85fr) minmax(170px, 1.35fr) auto' : 'minmax(120px, 0.85fr) minmax(170px, 1.35fr)', gap: '8px', alignItems: 'end' }}>
+                                      {eligCheckRows.length > 1 && (
+                                        <span style={{ height: '40px', display: 'inline-flex', alignItems: 'center', fontSize: '11.5px', fontWeight: '800', color: '#475569', padding: '0 4px' }}>
+                                          #{rIdx + 1}
+                                        </span>
+                                      )}
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Lot No *</label>
+                                        <input
+                                          type="text"
+                                          className="form-input"
+                                          list="po-elig-lots-list"
+                                          placeholder="e.g. 62115"
+                                          value={row.lotNo}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            updateEligCheckRow(row.id, { lotNo: val });
+                                            if (rIdx === 0) setLotCheckInput(val);
+                                          }}
+                                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCheckAllEligRows(); } }}
+                                          autoFocus={showPoEligiblePanel && rIdx === eligCheckRows.length - 1}
+                                          style={{ width: '100%', height: '40px', borderRadius: '8px', background: '#ffffff', boxSizing: 'border-box' }}
+                                        />
+                                      </div>
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Material / Item Name</label>
+                                        <input
+                                          type="text"
+                                          className="form-input"
+                                          list="po-elig-materials-list"
+                                          placeholder="e.g. Label"
+                                          value={row.materialName}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            updateEligCheckRow(row.id, { materialName: val });
+                                            if (rIdx === 0) setMaterialCheckInput(val);
+                                          }}
+                                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCheckAllEligRows(); } }}
+                                          style={{ width: '100%', height: '40px', borderRadius: '8px', background: '#ffffff', boxSizing: 'border-box' }}
+                                        />
+                                      </div>
+                                      {eligCheckRows.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removeEligCheckRow(row.id)}
+                                          title="Remove row"
+                                          style={{ height: '40px', padding: '0 10px', borderRadius: '8px', border: '1px solid #fecaca', background: '#ffffff', color: '#dc2626', fontWeight: '800', cursor: 'pointer' }}
+                                        >
+                                          ✕
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {row.checking && (
+                                      <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '700', color: '#1d4ed8' }}>
+                                        Checking Lot #{row.lotNo}...
+                                      </div>
+                                    )}
+
+                                    {!row.checking && res && res.lotNo && (
+                                      <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                        {res.materialName ? (
+                                          res.alreadyCreated ? (
+                                            <div style={{ fontSize: '12px', color: '#991b1b', fontWeight: '800' }}>
+                                              ⚠ Already Created — Lot #{res.lotNo} + "{res.materialName}" ({res.existingPoNumbers.join(', ')})
+                                              {Array.isArray(res.matchingEntries) && res.matchingEntries.length > 0 && (
+                                                <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '11px', fontWeight: '600', color: '#7f1d1d' }}>
+                                                  {res.matchingEntries.map((entry, eIdx) => (
+                                                    <span key={eIdx} style={{ background: '#ffffff', border: '1px solid #fecaca', borderRadius: '6px', padding: '2px 7px' }}>
+                                                      <strong>{entry.poNumber}</strong>{entry.vendorName ? ` • ${entry.vendorName}` : ''}{entry.date ? ` • ${entry.date}` : ''}
+                                                    </span>
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            <div style={{ fontSize: '12px', color: '#166534', fontWeight: '800' }}>
+                                              ✓ Eligible — Lot #{res.lotNo} + "{res.materialName}" can be created.
+                                            </div>
+                                          )
+                                        ) : (
+                                          <div style={{ fontSize: '12px', color: '#166534', fontWeight: '800' }}>
+                                            {Array.isArray(res.lotCreatedMaterials) && res.lotCreatedMaterials.length > 0
+                                              ? `✓ Lot #{res.lotNo}: ${res.lotCreatedMaterials.length} item order(s) already created. Enter Material Name to check a specific item.`
+                                              : `✓ Eligible — No PO created yet for Lot #${res.lotNo}.`}
+                                          </div>
+                                        )}
+
+                                        {Array.isArray(res.lotCreatedMaterials) && res.lotCreatedMaterials.length > 0 && (
+                                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center', fontSize: '11px', color: '#334155' }}>
+                                            <span style={{ fontWeight: '700' }}>Existing on Lot #{res.lotNo}:</span>
+                                            {res.lotCreatedMaterials.map((item, idx) => (
+                                              <span
+                                                key={idx}
+                                                onClick={() => {
+                                                  updateEligCheckRow(row.id, { materialName: item.materialName });
+                                                  checkSingleLotEligibility(res.lotNo, item.materialName).then(singleRes => {
+                                                    updateEligCheckRow(row.id, { result: singleRes });
+                                                  });
+                                                }}
+                                                style={{ cursor: 'pointer', padding: '2px 7px', borderRadius: '5px', background: '#ffffff', border: '1px solid #cbd5e1', fontWeight: '600' }}
+                                                title="Click to check this item"
+                                              >
+                                                {item.materialName} <strong style={{ color: '#004b87' }}>({item.poNumber})</strong>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+                              <button
+                                type="button"
+                                onClick={addEligCheckRow}
                                 style={{
+                                  height: '38px',
+                                  padding: '0 14px',
+                                  borderRadius: '8px',
+                                  border: '1.5px dashed #3b82f6',
                                   background: '#eff6ff',
-                                  border: '1px solid #bfdbfe',
                                   color: '#1d4ed8',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  fontWeight: '700',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontSize: '11px'
+                                  fontWeight: '800',
+                                  fontSize: '12.5px',
+                                  cursor: 'pointer'
                                 }}
                               >
-                                {isSavingVendor ? 'Saving...' : '💾 Save Vendor'}
+                                + Add More
                               </button>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <select
-                          className="FilterSelect"
-                          value={selectedVendorId}
-                          onChange={e => handleVendorChange(e.target.value)}
-                          style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)' }}
-                        >
-                          <option value="">-- Choose Vendor --</option>
-                          <option value="__manual__">✍️ Enter Vendor Name Manually...</option>
-                          {allVendors.map(v => (
-                            <option key={v.id} value={String(v.id)}>{v.name}</option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* INLINE SAME-LOT PO APPROVAL BANNER (When a Lot with existing PO is selected) */}
-                  {!showPoEligiblePanel && selectedDesignId && lotEligibility?.needsApproval && (
-                    <div style={{ padding: '12px', borderRadius: '10px', background: '#fffbeb', border: '1.5px solid #fcd34d', color: '#92400e', fontSize: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                        <span style={{ fontWeight: '800' }}>
-                          ⚠ Already Created PO for Lot #{lotEligibility.lotNo}: {lotEligibility.existingPoNumbers.join(', ')} — Approval Required to create another PO.
-                        </span>
-                      </div>
-                      {lotEligibility.latestPending ? (
-                        <div style={{ padding: '8px 10px', borderRadius: '6px', background: '#fef3c7', border: '1px solid #f59e0b', color: '#78350f', fontSize: '11.5px' }}>
-                          <div style={{ fontWeight: '800', marginBottom: '3px' }}>⏳ Pending Approval Request in Approval Queue:</div>
-                          <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-                            <span><strong>Approval Person Name:</strong> {lotEligibility.latestPending.requesterName || lotEligibility.latestPending.personName || '—'}</span>
-                            <span><strong>Department:</strong> {lotEligibility.latestPending.requesterRole || '—'}</span>
-                            <span><strong>Reason:</strong> {lotEligibility.latestPending.reason || '—'}</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginTop: '8px', background: '#ffffff', padding: '10px', borderRadius: '8px', border: '1px solid #fde68a' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Approval Person Name *</label>
-                            <input
-                              type="text"
-                              placeholder="Enter person name"
-                              value={approvalPersonName}
-                              onChange={(e) => setApprovalPersonName(e.target.value)}
-                              style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
-                            />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Department *</label>
-                            <select
-                              value={approvalDepartment}
-                              onChange={(e) => setApprovalDepartment(e.target.value)}
-                              style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box', background: '#fff' }}
-                            >
-                              <option value="Design">Design</option>
-                              <option value="Production">Production</option>
-                              <option value="Store">Store</option>
-                              <option value="Trims">Trims</option>
-                              <option value="Stitching">Stitching</option>
-                              <option value="Purchase">Purchase</option>
-                              <option value="Admin">Admin</option>
-                            </select>
-                          </div>
-                          <div style={{ gridColumn: '1 / -1' }}>
-                            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Reason *</label>
-                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                              <input
-                                type="text"
-                                placeholder="Reason for creating another PO for same lot..."
-                                value={approvalReason}
-                                onChange={(e) => setApprovalReason(e.target.value)}
-                                style={{ flex: 1, minWidth: '180px', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                              />
-                              <button
-                                type="button"
-                                onClick={handleSubmitLotApproval}
-                                disabled={submittingLotApproval}
-                                style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#ffffff', fontSize: '12px', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                {submittingLotApproval ? 'Sending...' : 'Request Approval'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                      {lotApprovalMsg && (
-                        <div style={{ marginTop: '6px', fontSize: '11.5px', fontWeight: '700', color: '#15803d' }}>{lotApprovalMsg}</div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* FULL LOT SPECIFICATIONS & DETAILS CARD */}
-                  {selectedDesignId && (
-                    <div style={{
-                      background: 'linear-gradient(180deg, var(--bg-primary, #ffffff) 0%, var(--bg-secondary, #f8fafc) 100%)',
-                      border: '1.5px solid #6366f1',
-                      borderRadius: '12px',
-                      padding: '14px 16px',
-                      boxShadow: '0 4px 16px rgba(99, 102, 241, 0.08)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                      marginTop: '4px',
-                      marginBottom: '10px'
-                    }}>
-                      {/* Card Header */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={{
-                            background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
-                            color: '#ffffff',
-                            fontWeight: '800',
-                            fontSize: '12px',
-                            padding: '4px 10px',
-                            borderRadius: '6px',
-                            letterSpacing: '0.04em',
-                            textTransform: 'uppercase'
-                          }}>
-                            LOT #{matchedDesign?.id || selectedDesignId}
-                          </span>
-                          <div>
-                            <span style={{ fontSize: '14px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                              {matchedDesign ? matchedDesign.name : `Lot #${selectedDesignId}`}
-                            </span>
-                            {matchedDesign?.style && (
-                              <span style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)', marginLeft: '8px', fontFamily: 'monospace', fontWeight: '700' }}>
-                                Style: {matchedDesign.style}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          {matchedDesign?.status && (
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: '700',
-                              padding: '2px 8px',
-                              borderRadius: '12px',
-                              background: matchedDesign.status === 'Approved' ? '#dcfce7' : '#fef3c7',
-                              color: matchedDesign.status === 'Approved' ? '#15803d' : '#b45309'
-                            }}>
-                              ● {matchedDesign.status}
-                            </span>
-                          )}
-                          {poMode === 'normal' && matchedDesign?.bom && matchedDesign.bom.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const mapped = matchedDesign.bom
-                                  .filter(item => String(item.status).toLowerCase() === 'yes')
-                                  .map(item => ({
-                                    department: item.category || 'Trims',
-                                    description: item.name + (item.detail ? ` (${item.detail})` : ''),
-                                    shade: '',
-                                    uom: 'PCS',
-                                    qty: 100,
-                                    rate: 0
-                                  }));
-                                if (mapped.length > 0) {
-                                  setRows(mapped);
-                                  alert(`Loaded ${mapped.length} BOM component(s) from Lot #${matchedDesign.id} into PO items table!`);
-                                }
-                              }}
-                              style={{
-                                background: '#eff6ff',
-                                border: '1px solid #bfdbfe',
-                                color: '#2563eb',
-                                fontSize: '11px',
-                                fontWeight: '700',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title="Import all BOM items from this Lot into the PO table below"
-                            >
-                              📥 Load BOM into PO
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setIsLotDetailsExpanded(prev => !prev)}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#6366f1',
-                              fontSize: '12px',
-                              fontWeight: '700',
-                              cursor: 'pointer',
-                              padding: '2px 6px'
-                            }}
-                          >
-                            {isLotDetailsExpanded ? 'Hide Details ▲' : 'Show Details ▼'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Expanded Details Body */}
-                      {isLotDetailsExpanded && (
-                        <>
-                          {/* Key Specs Grid */}
-                          <div style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                            gap: '8px',
-                            background: 'var(--bg-primary, #ffffff)',
-                            padding: '10px',
-                            borderRadius: '8px',
-                            border: '1px solid var(--border-color, #e2e8f0)'
-                          }}>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Brand</div>
-                              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent-color, #4f46e5)' }}>{matchedDesign?.brand || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Style Code</div>
-                              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-main, #0f172a)', fontFamily: 'monospace' }}>{matchedDesign?.style || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Category</div>
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.category || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Primary Fabric</div>
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.fabricType || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Section</div>
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.section || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Season</div>
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.season || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Target Sizes</div>
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.targetSizes || 'N/A'}</div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Cutting / Order Qty</div>
-                              <div style={{ fontSize: '12px', fontWeight: '700', color: '#059669' }}>
-                                {lotCuttingPieces ? `${lotCuttingPieces.toLocaleString()} Pcs (Cut)` : (matchedDesign?.quantity ? `${matchedDesign.quantity.toLocaleString()} Pcs` : 'N/A')}
-                              </div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Unit BOM Cost</div>
-                              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>
-                                {matchedDesign?.totalCost ? `${currencySymbol}${Number(matchedDesign.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'N/A'}
-                              </div>
-                            </div>
-                            <div>
-                              <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>BOM Components</div>
-                              <div style={{ fontSize: '12px', fontWeight: '700', color: '#6366f1' }}>
-                                {matchedDesign?.bom ? `${matchedDesign.bom.filter(b => String(b.status).toLowerCase() === 'yes').length} Items Mapped` : '0 Items'}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Trims & Secondary Specs (if present) */}
-                          {matchedDesign && (matchedDesign.collar || matchedDesign.bottomType || matchedDesign.zip || matchedDesign.sticker || matchedDesign.tapeLace || matchedDesign.bone || matchedDesign.fullBaju || (matchedDesign.lotNo2 && matchedDesign.lotNo2 !== 'N/A')) && (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '11px', alignItems: 'center' }}>
-                              <span style={{ fontWeight: '700', color: 'var(--text-muted, #64748b)', fontSize: '10px', textTransform: 'uppercase' }}>Trims / Specs:</span>
-                              {matchedDesign.lotNo2 && matchedDesign.lotNo2 !== 'N/A' && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Lot 2: <strong>{matchedDesign.lotNo2}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.collar && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Collar: <strong>{matchedDesign.collar}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.bottomType && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Bottom: <strong>{matchedDesign.bottomType}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.zip && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Zip: <strong>{matchedDesign.zip}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.sticker && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Sticker: <strong>{matchedDesign.sticker}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.tapeLace && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Tape/Lace: <strong>{matchedDesign.tapeLace}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.bone && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Bone: <strong>{matchedDesign.bone}</strong>
-                                </span>
-                              )}
-                              {matchedDesign.fullBaju && (
-                                <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
-                                  Full Baju: <strong>{matchedDesign.fullBaju}</strong>
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* BOM Items quick toggle */}
-                          {matchedDesign?.bom && matchedDesign.bom.length > 0 && (
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
-                                  onClick={() => setShowLotBomTable(prev => !prev)}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: '#4f46e5',
-                                    fontSize: '11px',
-                                    fontWeight: '700',
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
+                                  onClick={handleCheckAllEligRows}
+                                  disabled={checkingLotElig}
+                                  style={{ height: '38px', padding: '0 16px', borderRadius: '8px', border: 'none', background: '#004b87', color: '#ffffff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
                                 >
-                                  {showLotBomTable ? '▼ Hide Mapped BOM Components List' : `▶ View All Mapped BOM Components (${matchedDesign.bom.length})`}
+                                  {checkingLotElig
+                                    ? 'Checking...'
+                                    : eligCheckRows.length > 1
+                                      ? `Check Eligibility (${eligCheckRows.filter(r => r.lotNo.trim()).length})`
+                                      : 'Check Eligibility'}
                                 </button>
+
+                                {eligibleCheckedRows.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={handleApplyEligibleRowsToPo}
+                                    style={{ height: '38px', padding: '0 16px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#ffffff', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  >
+                                    {eligibleCheckedRows.length === 1
+                                      ? `✓ Use Lot #${eligibleCheckedRows[0].result?.lotNo || eligibleCheckedRows[0].lotNo} & Create PO`
+                                      : `✓ Use ${eligibleCheckedRows.length} Eligible Items & Create PO`}
+                                  </button>
+                                )}
                               </div>
-
-                              {showLotBomTable && (
-                                <div style={{
-                                  maxHeight: '180px',
-                                  overflowY: 'auto',
-                                  border: '1px solid var(--border-color, #e2e8f0)',
-                                  borderRadius: '6px',
-                                  background: 'var(--bg-primary, #ffffff)'
-                                }}>
-                                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                                    <thead>
-                                      <tr style={{ background: 'var(--bg-secondary, #f8fafc)', borderBottom: '1px solid var(--border-color, #e2e8f0)', textAlign: 'left' }}>
-                                        <th style={{ padding: '6px 8px' }}>Category</th>
-                                        <th style={{ padding: '6px 8px' }}>Component Name</th>
-                                        <th style={{ padding: '6px 8px' }}>Detail / Shade</th>
-                                        <th style={{ padding: '6px 8px' }}>Status</th>
-                                        <th style={{ padding: '6px 8px', textAlign: 'right' }}>Consumption</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {matchedDesign.bom.map((b, bIdx) => (
-                                        <tr key={bIdx} style={{ borderBottom: '1px solid var(--border-color, #f1f5f9)' }}>
-                                          <td style={{ padding: '5px 8px', fontWeight: '600', color: 'var(--text-muted)' }}>{b.category || 'Trims'}</td>
-                                          <td style={{ padding: '5px 8px', fontWeight: '700', color: 'var(--text-main)' }}>{b.name}</td>
-                                          <td style={{ padding: '5px 8px', color: 'var(--text-muted)' }}>{b.detail || '-'}</td>
-                                          <td style={{ padding: '5px 8px' }}>
-                                            <span style={{
-                                              padding: '1px 6px',
-                                              borderRadius: '4px',
-                                              fontSize: '10px',
-                                              fontWeight: '700',
-                                              background: String(b.status).toLowerCase() === 'yes' ? '#dcfce7' : '#f1f5f9',
-                                              color: String(b.status).toLowerCase() === 'yes' ? '#15803d' : '#64748b'
-                                            }}>
-                                              {String(b.status).toLowerCase() === 'yes' ? 'Required' : 'No'}
-                                            </span>
-                                          </td>
-                                          <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>
-                                            {b.consumption ? `${b.consumption} ${b.uom || 'PCS'}` : '-'}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
                             </div>
-                          )}
-                        </>
+
+                            {checkedNonEmpty.length > 1 && (
+                              <div style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '8px', background: blockedCheckedRows.length > 0 ? '#fff7ed' : '#ecfdf5', border: blockedCheckedRows.length > 0 ? '1px solid #fdba74' : '1px solid #86efac', fontSize: '12px', fontWeight: '700', color: blockedCheckedRows.length > 0 ? '#9a3412' : '#166534' }}>
+                                Summary: {eligibleCheckedRows.length} Eligible • {blockedCheckedRows.length} Already Created
+                                {blockedCheckedRows.length > 0 ? ' (Only eligible items will be added to PO)' : ''}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <div className={poMode === 'lot' ? 'po-grid-2' : ''}>
+                      {poMode === 'lot' && (
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                            <label className="FormLabel" style={{ margin: 0 }}>Approved Design (Lot)</label>
+                            <button
+                              type="button"
+                              onClick={() => openEligModal(selectedDesignId || '', materialCheckInput || rows[0]?.description || '')}
+                              style={{ background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '6px', color: '#1e40af', fontSize: '11px', fontWeight: '700', cursor: 'pointer', padding: '2px 8px' }}
+                            >
+                              🔍 Check Eligibility
+                            </button>
+                          </div>
+                          <SearchableDesignSelect
+                            designs={approvedDesigns}
+                            value={selectedDesignId}
+                            onChange={handleDesignChange}
+                            placeholder="-- Choose Approved Lot --"
+                          />
+                        </div>
                       )}
-                    </div>
-                  )}
 
-                  <div>
-                    <label className="FormLabel">PO Reference Number *</label>
-                    <div className="po-input-group">
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={poNumber}
-                        onChange={e => setPoNumber(e.target.value)}
-                        style={{ flex: 1, borderRadius: '8px', fontWeight: '800', color: '#0f172a' }}
-                        required
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={handleRegeneratePoNumber}
-                        style={{ padding: '0 12px', height: '40px', borderRadius: '8px' }}
-                        title="Generate Fresh Unique Reference"
-                      >
-                        <RefreshCw size={16} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="po-grid-2">
-                    <div>
-                      <label className="FormLabel">Order Date *</label>
-                      <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ borderRadius: '8px' }} required />
-                    </div>
-                    <div>
-                      <label className="FormLabel">Order Time *</label>
-                      <input type="time" className="form-input" value={orderTime} onChange={e => setOrderTime(e.target.value)} style={{ borderRadius: '8px' }} required />
-                    </div>
-                  </div>
-
-                  <div className="po-grid-2">
-                    <div>
-                      <label className="FormLabel">Expected Date</label>
-                      <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ borderRadius: '8px' }} />
-                    </div>
-                    <div>
-                      <label className="FormLabel">Expected Time</label>
-                      <input type="time" className="form-input" value={expectedTime} onChange={e => setExpectedTime(e.target.value)} style={{ borderRadius: '8px' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
-                      <label className="FormLabel" style={{ margin: 0 }}>
-                        Supervisor Name
-                      </label>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        {selectedDesignId && lotSupervisorStatus === 'loading' && (
-                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>
-                            Checking Lot Supervisor...
-                          </span>
-                        )}
-                        {selectedDesignId && lotSupervisorStatus === 'found' && (
-                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#15803d', background: '#dcfce7', padding: '1px 7px', borderRadius: '999px' }}>
-                            Auto-filled from Lot #{selectedDesignId}
-                          </span>
-                        )}
-                        {selectedDesignId && lotSupervisorStatus === 'not_found' && supervisorName === 'Not Found' && (
-                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#b91c1c', background: '#fee2e2', padding: '1px 7px', borderRadius: '999px' }}>
-                            Not Found for Lot #{selectedDesignId}
-                          </span>
-                        )}
-                        {selectedDesignId && (matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor) && (
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                          <label className="FormLabel" style={{ margin: 0 }}>Vendor Profile</label>
                           <button
                             type="button"
                             onClick={() => {
-                              const lotSup = matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor;
-                              if (lotSup) {
-                                setSupervisorName(lotSup);
-                                setLotSupervisorStatus("found");
+                              if (isManualVendor) {
+                                setIsManualVendor(false);
+                                setSelectedVendorId('');
+                                setSupplierName('');
+                              } else {
+                                setIsManualVendor(true);
+                                setSelectedVendorId('__manual__');
                               }
                             }}
                             style={{
                               background: 'none',
                               border: 'none',
-                              color: 'var(--primary-color, #2563eb)',
+                              color: isManualVendor ? 'var(--text-muted, #64748b)' : 'var(--primary-color, #2563eb)',
                               fontSize: '11px',
                               fontWeight: '700',
                               cursor: 'pointer',
@@ -5293,86 +5573,575 @@ export default function GeneratePOView({
                               alignItems: 'center',
                               gap: '4px'
                             }}
-                            title="Auto-fill supervisor name recorded in cutting lot"
+                            title={isManualVendor ? "Switch to vendor list" : "Enter vendor name manually"}
                           >
-                            Use Lot Supervisor ({matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor})
+                            {isManualVendor ? '📋 Pick from Saved' : '✍️ Enter Manually'}
                           </button>
+                        </div>
+
+                        {isManualVendor ? (
+                          <div style={{ background: 'var(--bg-secondary, #f8fafc)', border: '1.5px dashed var(--primary-color, #2563eb)', borderRadius: '8px', padding: '10px' }}>
+                            <div style={{ display: 'flex', gap: '6px' }}>
+                              <input
+                                type="text"
+                                className="form-input"
+                                placeholder="Type vendor / supplier name manually..."
+                                value={supplierName}
+                                onChange={e => setSupplierName(e.target.value)}
+                                style={{
+                                  flex: 1,
+                                  height: '38px',
+                                  borderRadius: '8px',
+                                  border: '1px solid var(--border-color)',
+                                  fontWeight: '700',
+                                  color: 'var(--text-main, #0f172a)',
+                                  background: 'var(--bg-primary, #ffffff)'
+                                }}
+                                autoFocus
+                                required
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => {
+                                  setIsManualVendor(false);
+                                  setSelectedVendorId('');
+                                  setSupplierName('');
+                                }}
+                                title="Switch back to vendor dropdown list"
+                                style={{ height: '38px', padding: '0 10px', fontSize: '11px', borderRadius: '8px', whiteSpace: 'nowrap' }}
+                              >
+                                List
+                              </button>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px', flexWrap: 'wrap', gap: '6px', fontSize: '11px' }}>
+                              <label style={{ color: 'var(--text-muted, #64748b)', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={saveManualVendorToDb}
+                                  onChange={e => setSaveManualVendorToDb(e.target.checked)}
+                                  style={{ cursor: 'pointer' }}
+                                />
+                                <span>Save to database for future POs</span>
+                              </label>
+                              {supplierName.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={handleSaveVendorNow}
+                                  disabled={isSavingVendor}
+                                  style={{
+                                    background: '#eff6ff',
+                                    border: '1px solid #bfdbfe',
+                                    color: '#1d4ed8',
+                                    padding: '2px 8px',
+                                    borderRadius: '6px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    fontSize: '11px'
+                                  }}
+                                >
+                                  {isSavingVendor ? 'Saving...' : '💾 Save Vendor'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <select
+                            className="FilterSelect"
+                            value={selectedVendorId}
+                            onChange={e => handleVendorChange(e.target.value)}
+                            style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)' }}
+                          >
+                            <option value="">-- Choose Vendor --</option>
+                            <option value="__manual__">✍️ Enter Vendor Name Manually...</option>
+                            {allVendors.map(v => (
+                              <option key={v.id} value={String(v.id)}>{v.name}</option>
+                            ))}
+                          </select>
                         )}
                       </div>
                     </div>
-                    <div style={{ position: 'relative' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        list="po-supervisor-suggestions"
-                        placeholder="Enter Supervisor Name (e.g. ROHIT / MONU, MOHIT SIR)..."
-                        value={supervisorName}
-                        onFocus={() => {
-                          if (supervisorName === 'Not Found') {
-                            setSupervisorName('');
-                          }
-                        }}
-                        onBlur={() => {
-                          if (!supervisorName.trim() && selectedDesignId && lotSupervisorStatus === 'not_found') {
-                            setSupervisorName('Not Found');
-                          }
-                        }}
-                        onChange={e => {
-                          setSupervisorName(e.target.value);
-                          if (lotSupervisorStatus === 'found' && e.target.value.trim() !== lotResolvedSupervisor) {
-                            setLotSupervisorStatus('');
-                          }
-                        }}
-                        style={{
-                          borderRadius: '8px',
-                          fontWeight: supervisorName === 'Not Found' ? '700' : '600',
-                          color: supervisorName === 'Not Found' ? '#dc2626' : '#0f172a',
-                          background: supervisorName === 'Not Found' ? '#fef2f2' : undefined,
-                          borderColor: supervisorName === 'Not Found' ? '#fca5a5' : undefined
-                        }}
-                      />
-                      <datalist id="po-supervisor-suggestions">
-                        {supervisorSuggestions.map((s, idx) => (
-                          <option key={idx} value={s} />
-                        ))}
-                      </datalist>
+
+                {/* INLINE DUPLICATE (LOT NO + MATERIAL NAME) BANNER */}
+                {duplicatePoRowMatches.list.length > 0 && (
+                  <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#fef2f2', border: '1.5px solid #fca5a5', color: '#991b1b', fontSize: '12px', marginTop: '4px', marginBottom: '6px' }}>
+                    <div style={{ fontWeight: '800', marginBottom: '4px' }}>
+                      ⚠ Already Created — Duplicate Lot No + Material Name detected:
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {duplicatePoRowMatches.list.map((dup, i) => (
+                        <span key={i} style={{ background: '#ffffff', border: '1px solid #fecaca', borderRadius: '6px', padding: '3px 8px', fontWeight: '700' }}>
+                          Lot #{dup.lotNo} + "{dup.materialName}" → {dup.existingPoNumbers.join(', ')}
+                        </span>
+                      ))}
                     </div>
                   </div>
+                )}
 
-                  {leadHuman && (
-                    <div style={{ fontSize: '12px', background: 'var(--accent-light)', padding: '6px 12px', borderRadius: '8px', color: 'var(--accent-color)', fontWeight: '600', alignSelf: 'start' }}>
-                      Expected Lead Time: {leadHuman}
-                    </div>
-                  )}
-                  {selectedDesignId && (
-                    <div style={{ marginTop: '10px', borderTop: '1.5px solid var(--border-color, #e2e8f0)', paddingTop: '14px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>
-                        📋 Design Lot Activity Log & Repeat History
-                      </span>
-                      {getDesignHistoryLogs().length === 0 ? (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                          No history logs found for this lot.
+                {/* FULL LOT SPECIFICATIONS & DETAILS CARD */}
+                {selectedDesignId && (
+                  <div style={{
+                    background: 'linear-gradient(180deg, var(--bg-primary, #ffffff) 0%, var(--bg-secondary, #f8fafc) 100%)',
+                    border: '1.5px solid #6366f1',
+                    borderRadius: '12px',
+                    padding: '14px 16px',
+                    boxShadow: '0 4px 16px rgba(99, 102, 241, 0.08)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                    marginTop: '4px',
+                    marginBottom: '10px'
+                  }}>
+                    {/* Card Header */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{
+                          background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+                          color: '#ffffff',
+                          fontWeight: '800',
+                          fontSize: '12px',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          letterSpacing: '0.04em',
+                          textTransform: 'uppercase'
+                        }}>
+                          LOT #{matchedDesign?.id || selectedDesignId}
                         </span>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
-                          {getDesignHistoryLogs().map((log, lIdx) => (
-                            <div key={lIdx} style={{ fontSize: '11px', padding: '6px 8px', borderRadius: '6px', background: 'var(--bg-secondary, #f8fafc)', display: 'flex', flexDirection: 'column', gap: '2px', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span style={{ fontWeight: '800', color: 'var(--accent-color, #6366f1)', textTransform: 'uppercase', fontSize: '9px' }}>
-                                  {log.action} {String(log.lotId) !== String(selectedDesignId) ? `(Lot #${log.lotId})` : ''}
-                                </span>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '9px' }}>{log.timestamp}</span>
-                              </div>
-                              <span style={{ color: 'var(--text-main)', fontWeight: '600' }}>{log.details}</span>
-                              <span style={{ color: 'var(--text-muted)', fontSize: '9px' }}>Operator: {log.actorName}</span>
-                            </div>
-                          ))}
+                        <div>
+                          <span style={{ fontSize: '14px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
+                            {matchedDesign ? matchedDesign.name : `Lot #${selectedDesignId}`}
+                          </span>
+                          {matchedDesign?.style && (
+                            <span style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)', marginLeft: '8px', fontFamily: 'monospace', fontWeight: '700' }}>
+                              Style: {matchedDesign.style}
+                            </span>
+                          )}
                         </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {matchedDesign?.status && (
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            background: matchedDesign.status === 'Approved' ? '#dcfce7' : '#fef3c7',
+                            color: matchedDesign.status === 'Approved' ? '#15803d' : '#b45309'
+                          }}>
+                            ● {matchedDesign.status}
+                          </span>
+                        )}
+                        {poMode === 'normal' && matchedDesign?.bom && matchedDesign.bom.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const mapped = matchedDesign.bom
+                                .filter(item => String(item.status).toLowerCase() === 'yes')
+                                .map(item => ({
+                                  department: item.category || 'Trims',
+                                  description: item.name + (item.detail ? ` (${item.detail})` : ''),
+                                  shade: '',
+                                  uom: 'PCS',
+                                  qty: 100,
+                                  rate: 0
+                                }));
+                              if (mapped.length > 0) {
+                                setRows(mapped);
+                                alert(`Loaded ${mapped.length} BOM component(s) from Lot #${matchedDesign.id} into PO items table!`);
+                              }
+                            }}
+                            style={{
+                              background: '#eff6ff',
+                              border: '1px solid #bfdbfe',
+                              color: '#2563eb',
+                              fontSize: '11px',
+                              fontWeight: '700',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                            title="Import all BOM items from this Lot into the PO table below"
+                          >
+                            📥 Load BOM into PO
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsLotDetailsExpanded(prev => !prev)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#6366f1',
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            padding: '2px 6px'
+                          }}
+                        >
+                          {isLotDetailsExpanded ? 'Hide Details ▲' : 'Show Details ▼'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Expanded Details Body */}
+                    {isLotDetailsExpanded && (
+                      <>
+                        {/* Key Specs Grid */}
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                          gap: '8px',
+                          background: 'var(--bg-primary, #ffffff)',
+                          padding: '10px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-color, #e2e8f0)'
+                        }}>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Brand</div>
+                            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent-color, #4f46e5)' }}>{matchedDesign?.brand || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Style Code</div>
+                            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-main, #0f172a)', fontFamily: 'monospace' }}>{matchedDesign?.style || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Category</div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.category || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Primary Fabric</div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.fabricType || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Section</div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.section || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Season</div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.season || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Target Sizes</div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>{matchedDesign?.targetSizes || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Cutting / Order Qty</div>
+                            <div style={{ fontSize: '12px', fontWeight: '700', color: '#059669' }}>
+                              {lotCuttingPieces ? `${lotCuttingPieces.toLocaleString()} Pcs (Cut)` : (matchedDesign?.quantity ? `${matchedDesign.quantity.toLocaleString()} Pcs` : 'N/A')}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>Unit BOM Cost</div>
+                            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>
+                              {matchedDesign?.totalCost ? `${currencySymbol}${Number(matchedDesign.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'N/A'}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase' }}>BOM Components</div>
+                            <div style={{ fontSize: '12px', fontWeight: '700', color: '#6366f1' }}>
+                              {matchedDesign?.bom ? `${matchedDesign.bom.filter(b => String(b.status).toLowerCase() === 'yes').length} Items Mapped` : '0 Items'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Trims & Secondary Specs (if present) */}
+                        {matchedDesign && (matchedDesign.collar || matchedDesign.bottomType || matchedDesign.zip || matchedDesign.sticker || matchedDesign.tapeLace || matchedDesign.bone || matchedDesign.fullBaju || (matchedDesign.lotNo2 && matchedDesign.lotNo2 !== 'N/A')) && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '11px', alignItems: 'center' }}>
+                            <span style={{ fontWeight: '700', color: 'var(--text-muted, #64748b)', fontSize: '10px', textTransform: 'uppercase' }}>Trims / Specs:</span>
+                            {matchedDesign.lotNo2 && matchedDesign.lotNo2 !== 'N/A' && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Lot 2: <strong>{matchedDesign.lotNo2}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.collar && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Collar: <strong>{matchedDesign.collar}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.bottomType && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Bottom: <strong>{matchedDesign.bottomType}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.zip && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Zip: <strong>{matchedDesign.zip}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.sticker && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Sticker: <strong>{matchedDesign.sticker}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.tapeLace && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Tape/Lace: <strong>{matchedDesign.tapeLace}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.bone && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Bone: <strong>{matchedDesign.bone}</strong>
+                              </span>
+                            )}
+                            {matchedDesign.fullBaju && (
+                              <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-primary, #f1f5f9)', border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-main)' }}>
+                                Full Baju: <strong>{matchedDesign.fullBaju}</strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* BOM Items quick toggle */}
+                        {matchedDesign?.bom && matchedDesign.bom.length > 0 && (
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => setShowLotBomTable(prev => !prev)}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: '#4f46e5',
+                                  fontSize: '11px',
+                                  fontWeight: '700',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                {showLotBomTable ? '▼ Hide Mapped BOM Components List' : `▶ View All Mapped BOM Components (${matchedDesign.bom.length})`}
+                              </button>
+                            </div>
+
+                            {showLotBomTable && (
+                              <div style={{
+                                maxHeight: '180px',
+                                overflowY: 'auto',
+                                border: '1px solid var(--border-color, #e2e8f0)',
+                                borderRadius: '6px',
+                                background: 'var(--bg-primary, #ffffff)'
+                              }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                                  <thead>
+                                    <tr style={{ background: 'var(--bg-secondary, #f8fafc)', borderBottom: '1px solid var(--border-color, #e2e8f0)', textAlign: 'left' }}>
+                                      <th style={{ padding: '6px 8px' }}>Category</th>
+                                      <th style={{ padding: '6px 8px' }}>Component Name</th>
+                                      <th style={{ padding: '6px 8px' }}>Detail / Shade</th>
+                                      <th style={{ padding: '6px 8px' }}>Status</th>
+                                      <th style={{ padding: '6px 8px', textAlign: 'right' }}>Consumption</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {matchedDesign.bom.map((b, bIdx) => (
+                                      <tr key={bIdx} style={{ borderBottom: '1px solid var(--border-color, #f1f5f9)' }}>
+                                        <td style={{ padding: '5px 8px', fontWeight: '600', color: 'var(--text-muted)' }}>{b.category || 'Trims'}</td>
+                                        <td style={{ padding: '5px 8px', fontWeight: '700', color: 'var(--text-main)' }}>{b.name}</td>
+                                        <td style={{ padding: '5px 8px', color: 'var(--text-muted)' }}>{b.detail || '-'}</td>
+                                        <td style={{ padding: '5px 8px' }}>
+                                          <span style={{
+                                            padding: '1px 6px',
+                                            borderRadius: '4px',
+                                            fontSize: '10px',
+                                            fontWeight: '700',
+                                            background: String(b.status).toLowerCase() === 'yes' ? '#dcfce7' : '#f1f5f9',
+                                            color: String(b.status).toLowerCase() === 'yes' ? '#15803d' : '#64748b'
+                                          }}>
+                                            {String(b.status).toLowerCase() === 'yes' ? 'Required' : 'No'}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '600' }}>
+                                          {b.consumption ? `${b.consumption} ${b.uom || 'PCS'}` : '-'}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label className="FormLabel">PO Reference Number *</label>
+                  <div className="po-input-group">
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={poNumber}
+                      onChange={e => setPoNumber(e.target.value)}
+                      style={{ flex: 1, borderRadius: '8px', fontWeight: '800', color: '#0f172a' }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleRegeneratePoNumber}
+                      style={{ padding: '0 12px', height: '40px', borderRadius: '8px' }}
+                      title="Generate Fresh Unique Reference"
+                    >
+                      <RefreshCw size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="po-grid-2">
+                  <div>
+                    <label className="FormLabel">Order Date *</label>
+                    <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ borderRadius: '8px' }} required />
+                  </div>
+                  <div>
+                    <label className="FormLabel">Order Time *</label>
+                    <input type="time" className="form-input" value={orderTime} onChange={e => setOrderTime(e.target.value)} style={{ borderRadius: '8px' }} required />
+                  </div>
+                </div>
+
+                <div className="po-grid-2">
+                  <div>
+                    <label className="FormLabel">Expected Date</label>
+                    <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ borderRadius: '8px' }} />
+                  </div>
+                  <div>
+                    <label className="FormLabel">Expected Time</label>
+                    <input type="time" className="form-input" value={expectedTime} onChange={e => setExpectedTime(e.target.value)} style={{ borderRadius: '8px' }} />
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
+                    <label className="FormLabel" style={{ margin: 0 }}>
+                      Supervisor Name
+                    </label>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      {selectedDesignId && lotSupervisorStatus === 'loading' && (
+                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>
+                          Checking Lot Supervisor...
+                        </span>
+                      )}
+                      {selectedDesignId && lotSupervisorStatus === 'found' && (
+                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#15803d', background: '#dcfce7', padding: '1px 7px', borderRadius: '999px' }}>
+                          Auto-filled from Lot #{selectedDesignId}
+                        </span>
+                      )}
+                      {selectedDesignId && lotSupervisorStatus === 'not_found' && supervisorName === 'Not Found' && (
+                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#b91c1c', background: '#fee2e2', padding: '1px 7px', borderRadius: '999px' }}>
+                          Not Found for Lot #{selectedDesignId}
+                        </span>
+                      )}
+                      {selectedDesignId && (matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const lotSup = matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor;
+                            if (lotSup) {
+                              setSupervisorName(lotSup);
+                              setLotSupervisorStatus("found");
+                            }
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--primary-color, #2563eb)',
+                            fontSize: '11px',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            padding: '2px 4px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                          title="Auto-fill supervisor name recorded in cutting lot"
+                        >
+                          Use Lot Supervisor ({matchedDesign?.supervisor || matchedDesign?.Supervisor || lotResolvedSupervisor})
+                        </button>
                       )}
                     </div>
-                  )}
+                  </div>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      list="po-supervisor-suggestions"
+                      placeholder="Enter Supervisor Name (e.g. ROHIT / MONU, MOHIT SIR)..."
+                      value={supervisorName}
+                      onFocus={() => {
+                        if (supervisorName === 'Not Found') {
+                          setSupervisorName('');
+                        }
+                      }}
+                      onBlur={() => {
+                        if (!supervisorName.trim() && selectedDesignId && lotSupervisorStatus === 'not_found') {
+                          setSupervisorName('Not Found');
+                        }
+                      }}
+                      onChange={e => {
+                        setSupervisorName(e.target.value);
+                        if (lotSupervisorStatus === 'found' && e.target.value.trim() !== lotResolvedSupervisor) {
+                          setLotSupervisorStatus('');
+                        }
+                      }}
+                      style={{
+                        borderRadius: '8px',
+                        fontWeight: supervisorName === 'Not Found' ? '700' : '600',
+                        color: supervisorName === 'Not Found' ? '#dc2626' : '#0f172a',
+                        background: supervisorName === 'Not Found' ? '#fef2f2' : undefined,
+                        borderColor: supervisorName === 'Not Found' ? '#fca5a5' : undefined
+                      }}
+                    />
+                    <datalist id="po-supervisor-suggestions">
+                      {supervisorSuggestions.map((s, idx) => (
+                        <option key={idx} value={s} />
+                      ))}
+                    </datalist>
+                  </div>
                 </div>
-              )}
+
+                {leadHuman && (
+                  <div style={{ fontSize: '12px', background: 'var(--accent-light)', padding: '6px 12px', borderRadius: '8px', color: 'var(--accent-color)', fontWeight: '600', alignSelf: 'start' }}>
+                    Expected Lead Time: {leadHuman}
+                  </div>
+                )}
+                {selectedDesignId && (
+                  <div style={{ marginTop: '10px', borderTop: '1.5px solid var(--border-color, #e2e8f0)', paddingTop: '14px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--text-muted, #64748b)', textTransform: 'uppercase', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>
+                      📋 Design Lot Activity Log & Repeat History
+                    </span>
+                    {getDesignHistoryLogs().length === 0 ? (
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        No history logs found for this lot.
+                      </span>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
+                        {getDesignHistoryLogs().map((log, lIdx) => (
+                          <div key={lIdx} style={{ fontSize: '11px', padding: '6px 8px', borderRadius: '6px', background: 'var(--bg-secondary, #f8fafc)', display: 'flex', flexDirection: 'column', gap: '2px', border: '1px solid var(--border-color, #e2e8f0)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span style={{ fontWeight: '800', color: 'var(--accent-color, #6366f1)', textTransform: 'uppercase', fontSize: '9px' }}>
+                                {log.action} {String(log.lotId) !== String(selectedDesignId) ? `(Lot #${log.lotId})` : ''}
+                              </span>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '9px' }}>{log.timestamp}</span>
+                            </div>
+                            <span style={{ color: 'var(--text-main)', fontWeight: '600' }}>{log.details}</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '9px' }}>Operator: {log.actorName}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+                )}
 
               {/* TAB 2: Supplier Profile */}
               {leftActiveTab === 'supplier' && (
@@ -5535,2530 +6304,2113 @@ export default function GeneratePOView({
                 </button>
               </div>
             </div>
-          </div>
-          )}
+            </div>
+      )}
 
-          {/* RIGHT SIDE: Live paper invoice sheet */}
-          <div className="po-right-pane">
+      {/* RIGHT SIDE: Live paper invoice sheet */}
+      <div className="po-right-pane">
 
-            <div className="po-document-paper">
+        <div className="po-document-paper">
 
+          <div>
+            {/* Paper Header */}
+            <div className="paper-header">
               <div>
-                {/* Paper Header */}
-                <div className="paper-header">
-                  <div>
-                    <h4 className="paper-company-title">STITCHPRO PVT. LTD.</h4>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Purchase Order Document</span>
-                  </div>
-                  <div className="paper-po-badge">
-                    {poNumber}
-                  </div>
-                </div>
-
-                {/* Paper Metadata Grid */}
-                <div className="paper-metadata-block">
-                  <div className="paper-meta-col">
-                    <div><strong>Order Date:</strong> {orderDate} {orderTime}</div>
-                    {expectedDate && <div><strong>Expected:</strong> {expectedDate} {expectedTime}</div>}
-                    {leadHuman && <div><strong>Lead Time:</strong> {leadHuman}</div>}
-                    {supervisorName && <div><strong>Supervisor:</strong> {supervisorName}</div>}
-                    {selectedDesignId && (
-                      <div><strong>Lot No:</strong> Lot #{matchedDesign?.id || selectedDesignId} {matchedDesign?.name ? `(${matchedDesign.name})` : ''}</div>
-                    )}
-                  </div>
-                  <div className="paper-meta-col" style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '20px' }}>
-                    <div><strong>Supplier:</strong> {supplierName || 'N/A'}</div>
-                    {/* {supplierAddress && <div><strong>Address:</strong> {supplierAddress}</div>}
-                    {supplierPhone && <div><strong>Contact:</strong> {supplierPhone}</div>} */}
-                  </div>
-                </div>
-                {/* Toggle controls paper options */}
-                <div className="paper-toggles-bar print-hide" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', background: 'var(--bg-primary, #f8fafc)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color, #e2e8f0)' }}>
-                  <span style={{ fontSize: '12px', fontWeight: '800', color: 'var(--accent-color, #6366f1)', textTransform: 'none', letterSpacing: 'normal' }}>Po Item Mapping</span>
-                  <div style={{ display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
-                      <input type="checkbox" checked={lotNoEnabled} onChange={e => {
-                        const checked = e.target.checked;
-                        setLotNoEnabled(checked);
-                        if (checked && selectedDesignId) {
-                          setRows(prev => prev.map(r => ({ ...r, lotNo: r.lotNo || String(matchedDesign?.id || selectedDesignId) })));
-                        }
-                      }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
-                      Lot No
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
-                      <input type="checkbox" checked={brandEnabled} onChange={e => {
-                        const checked = e.target.checked;
-                        setBrandEnabled(checked);
-                        setLocalStorageItem(LOCAL_STORAGE_KEYS.BRAND_ENABLED, checked);
-                        if (checked && matchedDesign?.brand) {
-                          setRows(prev => prev.map(r => ({ ...r, brand: r.brand || matchedDesign.brand })));
-                        }
-                      }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
-                      Brand
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
-                      <input type="checkbox" checked={shadeEnabled} onChange={e => {
-                        setShadeEnabled(e.target.checked);
-                        setLocalStorageItem(LOCAL_STORAGE_KEYS.SHADE_ENABLED, e.target.checked);
-                      }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
-                      Shade
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
-                      <input type="checkbox" checked={gstEnabled} onChange={e => {
-                        setGstEnabled(e.target.checked);
-                        setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_ENABLED, e.target.checked);
-                      }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
-                      Tax (GST)
-                    </label>
-                    {gstEnabled && (
-                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                        <div style={{ display: 'flex', gap: '3px' }}>
-                          {[12, 18, 28].map(p => (
-                            <button
-                              key={p}
-                              type="button"
-                              className={`preset-pill ${gstPercentage === p ? 'active' : ''}`}
-                              onClick={() => {
-                                setGstPercentage(p);
-                                setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_PERCENTAGE, p);
-                              }}
-                              style={{
-                                padding: '2px 8px', fontSize: '10px', borderRadius: '10px', height: '22px', border: '1px solid var(--border-color)', cursor: 'pointer',
-                                background: gstPercentage === p ? 'var(--accent-color, #6366f1)' : 'var(--bg-primary, #ffffff)',
-                                color: gstPercentage === p ? '#ffffff' : 'var(--text-muted, #64748b)',
-                                fontWeight: '700', display: 'flex', alignItems: 'center', transition: 'all 0.15s'
-                              }}
-                            >
-                              {p}%
-                            </button>
-                          ))}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                          <input
-                            type="number"
-                            value={![12, 18, 28].includes(gstPercentage) ? gstPercentage : ''}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value);
-                              const p = isNaN(val) ? 0 : val;
-                              setGstPercentage(p);
-                              setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_PERCENTAGE, p);
-                            }}
-                            placeholder="Custom"
-                            style={{
-                              width: '68px',
-                              height: '22px',
-                              padding: '2px 6px',
-                              fontSize: '11px',
-                              borderRadius: '4px',
-                              border: '1px solid var(--border-color)',
-                              textAlign: 'center',
-                              background: 'var(--bg-secondary)',
-                              color: 'var(--text-main)'
-                            }}
-                          />
-                          <span style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted)' }}>%</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Paper Items Table */}
-                <datalist id="po-row-lots-list">
-                  {approvedDesigns.map(d => (
-                    <option key={d.id} value={d.id}>Lot #{d.id} - {d.name}</option>
-                  ))}
-                </datalist>
-                <div className="custom-table-container">
-                  <table className="custom-table" style={{ background: 'transparent' }}>
-                    <thead>
-                      <tr>
-                        <th style={{ width: '38px', textAlign: 'center' }}>#</th>
-                        <th style={{ width: '145px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                            <span>Dept *</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTargetRowForDept(null);
-                                setNewDeptInput("");
-                                setShowAddDeptDialog(true);
-                              }}
-                              style={{
-                                background: 'var(--accent-light, #e0e7ff)',
-                                color: 'var(--accent-color, #4f46e5)',
-                                border: 'none',
-                                borderRadius: '4px',
-                                padding: '2px 6px',
-                                fontSize: '10px',
-                                fontWeight: 'bold',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '2px'
-                              }}
-                              title="Add custom department"
-                            >
-                              + Add
-                            </button>
-                          </div>
-                        </th>
-                        <th>Description *</th>
-                        {lotNoEnabled && <th style={{ width: '125px' }}>Lot No</th>}
-                        {brandEnabled && <th style={{ width: '120px' }}>Brand</th>}
-                        {shadeEnabled && <th style={{ width: '120px' }}>Shade</th>}
-                        <th style={{ width: '90px', textAlign: 'center' }}>UOM *</th>
-                        <th style={{ width: '85px', textAlign: 'right' }}>Qty *</th>
-                        <th style={{ width: '90px', textAlign: 'right' }}>Rate (₹)</th>
-                        <th style={{ width: '95px', textAlign: 'right' }}>Amount</th>
-                        <th style={{ width: '36px', textAlign: 'center' }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row, idx) => {
-                        const rowAmt = (+row.qty || 0) * (+row.rate || 0);
-                        let dropdownOptions;
-                        const designItems = (designs || []).flatMap(d => d.bom || []);
-
-                        if (row.department) {
-                          const deptLower = row.department.toLowerCase().trim();
-                          const sheetItems = itemsByDept[row.department] || [];
-                          const bomItems = designItems
-                            .filter(item => (item.category || 'Trims').toLowerCase().trim() === deptLower)
-                            .map(item => item.name);
-                          const catItems = (materials || [])
-                            .filter(m => (m.category || 'Trims').toLowerCase().trim() === deptLower)
-                            .map(m => m.name);
-                          dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
-                        } else {
-                          const sheetItems = sheetRows.map(r => r.item).filter(Boolean);
-                          const bomItems = designItems.map(item => item.name);
-                          const catItems = (materials || []).map(m => m.name);
-                          dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
-                        }
-
-                        const cleanDropdownOptions = Array.from(new Set(dropdownOptions.filter(Boolean)));
-                        const finalOptions = Array.from(new Set([...cleanDropdownOptions, ...savedDescriptions])).sort((a, b) => a.localeCompare(b));
-
-                        return (
-                          <tr key={idx}>
-                            <td style={{ textAlign: 'center', fontWeight: '600', color: 'var(--text-muted)', padding: '8px' }}>{idx + 1}</td>
-                            <td style={{ padding: '8px' }}>
-                              <select
-                                value={row.department}
-                                onChange={e => {
-                                  const newDept = e.target.value;
-                                  if (newDept === '__ADD_NEW__') {
-                                    setTargetRowForDept(idx);
-                                    setNewDeptInput("");
-                                    setShowAddDeptDialog(true);
-                                    return;
-                                  }
-                                  const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(row.description).toLowerCase().trim());
-                                  const keepDescription = matchedRow && matchedRow.dept === newDept;
-                                  updateRow(idx, { department: newDept, description: keepDescription ? row.description : "" });
-                                }}
-                                style={{ padding: '4px 6px', fontSize: '12px', width: '100%', borderRadius: '6px', border: '1px solid var(--border-color)' }}
-                              >
-                                <option value="">Dept</option>
-                                {departments.map(d => (
-                                  <option key={d} value={d}>{d}</option>
-                                ))}
-                                <option value="__ADD_NEW__" style={{ fontWeight: 'bold', color: 'var(--accent-color, #6366f1)' }}>
-                                  + Add New Dept...
-                                </option>
-                              </select>
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <SmartDropdown
-                                value={row.description}
-                                onChange={val => {
-                                  const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(val).toLowerCase().trim());
-                                  const extraUpdate = {};
-                                  if (matchedRow && matchedRow.dept) {
-                                    extraUpdate.department = matchedRow.dept;
-                                  }
-                                  updateRow(idx, { description: val, ...extraUpdate });
-                                  saveDescriptionWithDebounce(val);
-                                }}
-                                options={finalOptions}
-                                placeholder="Type item..."
-                                localStorageKey={LOCAL_STORAGE_KEYS.DESCRIPTIONS}
-                                onSaveToLocalStorage={() => setSavedDescriptions(getLocalStorageItem(LOCAL_STORAGE_KEYS.DESCRIPTIONS, []))}
-                                required
-                              />
-                            </td>
-                            {lotNoEnabled && (
-                              <td style={{ padding: '8px' }}>
-                                <input
-                                  type="text"
-                                  className="form-input"
-                                  list="po-row-lots-list"
-                                  placeholder="Lot No..."
-                                  value={row.lotNo || ''}
-                                  onChange={e => updateRow(idx, { lotNo: e.target.value })}
-                                  style={{ padding: '4px 8px', fontSize: '12px', height: '32px', width: '100%', boxSizing: 'border-box' }}
-                                />
-                              </td>
-                            )}
-                            {brandEnabled && (
-                              <td style={{ padding: '8px' }}>
-                                <SmartDropdown
-                                  value={row.brand}
-                                  onChange={val => {
-                                    updateRow(idx, { brand: val });
-                                    saveBrandWithDebounce(val);
-                                  }}
-                                  options={allBrandOptions}
-                                  placeholder={matchedDesign?.brand || "Brand"}
-                                  localStorageKey={LOCAL_STORAGE_KEYS.BRANDS}
-                                  onSaveToLocalStorage={() => setSavedBrands(getLocalStorageItem(LOCAL_STORAGE_KEYS.BRANDS, []))}
-                                />
-                              </td>
-                            )}
-                            {shadeEnabled && (
-                              <td style={{ padding: '8px' }}>
-                                <SmartDropdown
-                                  value={row.shade}
-                                  onChange={val => {
-                                    updateRow(idx, { shade: val });
-                                    saveShadeWithDebounce(val);
-                                  }}
-                                  options={savedShades}
-                                  placeholder="Color"
-                                  localStorageKey={LOCAL_STORAGE_KEYS.SHADES}
-                                  onSaveToLocalStorage={() => setSavedShades(getLocalStorageItem(LOCAL_STORAGE_KEYS.SHADES, []))}
-                                />
-                              </td>
-                            )}
-                            <td style={{ padding: '8px' }}>
-                              <select
-                                value={row.uom}
-                                onChange={e => updateRow(idx, { uom: e.target.value })}
-                                style={{ padding: '4px 6px', fontSize: '12px' }}
-                              >
-                                <option value="">UOM</option>
-                                {UOM_OPTIONS.map(u => (
-                                  <option key={u} value={u}>{u}</option>
-                                ))}
-                              </select>
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <input
-                                type="number"
-                                value={row.qty || ""}
-                                onChange={e => updateRow(idx, { qty: parseFloat(e.target.value) || 0 })}
-                                style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
-                                placeholder="0"
-                                min="0"
-                                required
-                              />
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <input
-                                type="number"
-                                value={row.rate || ""}
-                                onChange={e => updateRow(idx, { rate: parseFloat(e.target.value) || 0 })}
-                                style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
-                                placeholder="0.00"
-                                min="0"
-                              />
-                            </td>
-                            <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--text-main)', fontSize: '12px', padding: '8px' }}>
-                              ₹{fmtMoney(rowAmt)}
-                            </td>
-                            <td style={{ textAlign: 'center', padding: '8px' }}>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => removeRow(idx)}
-                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--danger)' }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <button
-                  className="btn btn-secondary"
-                  onClick={addRow}
-                  style={{ border: '1.5px dashed var(--border-color)', background: 'none', width: '100%', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--accent-color)', marginTop: '10px', borderRadius: '8px', fontSize: '12px' }}
-                >
-                  <PlusCircle size={14} /> Add New PO Item
-                </button>
+                <h4 className="paper-company-title">STITCHPRO PVT. LTD.</h4>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Purchase Order Document</span>
               </div>
-
-              <div>
-                {/* Calculations & Signatures footer inside paper */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', borderTop: '2px solid var(--text-main)', paddingTop: '14px', marginTop: '20px' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', borderBottom: '1px dashed var(--border-color)' }}>
-                      <span>Subtotal:</span>
-                      <strong>₹{fmtMoney(totals.sub)}</strong>
-                    </div>
-                    {gstEnabled && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', borderBottom: '1px dashed var(--border-color)' }}>
-                        <span>GST ({gstPercentage}%):</span>
-                        <strong>₹{fmtMoney(totals.gstAmount)}</strong>
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '15px', color: 'var(--accent-color)' }}>
-                      <span>Grand Total:</span>
-                      <strong style={{ fontSize: '17px', fontWeight: '800' }}>₹{fmtMoney(totals.grandTotal)}</strong>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', justifyContent: 'center' }}>
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        if (lotEligibility && lotEligibility.needsApproval) {
-                          return alert(`PO already exists for Lot #${lotEligibility.lotNo}. Approval is required before generating a new PO for the same lot.`);
-                        }
-                        if (poViewMode === 'lot_po') {
-                          setLotPoStep(3);
-                        } else {
-                          setShowSupervisorDialog(true);
-                        }
-                      }}
-                      disabled={isSubmitting || (lotEligibility && lotEligibility.needsApproval)}
-                      style={{
-                        width: '100%',
-                        height: '40px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        fontSize: '13px',
-                        borderRadius: '8px',
-                        background: poViewMode === 'lot_po' ? 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)' : undefined,
-                        opacity: (lotEligibility && lotEligibility.needsApproval) ? 0.55 : 1,
-                        cursor: (lotEligibility && lotEligibility.needsApproval) ? 'not-allowed' : 'pointer'
-                      }}
-                    >
-                      {isSubmitting
-                        ? 'Saving PO...'
-                        : (lotEligibility && lotEligibility.needsApproval)
-                          ? 'Approval Required (Same Lot PO)'
-                          : poViewMode === 'lot_po'
-                            ? 'Confirm & Next: Signatures →'
-                            : <><CheckCircle size={16} /> Confirm & Save PO</>}
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      onClick={handleDownloadPdfPreview}
-                      style={{ width: '100%', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '12px', borderRadius: '8px' }}
-                    >
-                      <FileText size={14} /> PDF Preview
-                    </button>
-                  </div>
-                </div>
-
-                {/* Dynamic signatures drawn on paper */}
-                <div className="paper-signatures">
-                  <div className="sig-box">
-                    <div>Raised By:</div>
-                    <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{requisitionRaisedBy || '________'}</div>
-                    <div className="sig-line"></div>
-                    <div>Signature & Date</div>
-                  </div>
-                  <div className="sig-box">
-                    <div>Prepared By:</div>
-                    <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{preparedBy || '________'}</div>
-                    <div className="sig-line"></div>
-                    <div>Signature & Date</div>
-                  </div>
-                  <div className="sig-box">
-                    <div>Approved By:</div>
-                    <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{approvedBy || '________'}</div>
-                    <div className="sig-line"></div>
-                    <div>Signature & Date</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : poViewMode === 'lot_po' && lotPoStep === 1 ? (
-        <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px', paddingBottom: '12px', borderBottom: '1px solid #e9d5ff' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
-                STEP 1 / 3 • LOT PO
-              </span>
-              <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
-                Add Supplier & Verify Lot Numbers
-              </span>
-            </div>
-            {rows.some(r => String(r.description || '').trim()) && (
-              <button
-                type="button"
-                onClick={() => setLotPoStep(2)}
-                style={{ padding: '7px 16px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
-              >
-                View Current PO List ({rows.length}) →
-              </button>
-            )}
-          </div>
-
-          <div className="lot-step1-grid" style={{ marginBottom: '18px' }}>
-            {/* 1. Supplier */}
-            <div style={{ background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e9d5ff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '12px', color: '#4c1d95' }}>1. Supplier / Vendor Name *</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGateIsManualSupplier(prev => !prev);
-                    setGateSelectedVendorId('');
-                    setGateSupplierName('');
-                    setSupplierName('');
-                  }}
-                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  {gateIsManualSupplier ? '📋 Pick from Saved' : '✍️ Enter Manually'}
-                </button>
-              </div>
-              {gateIsManualSupplier ? (
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter supplier / vendor name manually..."
-                  value={gateSupplierName}
-                  onChange={e => {
-                    setGateSupplierName(e.target.value);
-                    setIsManualVendor(true);
-                    setSelectedVendorId('__manual__');
-                    setSupplierName(e.target.value);
-                  }}
-                  style={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                />
-              ) : (
-                <select
-                  className="form-input"
-                  value={gateSelectedVendorId}
-                  onChange={e => {
-                    const vid = e.target.value;
-                    setGateSelectedVendorId(vid);
-                    const v = allVendors.find(x => String(x.id) === String(vid));
-                    const vName = v ? v.name : '';
-                    setGateSupplierName(vName);
-                    setIsManualVendor(false);
-                    setSelectedVendorId(vid);
-                    setSupplierName(vName);
-                  }}
-                  style={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                >
-                  <option value="">-- Choose Supplier / Vendor --</option>
-                  {allVendors.map(v => (
-                    <option key={v.id} value={String(v.id)}>{v.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {/* 2. Add Lot No */}
-            <div style={{ background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e9d5ff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '12px', color: '#4c1d95' }}>2. Add Lot Number (Pick or Enter Manually) *</label>
-                <button
-                  type="button"
-                  onClick={() => setGateLotPickMode(prev => prev === 'pick' ? 'manual' : 'pick')}
-                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  {gateLotPickMode === 'pick' ? '✍️ Add Manually' : '📋 Pick Approved Lot'}
-                </button>
-              </div>
-              {gateLotPickMode === 'pick' ? (
-                <SearchableDesignSelect
-                  designs={approvedDesigns}
-                  value=""
-                  onChange={(id) => { if (id) handleAddGateLot(id); }}
-                  placeholder="-- Pick Approved Lot to Add & Verify --"
-                />
-              ) : (
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Type Lot No manually (e.g. 76173)"
-                    value={gateLotInput}
-                    onChange={e => setGateLotInput(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddGateLot(); } }}
-                    style={{ flex: 1, height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleAddGateLot()}
-                    style={{ height: '42px', padding: '0 18px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#ffffff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                  >
-                    + Add Lot
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Added Lots Verification List */}
-          <div style={{ marginBottom: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <span style={{ fontSize: '13px', fontWeight: '800', color: '#4c1d95' }}>Added Lots ({gateLots.length})</span>
-              {gateLots.length > 0 && !allGateLotsEligible && (
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#92400e', background: '#fef3c7', padding: '3px 10px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
-                  Verify / Approve all lots before adding to PO list
-                </span>
-              )}
-            </div>
-
-            {gateLots.length === 0 ? (
-              <div style={{ padding: '28px', textAlign: 'center', border: '1.5px dashed #ddd6fe', borderRadius: '12px', color: '#6b7280', fontSize: '13px', background: '#ffffff' }}>
-                Pick or enter Lot Numbers above to check eligibility, then click <strong>+ Add Eligible Lots to PO List</strong>.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: gateLots.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(460px, 1fr))', gap: '10px' }}>
-                {gateLots.map((gl) => {
-                  const elig = gl.eligibility;
-                  const isOk = !gl.checking && elig && elig.isAllowed;
-                  const needsApp = !gl.checking && elig && !elig.isAllowed;
-                  return (
-                    <div
-                      key={gl.lotNo}
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '10px',
-                        border: isOk ? '1px solid #86efac' : needsApp ? '1px solid #fcd34d' : '1px solid #ddd6fe',
-                        background: isOk ? '#f0fdf4' : needsApp ? '#fffbeb' : '#ffffff'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ padding: '3px 9px', borderRadius: '6px', background: '#7c3aed', color: '#ffffff', fontWeight: '800', fontSize: '11.5px' }}>
-                            Lot #{gl.lotNo}
-                          </span>
-                          {gl.design && (
-                            <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a' }}>{gl.design.name}</span>
-                          )}
-                          {gl.checking && <span style={{ fontSize: '11.5px', color: '#7c3aed', fontWeight: '700' }}>Checking...</span>}
-                          {isOk && <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#15803d' }}>✓ Eligible</span>}
-                          {needsApp && (
-                            <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#92400e' }}>
-                              ⚠ Already Created: {elig.existingPoNumbers.join(', ')} (Approval Required)
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <button type="button" onClick={() => handleRecheckGateLot(gl.lotNo)} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Re-Check</button>
-                          <button type="button" onClick={() => setGateLots(prev => prev.filter(x => x.lotNo !== gl.lotNo))} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Remove</button>
-                        </div>
-                      </div>
-
-                      {needsApp && (
-                        <div style={{ marginTop: '8px' }}>
-                          {elig.latestPending ? (
-                            <div style={{ padding: '7px 10px', borderRadius: '6px', background: '#fef3c7', border: '1px solid #f59e0b', color: '#78350f', fontSize: '11.5px' }}>
-                              <strong>⏳ Pending:</strong> {elig.latestPending.requesterName || '—'} • {elig.latestPending.requesterRole || '—'} • {elig.latestPending.reason || '—'}
-                            </div>
-                          ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', background: '#fff', padding: '9px', borderRadius: '8px', border: '1px solid #fde68a' }}>
-                              <input
-                                type="text"
-                                placeholder="Approval Person Name *"
-                                value={gl.personName}
-                                onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, personName: e.target.value } : x))}
-                                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                              />
-                              <select
-                                value={gl.department}
-                                onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, department: e.target.value } : x))}
-                                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}
-                              >
-                                <option value="Design">Design</option>
-                                <option value="Production">Production</option>
-                                <option value="Store">Store</option>
-                                <option value="Trims">Trims</option>
-                                <option value="Stitching">Stitching</option>
-                                <option value="Purchase">Purchase</option>
-                                <option value="Admin">Admin</option>
-                              </select>
-                              <div style={{ display: 'flex', gap: '6px', gridColumn: '1 / -1' }}>
-                                <input
-                                  type="text"
-                                  placeholder="Reason for extra PO *"
-                                  value={gl.reason}
-                                  onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, reason: e.target.value } : x))}
-                                  style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                                />
-                                <button
-                                  type="button"
-                                  disabled={gl.sending}
-                                  onClick={() => handleGateLotApprovalSubmit(gl.lotNo)}
-                                  style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#fff', fontSize: '12px', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                >
-                                  {gl.sending ? '...' : 'Request Approval'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          {gl.msg && <div style={{ marginTop: '4px', fontSize: '11.5px', fontWeight: '700', color: '#15803d' }}>{gl.msg}</div>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleProceedFromLotGate}
-            disabled={!canProceedFromLotGate}
-            style={{
-              width: '100%',
-              padding: '12px 18px',
-              borderRadius: '10px',
-              border: 'none',
-              background: canProceedFromLotGate ? 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)' : '#cbd5e1',
-              color: '#ffffff',
-              fontSize: '13.5px',
-              fontWeight: '800',
-              cursor: canProceedFromLotGate ? 'pointer' : 'not-allowed',
-              boxShadow: canProceedFromLotGate ? '0 4px 12px rgba(124, 58, 237, 0.25)' : 'none'
-            }}
-          >
-            + Add Eligible Lots to PO List ({gateLots.length}) →
-          </button>
-        </div>
-      ) : poViewMode === 'lot_po' && lotPoStep === 3 ? (
-        <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {/* Top Header Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #e9d5ff', paddingBottom: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setLotPoStep(2)}
-                style={{ padding: '7px 15px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ← Back
-              </button>
-              <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '11.5px', fontWeight: '800' }}>
-                STEP 3 / 3 • SIGNATURES
-              </span>
-              <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
-                Enter Signatures & Confirm PO
-              </span>
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: '700', color: '#6d28d9', background: '#f5f3ff', padding: '6px 12px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
-              Final Step — Ready to Generate & Save
-            </div>
-          </div>
-
-          {/* Full-Width 4-Card PO Summary Strip */}
-          <div className="lot-summary-strip">
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>PO Reference #</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{poNumber}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Supplier / Vendor</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{supplierName || '—'}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Line Items</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{rows.length} Item{rows.length > 1 ? 's' : ''}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #c4b5fd', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Grand Total</span>
-              <span style={{ fontSize: '16px', fontWeight: '900', color: '#4c1d95' }}>₹{fmtMoney(totals.grandTotal)}</span>
-            </div>
-          </div>
-
-          {/* Balanced 2-Column Main Content Covering Left & Right Space */}
-          <div className="lot-step3-grid">
-            {/* Left Card: Signatures & Authorizations */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
-                <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>✍️ Signatures & Authorizations</span>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#7c3aed' }}>* Required Fields</span>
-              </div>
-
-              <div className="lot-sig-fields-grid">
-                <div>
-                  <label className="FormLabel">Requisition Raised By *</label>
-                  <SmartDropdown
-                    value={requisitionRaisedBy}
-                    onChange={setRequisitionRaisedBy}
-                    options={savedRequisitionNames}
-                    placeholder="Search or type raiser name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Prepared By *</label>
-                  <SmartDropdown
-                    value={preparedBy}
-                    onChange={setPreparedBy}
-                    options={savedPreparedNames}
-                    placeholder="Search or type preparer name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Authorized By (Approved By) *</label>
-                  <SmartDropdown
-                    value={approvedBy}
-                    onChange={setApprovedBy}
-                    options={savedApprovedNames}
-                    placeholder="Search or type authorizer name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Supervisor Name (Floor Incharge)</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    list="po-supervisor-suggestions"
-                    placeholder="Search or type supervisor name..."
-                    value={supervisorName}
-                    onChange={e => setSupervisorName(e.target.value)}
-                    style={{ borderRadius: '8px', height: '42px' }}
-                  />
-                </div>
+              <div className="paper-po-badge">
+                {poNumber}
               </div>
             </div>
 
-            {/* Right Card: Schedule, Remarks & Confirm Actions */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
-                  <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>📅 Order Schedule & Remarks</span>
-                </div>
-
-                <div className="po-grid-2">
-                  <div>
-                    <label className="FormLabel">Order Date *</label>
-                    <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ height: '42px' }} required />
-                  </div>
-                  <div>
-                    <label className="FormLabel">Expected Date</label>
-                    <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ height: '42px' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="FormLabel">Remarks / Instructions</label>
-                  <textarea
-                    className="form-input"
-                    placeholder="Type optional PO terms, remarks..."
-                    value={remarks}
-                    onChange={e => setRemarks(e.target.value)}
-                    style={{ width: '100%', height: '84px', padding: '10px 12px', resize: 'vertical', borderRadius: '8px' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #f3e8ff' }}>
-                <button
-                  type="button"
-                  onClick={handleConfirmSubmit}
-                  disabled={isSubmitting}
-                  style={{ flex: 1, minWidth: '180px', height: '44px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '13.5px', fontWeight: '800', cursor: isSubmitting ? 'wait' : 'pointer', boxShadow: '0 4px 12px rgba(124, 58, 237, 0.25)' }}
-                >
-                  {isSubmitting ? 'Saving PO...' : '✓ Confirm & Save PO'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleDownloadPdfPreview}
-                  style={{ height: '44px', padding: '0 18px', borderRadius: '10px', fontSize: '12.5px', fontWeight: '700' }}
-                >
-                  <FileText size={14} /> PDF Preview
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : poViewMode === 'lot_po' && lotPoStep === 1 ? (
-        <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px', paddingBottom: '12px', borderBottom: '1px solid #e9d5ff' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
-                STEP 1 / 3 • LOT PO
-              </span>
-              <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
-                Add Supplier & Verify Lot Numbers
-              </span>
-            </div>
-            {rows.some(r => String(r.description || '').trim()) && (
-              <button
-                type="button"
-                onClick={() => setLotPoStep(2)}
-                style={{ padding: '7px 16px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
-              >
-                View Current PO List ({rows.length}) →
-              </button>
-            )}
-          </div>
-
-          <div className="lot-step1-grid" style={{ marginBottom: '18px' }}>
-            {/* 1. Supplier */}
-            <div style={{ background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e9d5ff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '12px', color: '#4c1d95' }}>1. Supplier / Vendor Name *</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGateIsManualSupplier(prev => !prev);
-                    setGateSelectedVendorId('');
-                    setGateSupplierName('');
-                    setSupplierName('');
-                  }}
-                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  {gateIsManualSupplier ? '📋 Pick from Saved' : '✍️ Enter Manually'}
-                </button>
-              </div>
-              {gateIsManualSupplier ? (
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter supplier / vendor name manually..."
-                  value={gateSupplierName}
-                  onChange={e => {
-                    setGateSupplierName(e.target.value);
-                    setIsManualVendor(true);
-                    setSelectedVendorId('__manual__');
-                    setSupplierName(e.target.value);
-                  }}
-                  style={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                />
-              ) : (
-                <select
-                  className="form-input"
-                  value={gateSelectedVendorId}
-                  onChange={e => {
-                    const vid = e.target.value;
-                    setGateSelectedVendorId(vid);
-                    const v = allVendors.find(x => String(x.id) === String(vid));
-                    const vName = v ? v.name : '';
-                    setGateSupplierName(vName);
-                    setIsManualVendor(false);
-                    setSelectedVendorId(vid);
-                    setSupplierName(vName);
-                  }}
-                  style={{ height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                >
-                  <option value="">-- Choose Supplier / Vendor --</option>
-                  {allVendors.map(v => (
-                    <option key={v.id} value={String(v.id)}>{v.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {/* 2. Add Lot No */}
-            <div style={{ background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e9d5ff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="FormLabel" style={{ margin: 0, fontWeight: '800', fontSize: '12px', color: '#4c1d95' }}>2. Add Lot Number (Pick or Enter Manually) *</label>
-                <button
-                  type="button"
-                  onClick={() => setGateLotPickMode(prev => prev === 'pick' ? 'manual' : 'pick')}
-                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  {gateLotPickMode === 'pick' ? '✍️ Add Manually' : '📋 Pick Approved Lot'}
-                </button>
-              </div>
-              {gateLotPickMode === 'pick' ? (
-                <SearchableDesignSelect
-                  designs={approvedDesigns}
-                  value=""
-                  onChange={(id) => { if (id) handleAddGateLot(id); }}
-                  placeholder="-- Pick Approved Lot to Add & Verify --"
-                />
-              ) : (
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Type Lot No manually (e.g. 76173)"
-                    value={gateLotInput}
-                    onChange={e => setGateLotInput(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddGateLot(); } }}
-                    style={{ flex: 1, height: '42px', background: '#ffffff', borderColor: '#ddd6fe' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleAddGateLot()}
-                    style={{ height: '42px', padding: '0 18px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#ffffff', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                  >
-                    + Add Lot
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Added Lots Verification List */}
-          <div style={{ marginBottom: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <span style={{ fontSize: '13px', fontWeight: '800', color: '#4c1d95' }}>Added Lots ({gateLots.length})</span>
-              {gateLots.length > 0 && !allGateLotsEligible && (
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#92400e', background: '#fef3c7', padding: '3px 10px', borderRadius: '999px', border: '1px solid #fcd34d' }}>
-                  Verify / Approve all lots before adding to PO list
-                </span>
-              )}
-            </div>
-
-            {gateLots.length === 0 ? (
-              <div style={{ padding: '28px', textAlign: 'center', border: '1.5px dashed #ddd6fe', borderRadius: '12px', color: '#6b7280', fontSize: '13px', background: '#ffffff' }}>
-                Pick or enter Lot Numbers above to check eligibility, then click <strong>+ Add Eligible Lots to PO List</strong>.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: gateLots.length === 1 ? '1fr' : 'repeat(auto-fit, minmax(460px, 1fr))', gap: '10px' }}>
-                {gateLots.map((gl) => {
-                  const elig = gl.eligibility;
-                  const isOk = !gl.checking && elig && elig.isAllowed;
-                  const needsApp = !gl.checking && elig && !elig.isAllowed;
-                  return (
-                    <div
-                      key={gl.lotNo}
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '10px',
-                        border: isOk ? '1px solid #86efac' : needsApp ? '1px solid #fcd34d' : '1px solid #ddd6fe',
-                        background: isOk ? '#f0fdf4' : needsApp ? '#fffbeb' : '#ffffff'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ padding: '3px 9px', borderRadius: '6px', background: '#7c3aed', color: '#ffffff', fontWeight: '800', fontSize: '11.5px' }}>
-                            Lot #{gl.lotNo}
-                          </span>
-                          {gl.design && (
-                            <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a' }}>{gl.design.name}</span>
-                          )}
-                          {gl.checking && <span style={{ fontSize: '11.5px', color: '#7c3aed', fontWeight: '700' }}>Checking...</span>}
-                          {isOk && <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#15803d' }}>✓ Eligible</span>}
-                          {needsApp && (
-                            <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#92400e' }}>
-                              ⚠ Already Created: {elig.existingPoNumbers.join(', ')} (Approval Required)
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <button type="button" onClick={() => handleRecheckGateLot(gl.lotNo)} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Re-Check</button>
-                          <button type="button" onClick={() => setGateLots(prev => prev.filter(x => x.lotNo !== gl.lotNo))} style={{ padding: '3px 9px', borderRadius: '5px', border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>Remove</button>
-                        </div>
-                      </div>
-
-                      {needsApp && (
-                        <div style={{ marginTop: '8px' }}>
-                          {elig.latestPending ? (
-                            <div style={{ padding: '7px 10px', borderRadius: '6px', background: '#fef3c7', border: '1px solid #f59e0b', color: '#78350f', fontSize: '11.5px' }}>
-                              <strong>⏳ Pending:</strong> {elig.latestPending.requesterName || '—'} • {elig.latestPending.requesterRole || '—'} • {elig.latestPending.reason || '—'}
-                            </div>
-                          ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', background: '#fff', padding: '9px', borderRadius: '8px', border: '1px solid #fde68a' }}>
-                              <input
-                                type="text"
-                                placeholder="Approval Person Name *"
-                                value={gl.personName}
-                                onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, personName: e.target.value } : x))}
-                                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                              />
-                              <select
-                                value={gl.department}
-                                onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, department: e.target.value } : x))}
-                                style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}
-                              >
-                                <option value="Design">Design</option>
-                                <option value="Production">Production</option>
-                                <option value="Store">Store</option>
-                                <option value="Trims">Trims</option>
-                                <option value="Stitching">Stitching</option>
-                                <option value="Purchase">Purchase</option>
-                                <option value="Admin">Admin</option>
-                              </select>
-                              <div style={{ display: 'flex', gap: '6px', gridColumn: '1 / -1' }}>
-                                <input
-                                  type="text"
-                                  placeholder="Reason for extra PO *"
-                                  value={gl.reason}
-                                  onChange={e => setGateLots(prev => prev.map(x => x.lotNo === gl.lotNo ? { ...x, reason: e.target.value } : x))}
-                                  style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                                />
-                                <button
-                                  type="button"
-                                  disabled={gl.sending}
-                                  onClick={() => handleGateLotApprovalSubmit(gl.lotNo)}
-                                  style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#d97706', color: '#fff', fontSize: '12px', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                >
-                                  {gl.sending ? '...' : 'Request Approval'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          {gl.msg && <div style={{ marginTop: '4px', fontSize: '11.5px', fontWeight: '700', color: '#15803d' }}>{gl.msg}</div>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleProceedFromLotGate}
-            disabled={!canProceedFromLotGate}
-            style={{
-              width: '100%',
-              padding: '12px 18px',
-              borderRadius: '10px',
-              border: 'none',
-              background: canProceedFromLotGate ? 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)' : '#cbd5e1',
-              color: '#ffffff',
-              fontSize: '13.5px',
-              fontWeight: '800',
-              cursor: canProceedFromLotGate ? 'pointer' : 'not-allowed',
-              boxShadow: canProceedFromLotGate ? '0 4px 12px rgba(124, 58, 237, 0.25)' : 'none'
-            }}
-          >
-            + Add Eligible Lots to PO List ({gateLots.length}) →
-          </button>
-        </div>
-      ) : poViewMode === 'lot_po' && lotPoStep === 3 ? (
-        <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {/* Top Header Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #e9d5ff', paddingBottom: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setLotPoStep(2)}
-                style={{ padding: '7px 15px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
-              >
-                ← Back
-              </button>
-              <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '11.5px', fontWeight: '800' }}>
-                STEP 3 / 3 • SIGNATURES
-              </span>
-              <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
-                Enter Signatures & Confirm PO
-              </span>
-            </div>
-            <div style={{ fontSize: '12px', fontWeight: '700', color: '#6d28d9', background: '#f5f3ff', padding: '6px 12px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
-              Final Step — Ready to Generate & Save
-            </div>
-          </div>
-
-          {/* Full-Width 4-Card PO Summary Strip */}
-          <div className="lot-summary-strip">
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>PO Reference #</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{poNumber}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Supplier / Vendor</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{supplierName || '—'}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Line Items</span>
-              <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{rows.length} Item{rows.length > 1 ? 's' : ''}</span>
-            </div>
-            <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #c4b5fd', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '800', color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Grand Total</span>
-              <span style={{ fontSize: '16px', fontWeight: '900', color: '#4c1d95' }}>₹{fmtMoney(totals.grandTotal)}</span>
-            </div>
-          </div>
-
-          {/* Balanced 2-Column Main Content Covering Left & Right Space */}
-          <div className="lot-step3-grid">
-            {/* Left Card: Signatures & Authorizations */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
-                <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>✍️ Signatures & Authorizations</span>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#7c3aed' }}>* Required Fields</span>
-              </div>
-
-              <div className="lot-sig-fields-grid">
-                <div>
-                  <label className="FormLabel">Requisition Raised By *</label>
-                  <SmartDropdown
-                    value={requisitionRaisedBy}
-                    onChange={setRequisitionRaisedBy}
-                    options={savedRequisitionNames}
-                    placeholder="Search or type raiser name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Prepared By *</label>
-                  <SmartDropdown
-                    value={preparedBy}
-                    onChange={setPreparedBy}
-                    options={savedPreparedNames}
-                    placeholder="Search or type preparer name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Authorized By (Approved By) *</label>
-                  <SmartDropdown
-                    value={approvedBy}
-                    onChange={setApprovedBy}
-                    options={savedApprovedNames}
-                    placeholder="Search or type authorizer name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="FormLabel">Supervisor Name (Floor Incharge)</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    list="po-supervisor-suggestions"
-                    placeholder="Search or type supervisor name..."
-                    value={supervisorName}
-                    onChange={e => setSupervisorName(e.target.value)}
-                    style={{ borderRadius: '8px', height: '42px' }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Right Card: Schedule, Remarks & Confirm Actions */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
-                  <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>📅 Order Schedule & Remarks</span>
-                </div>
-
-                <div className="po-grid-2">
-                  <div>
-                    <label className="FormLabel">Order Date *</label>
-                    <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ height: '42px' }} required />
-                  </div>
-                  <div>
-                    <label className="FormLabel">Expected Date</label>
-                    <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ height: '42px' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="FormLabel">Remarks / Instructions</label>
-                  <textarea
-                    className="form-input"
-                    placeholder="Type optional PO terms, remarks..."
-                    value={remarks}
-                    onChange={e => setRemarks(e.target.value)}
-                    style={{ width: '100%', height: '84px', padding: '10px 12px', resize: 'vertical', borderRadius: '8px' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #f3e8ff' }}>
-                <button
-                  type="button"
-                  onClick={handleConfirmSubmit}
-                  disabled={isSubmitting}
-                  style={{ flex: 1, minWidth: '180px', height: '44px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '13.5px', fontWeight: '800', cursor: isSubmitting ? 'wait' : 'pointer', boxShadow: '0 4px 12px rgba(124, 58, 237, 0.25)' }}
-                >
-                  {isSubmitting ? 'Saving PO...' : '✓ Confirm & Save PO'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleDownloadPdfPreview}
-                  style={{ height: '44px', padding: '0 18px', borderRadius: '10px', fontSize: '12.5px', fontWeight: '700' }}
-                >
-                  <FileText size={14} /> PDF Preview
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (poViewMode === 'history' || poViewMode === 'report') ? (
-        <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
-
-          {/* Top Header & Export Action Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '16px', flexWrap: 'wrap' }}>
-            <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>📊 Purchase Order Entries & Master Report</span>
-              </h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                View complete PO entries with line item details, status tracking, person signatures audit, PDF black-border exports, and Excel formatting.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleExportPOReportPDF}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
-                title="Export Filtered PO Report to PDF with solid black cell borders"
-              >
-                <Download size={14} />
-                <span>Export PDF</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleExportPOReportCSV}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', borderColor: '#6ee7b7', backgroundColor: '#ecfdf5' }}
-                title="Export Filtered PO Report to Excel (CSV)"
-              >
-                <Download size={14} />
-                <span>Export Excel</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={fetchLivePOs}
-                disabled={loadingLivePOs}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700' }}
-                title="Refresh Live PO Records"
-              >
-                <RefreshCw size={14} className={loadingLivePOs ? 'spin' : ''} />
-                <span>{loadingLivePOs ? 'Refreshing...' : 'Refresh'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* KPI Summary Cards */}
-          {(() => {
-            const totalCount = filteredHistoryPOs.length;
-            const totalSum = filteredHistoryPOs.reduce((s, p) => s + (parseFloat(p.total) || 0), 0);
-            const pendingCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('pending')).length;
-            const completedCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('completed') || (p.status || '').toLowerCase().includes('received')).length;
-            const sentCount = filteredHistoryPOs.filter(p => !p.status || (p.status || '').toLowerCase().includes('sent')).length;
-
-            return (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Filtered POs</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>{totalCount}</div>
-                </div>
-
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Value</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>₹{fmtMoney(totalSum)}</div>
-                </div>
-
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--accent-color)', textTransform: 'uppercase' }}>Sent to Vendor</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>{sentCount}</div>
-                </div>
-
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#fef3c7', border: '1px solid #fde68a' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#b45309', textTransform: 'uppercase' }}>Pending Approval</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: '#b45309', marginTop: '2px' }}>{pendingCount}</div>
-                </div>
-
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#10b981', textTransform: 'uppercase' }}>Completed</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: '#10b981', marginTop: '2px' }}>{completedCount}</div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Filters Bar */}
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: 'var(--bg-secondary)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-            <select
-              className="FilterSelect"
-              value={poDateSort}
-              onChange={e => setPoDateSort(e.target.value)}
-              title="Sort Order (New / Old)"
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '700', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
-            >
-              <option value="newest">⚡ Newest First (New → Old)</option>
-              <option value="oldest">⏳ Oldest First (Old → New)</option>
-            </select>
-
-            <select
-              className="FilterSelect"
-              value={poDateFilter}
-              onChange={e => setPoDateFilter(e.target.value)}
-              title="Date Period Filter"
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
-            >
-              <option value="all">📅 All Dates</option>
-              <option value="today">📅 Today</option>
-              <option value="yesterday">📅 Yesterday</option>
-              <option value="last7">📅 Last 7 Days</option>
-              <option value="thisMonth">📅 This Month</option>
-              <option value="custom">📅 Custom Date Range...</option>
-            </select>
-
-            {poDateFilter === 'custom' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={poCustomStartDate}
-                  onChange={e => setPoCustomStartDate(e.target.value)}
-                  style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
-                  title="From Date"
-                />
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>to</span>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={poCustomEndDate}
-                  onChange={e => setPoCustomEndDate(e.target.value)}
-                  style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
-                  title="To Date"
-                />
-              </div>
-            )}
-
-            <select
-              className="FilterSelect"
-              value={poStatusFilter}
-              onChange={e => setPoStatusFilter(e.target.value)}
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)' }}
-            >
-              <option value="all">All Statuses</option>
-              <option value="pending approval">⏳ Pending Approval</option>
-              <option value="completed">✔ Completed</option>
-              <option value="partially received">📦 Partial Inward</option>
-              <option value="sent to vendor">Sent to Vendor</option>
-            </select>
-
-            {(() => {
-              const targetList = livePOs.length > 0 ? livePOs : (pos || []);
-              const matSet = new Set(backendMaterialsList);
-              targetList.forEach(po => {
-                if (po.items) {
-                  try {
-                    const itms = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
-                    if (Array.isArray(itms)) {
-                      itms.forEach(i => {
-                        const n = (i.name || i.description || i.item || '').trim();
-                        if (n) matSet.add(n);
-                      });
-                    }
-                  } catch (_) { }
-                }
-              });
-              const uniqueMats = Array.from(matSet).filter(Boolean).sort();
-
-              return (
-                <select
-                  className="FilterSelect"
-                  value={poMaterialFilter}
-                  onChange={e => setPoMaterialFilter(e.target.value)}
-                  style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', maxWidth: '180px' }}
-                >
-                  <option value="all">🧵 All Materials</option>
-                  {uniqueMats.map(mat => (
-                    <option key={mat} value={mat}>{mat}</option>
-                  ))}
-                </select>
-              );
-            })()}
-
-            <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-              <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
-                <Search size={16} />
-              </span>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Search PO #, Vendor, Material, Raised By..."
-                value={poSearchQuery}
-                onChange={e => setPoSearchQuery(e.target.value)}
-                style={{ paddingLeft: '36px', width: '100%', borderRadius: '8px', height: '38px', backgroundColor: 'var(--bg-primary)' }}
-              />
-            </div>
-          </div>
-
-          {/* Main Master Table */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1.5px solid var(--border-color)', color: 'var(--text-muted)', textAlign: 'left', fontWeight: '800' }}>
-                  <th style={{ padding: '12px 10px' }}>PO Reference</th>
-                  <th style={{ padding: '12px 10px' }}>Date Issued</th>
-                  <th style={{ padding: '12px 10px' }}>Vendor / Supplier</th>
-                  <th style={{ padding: '12px 10px' }}>Item Breakdown & Dept</th>
-                  <th style={{ padding: '12px 10px', textAlign: 'right' }}>Total Value</th>
-                  <th style={{ padding: '12px 10px', textAlign: 'center' }}>Status</th>
-                  <th style={{ padding: '12px 10px', textAlign: 'left', minWidth: '175px' }}>Scanning Details</th>
-                  <th style={{ padding: '12px 10px', textAlign: 'left' }}>Person Signatures</th>
-                  <th style={{ padding: '12px 10px', textAlign: 'center' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredHistoryPOs.length === 0 ? (
-                  <tr>
-                    <td colSpan="9" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      <div style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)', marginBottom: '4px' }}>No Purchase Order records found</div>
-                      <div style={{ fontSize: '11.5px' }}>No purchase orders match your filter criteria or search query.</div>
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedHistoryPOs.map(po => {
-                    const isPendingApproval = po.status === 'Pending Approval';
-                    let poItems = [];
-                    if (po.items) {
-                      try {
-                        poItems = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
-                      } catch (_) { }
-                    }
-
-                    return (
-                      <tr key={po.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s' }}>
-                        <td style={{ padding: '12px 10px', fontWeight: '700', color: 'var(--accent-color)' }}>
-                          <div>{po.poNumber}</div>
-                          {po.designName && po.designName !== 'Custom PO' ? (
-                            <span className="badge" style={{ backgroundColor: 'var(--accent-light)', color: 'var(--accent-color)', fontWeight: '700', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', marginTop: '2px', display: 'inline-block' }}>
-                              {po.designName}
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontStyle: 'italic' }}>General PO</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 10px', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                          <div>{po.date || 'N/A'}</div>
-                          {po.deliveryDate && (
-                            <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>Exp: {po.deliveryDate}</div>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 10px', fontWeight: '600', color: 'var(--text-main)' }}>
-                          {po.vendorName || 'N/A'}
-                        </td>
-                        <td style={{ padding: '12px 10px' }}>
-                          {Array.isArray(poItems) && poItems.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '100px', overflowY: 'auto' }}>
-                              {poItems.map((itm, iIdx) => (
-                                <div key={iIdx} style={{ fontSize: '11px', display: 'flex', gap: '6px', alignItems: 'center' }}>
-                                  <span style={{ background: 'var(--bg-secondary)', padding: '1px 5px', borderRadius: '4px', fontSize: '10px', fontWeight: '700', color: 'var(--text-muted)' }}>
-                                    {itm.department || itm.dept || 'Trims'}
-                                  </span>
-                                  <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>{itm.name || itm.description || itm.item}</span>
-                                  <span style={{ color: 'var(--accent-color)', fontWeight: '700' }}>({itm.qty || itm.quantity} {itm.unit || itm.uom || 'PCS'})</span>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>{po.designName || 'N/A'}</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '800', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
-                          {currencySymbol}{fmtMoney(po.total)}
-                        </td>
-                        <td style={{ padding: '12px 10px', textAlign: 'center' }}>
-                          <span style={{
-                            padding: '4px 10px', borderRadius: '20px', fontSize: '10.5px', fontWeight: '800',
-                            backgroundColor:
-                              isPendingApproval
-                                ? '#fef3c7'
-                                : (po.status === 'Completed' || po.status === 'Received Done'
-                                  ? 'rgba(16, 185, 129, 0.12)'
-                                  : po.status === 'Partially Received'
-                                    ? 'rgba(245, 158, 11, 0.12)'
-                                    : 'rgba(99, 102, 241, 0.12)'),
-                            color:
-                              isPendingApproval
-                                ? '#b45309'
-                                : (po.status === 'Completed' || po.status === 'Received Done'
-                                  ? '#10b981'
-                                  : po.status === 'Partially Received'
-                                    ? '#f59e0b'
-                                    : 'var(--accent-color)'),
-                            border: isPendingApproval ? '1px solid #fde68a' : 'none'
-                          }}>
-                            {isPendingApproval ? '⏳ Pending Approval' : (po.status || 'Sent to Vendor')}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 10px', fontSize: '11px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            {[
-                              { label: 'Gate', val: po.gate_scanned, at: po.gate_scanned_at },
-                              { label: 'Material', val: po.material_scanned, at: po.material_scanned_at },
-                              { label: 'Store', val: po.store_scanned, at: po.store_scanned_at }
-                            ].map((st) => {
-                              const done = Boolean(st.val && String(st.val).trim() !== '');
-                              let formattedAt = '';
-                              if (st.at) {
-                                const dt = new Date(String(st.at).replace(' ', 'T'));
-                                formattedAt = !isNaN(dt.getTime())
-                                  ? `${dt.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                  : String(st.at).slice(0, 16);
-                              }
-                              return (
-                                <div key={st.label} style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                                  <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                    padding: '2px 7px',
-                                    borderRadius: '10px',
-                                    fontSize: '10px',
-                                    fontWeight: '700',
-                                    backgroundColor: done ? '#dcfce7' : '#fef3c7',
-                                    color: done ? '#166534' : '#92400e',
-                                    border: `1px solid ${done ? '#bbf7d0' : '#fde68a'}`,
-                                    whiteSpace: 'nowrap'
-                                  }}>
-                                    {done ? '✓' : '•'} {st.label}: {done ? st.val : 'Pending'}
-                                  </span>
-                                  {done && formattedAt && (
-                                    <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{formattedAt}</span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                            {(() => {
-                              const doneCount = [po.gate_scanned, po.material_scanned, po.store_scanned].filter(v => v && String(v).trim() !== '').length;
-                              const recStatus = doneCount === 3 || (po.totalOrdered > 0 && po.totalReceived >= po.totalOrdered)
-                                ? 'Full Received'
-                                : doneCount > 0 || (po.totalReceived > 0)
-                                  ? 'Partial'
-                                  : 'Pending';
-                              const latestAt = po.store_scanned_at || po.material_scanned_at || po.gate_scanned_at || '';
-                              let latestFormatted = '';
-                              if (latestAt) {
-                                const dt = new Date(String(latestAt).replace(' ', 'T'));
-                                latestFormatted = !isNaN(dt.getTime())
-                                  ? `${dt.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })} ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                  : String(latestAt).slice(0, 16);
-                              }
-                              const recStyle = recStatus === 'Full Received'
-                                ? { bg: '#dcfce7', color: '#15803d', border: '#86efac' }
-                                : recStatus === 'Partial'
-                                  ? { bg: '#fef3c7', color: '#b45309', border: '#fcd34d' }
-                                  : null;
-                              return recStyle ? (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '2px' }}>
-                                  <span style={{
-                                    padding: '2px 7px',
-                                    borderRadius: '10px',
-                                    fontSize: '10px',
-                                    fontWeight: '800',
-                                    backgroundColor: recStyle.bg,
-                                    color: recStyle.color,
-                                    border: `1px solid ${recStyle.border}`,
-                                    whiteSpace: 'nowrap'
-                                  }}>
-                                    {recStatus} ({doneCount}/3)
-                                  </span>
-                                  {latestFormatted && (
-                                    <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{latestFormatted}</span>
-                                  )}
-                                </div>
-                              ) : null;
-                            })()}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenScanModal(po)}
-                              style={{
-                                alignSelf: 'flex-start',
-                                marginTop: '2px',
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                border: '1px solid #cbd5e1',
-                                background: 'var(--bg-secondary)',
-                                color: 'var(--accent-color)',
-                                fontSize: '10px',
-                                fontWeight: '700',
-                                cursor: 'pointer'
-                              }}
-                              title="Update Gate / Material / Store scanning details"
-                            >
-                              Update Scans
-                            </button>
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px 10px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            {(po.supervisorName || po.supervisor || po.Supervisor) && (
-                              <div><strong style={{ color: '#4f46e5' }}>Supervisor:</strong> {po.supervisorName || po.supervisor || po.Supervisor}</div>
-                            )}
-                            <div><strong style={{ color: 'var(--text-main)' }}>Raised:</strong> {po.requisitionRaisedBy || '—'}</div>
-                            <div><strong style={{ color: 'var(--text-main)' }}>Prep:</strong> {po.preparedBy || '—'}</div>
-                            <div><strong style={{ color: 'var(--text-main)' }}>App:</strong> {po.approvedBy || '—'}</div>
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px 10px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleLoadPOFromHistory(po.poNumber)}
-                              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', height: '26px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                              title="Load PO details into active editor"
-                            >
-                              <PlusCircle size={12} /> Load
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => handleDownloadPOFromHistory(po)}
-                              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', height: '26px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                              title="Download Purchase Order PDF"
-                            >
-                              <Download size={12} /> PDF
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+            {/* Paper Metadata Grid */}
+            <div className="paper-metadata-block">
+              <div className="paper-meta-col">
+                <div><strong>Order Date:</strong> {orderDate} {orderTime}</div>
+                {expectedDate && <div><strong>Expected:</strong> {expectedDate} {expectedTime}</div>}
+                {leadHuman && <div><strong>Lead Time:</strong> {leadHuman}</div>}
+                {supervisorName && <div><strong>Supervisor:</strong> {supervisorName}</div>}
+                {selectedDesignId && (
+                  <div><strong>Lot No:</strong> Lot #{matchedDesign?.id || selectedDesignId} {matchedDesign?.name ? `(${matchedDesign.name})` : ''}</div>
                 )}
-              </tbody>
-            </table>
-          </div>
-          <PaginationBar
-            page={poHistoryPage}
-            setPage={setPoHistoryPage}
-            rpp={poHistoryRpp}
-            setRpp={setPoHistoryRpp}
-            totalItems={filteredHistoryPOs.length}
-            rppOptions={[5, 10, 20, 50, 100]}
-          />
-        </div>
-      ) : poViewMode === 'itemcode' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {/* Item Code Generator Panel */}
-          <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
-            <div style={{ marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Award size={20} style={{ color: 'var(--accent-color)' }} />
-                <span>Generate New Item Code</span>
-              </h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                Fill in item name, brand, style, and category to automatically generate a unique, standardized item code stored in system database.
-              </p>
+              </div>
+              <div className="paper-meta-col" style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '20px' }}>
+                <div><strong>Supplier:</strong> {supplierName || 'N/A'}</div>
+                {/* {supplierAddress && <div><strong>Address:</strong> {supplierAddress}</div>}
+                    {supplierPhone && <div><strong>Contact:</strong> {supplierPhone}</div>} */}
+              </div>
             </div>
-
-            <form onSubmit={handleCreateItemCode} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'end' }}>
-              <div>
-                <label className="FormLabel">Item Name *</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Metallic Zipper 5#, Satin Label..."
-                  value={icItemName}
-                  onChange={e => setIcItemName(e.target.value)}
-                  style={{ width: '100%', borderRadius: '8px', height: '40px' }}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel">Brand Name</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Brooks Brothers, StitchPro..."
-                  value={icBrand}
-                  onChange={e => setIcBrand(e.target.value)}
-                  style={{ width: '100%', borderRadius: '8px', height: '40px' }}
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel">Style / Style No.</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. SS26-001, Formal Shirt..."
-                  value={icStyle}
-                  onChange={e => setIcStyle(e.target.value)}
-                  style={{ width: '100%', borderRadius: '8px', height: '40px' }}
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel">Category / Dept *</label>
-                <select
-                  className="FilterSelect"
-                  value={icCategory}
-                  onChange={e => setIcCategory(e.target.value)}
-                  style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px', padding: '0 10px', fontWeight: '600' }}
-                >
-                  {departments.map(d => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="FormLabel">UOM (Unit of Measure)</label>
-                <select
-                  className="FilterSelect"
-                  value={icUom}
-                  onChange={e => setIcUom(e.target.value)}
-                  style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px', padding: '0 10px', fontWeight: '600' }}
-                >
-                  {UOM_OPTIONS.slice(0, 15).map(u => (
-                    <option key={u} value={u}>{u}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="FormLabel">Default Rate (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  className="form-input"
-                  placeholder="0.00"
-                  value={icRate}
-                  onChange={e => setIcRate(e.target.value)}
-                  style={{ width: '100%', borderRadius: '8px', height: '40px' }}
-                />
-              </div>
-
-              <div style={{ gridColumn: '1 / -1', marginTop: '4px' }}>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ height: '42px', padding: '0 24px', borderRadius: '10px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}
-                >
-                  <PlusCircle size={18} />
-                  <span>Create Item Code</span>
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* Master Report of Item Codes */}
-          <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '16px', flexWrap: 'wrap' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span>📋 System Item Codes Master Report</span>
-                </h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                  View, filter, export, and load all registered system item codes.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleExportItemCodeReportPDF}
-                  style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
-                  title="Export Item Codes to PDF Report"
-                >
-                  <Download size={14} />
-                  <span>Export PDF</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleExportItemCodeReportCSV}
-                  style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', borderColor: '#6ee7b7', backgroundColor: '#ecfdf5' }}
-                  title="Export Item Codes to Excel/CSV"
-                >
-                  <Download size={14} />
-                  <span>Export Excel</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={fetchItemCodes}
-                  disabled={loadingItemCodes}
-                  style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700' }}
-                >
-                  <RefreshCw size={14} className={loadingItemCodes ? 'spin' : ''} />
-                  <span>Refresh</span>
-                </button>
+            {/* Toggle controls paper options */}
+            <div className="paper-toggles-bar print-hide" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', background: 'var(--bg-primary, #f8fafc)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color, #e2e8f0)' }}>
+              <span style={{ fontSize: '12px', fontWeight: '800', color: 'var(--accent-color, #6366f1)', textTransform: 'none', letterSpacing: 'normal' }}>Po Item Mapping</span>
+              <div style={{ display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {(poViewMode === 'lot_po' || poMode !== 'normal') && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
+                    <input type="checkbox" checked={lotNoEnabled} onChange={e => {
+                      const checked = e.target.checked;
+                      setLotNoEnabled(checked);
+                      if (checked && selectedDesignId) {
+                        setRows(prev => prev.map(r => ({ ...r, lotNo: r.lotNo || String(matchedDesign?.id || selectedDesignId) })));
+                      }
+                    }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
+                    Lot No
+                  </label>
+                )}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
+                  <input type="checkbox" checked={brandEnabled} onChange={e => {
+                    const checked = e.target.checked;
+                    setBrandEnabled(checked);
+                    setLocalStorageItem(LOCAL_STORAGE_KEYS.BRAND_ENABLED, checked);
+                    if (checked && matchedDesign?.brand) {
+                      setRows(prev => prev.map(r => ({ ...r, brand: r.brand || matchedDesign.brand })));
+                    }
+                  }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
+                  Brand
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
+                  <input type="checkbox" checked={shadeEnabled} onChange={e => {
+                    setShadeEnabled(e.target.checked);
+                    setLocalStorageItem(LOCAL_STORAGE_KEYS.SHADE_ENABLED, e.target.checked);
+                  }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
+                  Shade
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', color: 'var(--text-main, #0f172a)', margin: 0 }}>
+                  <input type="checkbox" checked={gstEnabled} onChange={e => {
+                    setGstEnabled(e.target.checked);
+                    setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_ENABLED, e.target.checked);
+                  }} style={{ width: '14px', height: '14px', cursor: 'pointer' }} />
+                  Tax (GST)
+                </label>
+                {gstEnabled && (
+                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '3px' }}>
+                      {[12, 18, 28].map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          className={`preset-pill ${gstPercentage === p ? 'active' : ''}`}
+                          onClick={() => {
+                            setGstPercentage(p);
+                            setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_PERCENTAGE, p);
+                          }}
+                          style={{
+                            padding: '2px 8px', fontSize: '10px', borderRadius: '10px', height: '22px', border: '1px solid var(--border-color)', cursor: 'pointer',
+                            background: gstPercentage === p ? 'var(--accent-color, #6366f1)' : 'var(--bg-primary, #ffffff)',
+                            color: gstPercentage === p ? '#ffffff' : 'var(--text-muted, #64748b)',
+                            fontWeight: '700', display: 'flex', alignItems: 'center', transition: 'all 0.15s'
+                          }}
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                      <input
+                        type="number"
+                        value={![12, 18, 28].includes(gstPercentage) ? gstPercentage : ''}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          const p = isNaN(val) ? 0 : val;
+                          setGstPercentage(p);
+                          setLocalStorageItem(LOCAL_STORAGE_KEYS.GST_PERCENTAGE, p);
+                        }}
+                        placeholder="Custom"
+                        style={{
+                          width: '68px',
+                          height: '22px',
+                          padding: '2px 6px',
+                          fontSize: '11px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-color)',
+                          textAlign: 'center',
+                          background: 'var(--bg-secondary)',
+                          color: 'var(--text-main)'
+                        }}
+                      />
+                      <span style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted)' }}>%</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Filter Bar */}
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: 'var(--bg-secondary)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-              <select
-                className="FilterSelect"
-                value={icCategoryFilter}
-                onChange={e => setIcCategoryFilter(e.target.value)}
-                style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', minWidth: '150px' }}
-              >
-                <option value="all">📁 All Categories</option>
-                {departments.map(d => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-
-              <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-                <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
-                  <Search size={16} />
-                </span>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Search by Item Code, Name, Brand, Style..."
-                  value={icSearchQuery}
-                  onChange={e => setIcSearchQuery(e.target.value)}
-                  style={{ paddingLeft: '36px', width: '100%', borderRadius: '8px', height: '38px', backgroundColor: 'var(--bg-primary)' }}
-                />
-              </div>
-            </div>
-
-            {/* Table */}
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            {/* Paper Items Table */}
+            <datalist id="po-row-lots-list">
+              {approvedDesigns.map(d => (
+                <option key={d.id} value={d.id}>Lot #{d.id} - {d.name}</option>
+              ))}
+            </datalist>
+            <div className="custom-table-container">
+              <table className="custom-table" style={{ background: 'transparent' }}>
                 <thead>
-                  <tr style={{ borderBottom: '1.5px solid var(--border-color)', color: 'var(--text-muted)', textAlign: 'left', fontWeight: '800' }}>
-                    <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }}>#</th>
-                    <th style={{ padding: '12px 10px' }}>Item Code</th>
-                    <th style={{ padding: '12px 10px' }}>Item Name</th>
-                    <th style={{ padding: '12px 10px' }}>Brand</th>
-                    <th style={{ padding: '12px 10px' }}>Style No.</th>
-                    <th style={{ padding: '12px 10px' }}>Category</th>
-                    <th style={{ padding: '12px 10px', textAlign: 'center' }}>UOM</th>
-                    <th style={{ padding: '12px 10px', textAlign: 'right' }}>Rate (₹)</th>
-                    <th style={{ padding: '12px 10px', textAlign: 'center' }}>Actions</th>
+                  <tr>
+                    <th style={{ width: '38px', textAlign: 'center' }}>#</th>
+                    {(poViewMode === 'lot_po' || poMode !== 'normal') && lotNoEnabled && <th style={{ width: '125px' }}>Lot No</th>}
+                    <th style={{ width: '145px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                        <span>Item Name *</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTargetRowForDept(null);
+                            setNewDeptInput("");
+                            setShowAddDeptDialog(true);
+                          }}
+                          style={{
+                            background: 'var(--accent-light, #e0e7ff)',
+                            color: 'var(--accent-color, #4f46e5)',
+                            border: 'none',
+                            borderRadius: '4px',
+                            padding: '2px 6px',
+                            fontSize: '10px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '2px'
+                          }}
+                          title="Add custom item name"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    </th>
+                    <th>Description *</th>
+                    {brandEnabled && <th style={{ width: '120px' }}>Brand</th>}
+                    {shadeEnabled && <th style={{ width: '120px' }}>Shade</th>}
+                    <th style={{ width: '90px', textAlign: 'center' }}>UOM *</th>
+                    <th style={{ width: '85px', textAlign: 'right' }}>Qty *</th>
+                    <th style={{ width: '90px', textAlign: 'right' }}>Rate (₹)</th>
+                    <th style={{ width: '95px', textAlign: 'right' }}>Amount</th>
+                    <th style={{ width: '36px', textAlign: 'center' }}></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItemCodes.length === 0 ? (
-                    <tr>
-                      <td colSpan="9" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        <div style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)', marginBottom: '4px' }}>No Item Codes registered</div>
-                        <div style={{ fontSize: '11.5px' }}>Use the form above to generate your first item code!</div>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredItemCodes.map((ic, idx) => (
-                      <tr key={ic.id || idx} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s' }}>
-                        <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>{idx + 1}</td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <span style={{ background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', padding: '3px 8px', borderRadius: '6px', fontWeight: '800', fontSize: '12px' }}>
-                            {ic.item_code}
-                          </span>
+                  {rows.map((row, idx) => {
+                    const rowAmt = (+row.qty || 0) * (+row.rate || 0);
+                    let dropdownOptions;
+                    const designItems = (designs || []).flatMap(d => d.bom || []);
+
+                    if (row.department) {
+                      const deptLower = row.department.toLowerCase().trim();
+                      const sheetItems = itemsByDept[row.department] || [];
+                      const bomItems = designItems
+                        .filter(item => (item.category || 'Trims').toLowerCase().trim() === deptLower)
+                        .map(item => item.name);
+                      const catItems = (materials || [])
+                        .filter(m => (m.category || 'Trims').toLowerCase().trim() === deptLower)
+                        .map(m => m.name);
+                      dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
+                    } else {
+                      const sheetItems = sheetRows.map(r => r.item).filter(Boolean);
+                      const bomItems = designItems.map(item => item.name);
+                      const catItems = (materials || []).map(m => m.name);
+                      dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
+                    }
+
+                    const cleanDropdownOptions = Array.from(new Set(dropdownOptions.filter(Boolean)));
+                    const finalOptions = Array.from(new Set([...cleanDropdownOptions, ...savedDescriptions])).sort((a, b) => a.localeCompare(b));
+
+                    return (
+                      <tr key={idx}>
+                        <td style={{ textAlign: 'center', fontWeight: '600', color: 'var(--text-muted)', padding: '8px' }}>{idx + 1}</td>
+                        {(poViewMode === 'lot_po' || poMode !== 'normal') && lotNoEnabled && (
+                          <td style={{ padding: '8px' }}>
+                            <input
+                              type="text"
+                              className="form-input"
+                              list="po-row-lots-list"
+                              placeholder="Lot No..."
+                              value={row.lotNo || ''}
+                              onChange={e => {
+                                const val = e.target.value;
+                                const nextRow = { ...row, lotNo: val };
+                                updateRow(idx, { lotNo: val });
+                                scheduleRowDupCheck(idx, nextRow, false);
+                              }}
+                              onBlur={e => {
+                                checkRowDuplicateAndAlert(idx, { ...row, lotNo: e.target.value });
+                              }}
+                              style={{ padding: '4px 8px', fontSize: '12px', height: '32px', width: '100%', boxSizing: 'border-box', borderColor: duplicatePoRowMatches.byRowIdx.has(idx) ? '#ef4444' : undefined }}
+                            />
+                            {duplicatePoRowMatches.byRowIdx.has(idx) && (
+                              <div style={{ marginTop: '2px', fontSize: '10px', fontWeight: '800', color: '#b91c1c' }}>
+                                ⚠ Already Created
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        <td style={{ padding: '8px' }}>
+                          <select
+                            value={row.department}
+                            onChange={e => {
+                              const newDept = e.target.value;
+                              if (newDept === '__ADD_NEW__') {
+                                setTargetRowForDept(idx);
+                                setNewDeptInput("");
+                                setShowAddDeptDialog(true);
+                                return;
+                              }
+                              const nextRow = { ...row, department: newDept };
+                              updateRow(idx, { department: newDept });
+                              scheduleRowDupCheck(idx, nextRow, true);
+                            }}
+                            style={{ padding: '4px 6px', fontSize: '12px', width: '100%', borderRadius: '6px', border: duplicatePoRowMatches.byRowIdx.has(idx) ? '1.5px solid #ef4444' : '1px solid var(--border-color)' }}
+                          >
+                            <option value="">Item Name</option>
+                            {departments.map(d => (
+                              <option key={d} value={d}>{d}</option>
+                            ))}
+                            <option value="__ADD_NEW__" style={{ fontWeight: 'bold', color: 'var(--accent-color, #6366f1)' }}>
+                              + Add New Item Name...
+                            </option>
+                          </select>
                         </td>
-                        <td style={{ padding: '12px 10px', fontWeight: '700', color: 'var(--text-main)' }}>{ic.item_name}</td>
-                        <td style={{ padding: '12px 10px', color: 'var(--text-main)' }}>{ic.brand || 'General'}</td>
-                        <td style={{ padding: '12px 10px', color: 'var(--text-muted)' }}>{ic.style || 'N/A'}</td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <span style={{ background: 'var(--bg-secondary)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: '600' }}>
-                            {ic.category}
-                          </span>
+                        <td style={{ padding: '8px' }}>
+                          <SmartDropdown
+                            value={row.description}
+                            onChange={val => {
+                              const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(val).toLowerCase().trim());
+                              const extraUpdate = {};
+                              if (matchedRow && matchedRow.dept) {
+                                extraUpdate.department = matchedRow.dept;
+                              }
+                              const nextRow = { ...row, description: val, ...extraUpdate };
+                              updateRow(idx, { description: val, ...extraUpdate });
+                              saveDescriptionWithDebounce(val);
+                              scheduleRowDupCheck(idx, nextRow, false);
+                            }}
+                            options={finalOptions}
+                            placeholder="Type item..."
+                            localStorageKey={LOCAL_STORAGE_KEYS.DESCRIPTIONS}
+                            onSaveToLocalStorage={() => setSavedDescriptions(getLocalStorageItem(LOCAL_STORAGE_KEYS.DESCRIPTIONS, []))}
+                            required
+                          />
+                          {duplicatePoRowMatches.byRowIdx.has(idx) && (
+                            <div style={{ marginTop: '3px', fontSize: '10.5px', fontWeight: '800', color: '#b91c1c' }}>
+                              ⚠ Already Created ({duplicatePoRowMatches.byRowIdx.get(idx).existingPoNumbers.join(', ')})
+                            </div>
+                          )}
                         </td>
-                        <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>{ic.uom || 'PCS'}</td>
-                        <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>₹{fmtMoney(ic.rate || 0)}</td>
-                        <td style={{ padding: '12px 10px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleUseItemCodeInPO(ic)}
-                              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', height: '26px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                              title="Add item directly into active PO editor"
-                            >
-                              <PlusCircle size={12} /> Use in PO
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => handleDeleteItemCode(ic.id, ic.item_code)}
-                              style={{ padding: '4px 6px', borderRadius: '6px', color: 'var(--danger)', height: '26px' }}
-                              title="Delete Item Code"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+                        {brandEnabled && (
+                          <td style={{ padding: '8px' }}>
+                            <SmartDropdown
+                              value={row.brand}
+                              onChange={val => {
+                                updateRow(idx, { brand: val });
+                                saveBrandWithDebounce(val);
+                              }}
+                              options={allBrandOptions}
+                              placeholder={matchedDesign?.brand || "Brand"}
+                              localStorageKey={LOCAL_STORAGE_KEYS.BRANDS}
+                              onSaveToLocalStorage={() => setSavedBrands(getLocalStorageItem(LOCAL_STORAGE_KEYS.BRANDS, []))}
+                            />
+                          </td>
+                        )}
+                        {shadeEnabled && (
+                          <td style={{ padding: '8px' }}>
+                            <SmartDropdown
+                              value={row.shade}
+                              onChange={val => {
+                                updateRow(idx, { shade: val });
+                                saveShadeWithDebounce(val);
+                              }}
+                              options={savedShades}
+                              placeholder="Color"
+                              localStorageKey={LOCAL_STORAGE_KEYS.SHADES}
+                              onSaveToLocalStorage={() => setSavedShades(getLocalStorageItem(LOCAL_STORAGE_KEYS.SHADES, []))}
+                            />
+                          </td>
+                        )}
+                        <td style={{ padding: '8px' }}>
+                          <select
+                            value={row.uom}
+                            onChange={e => updateRow(idx, { uom: e.target.value })}
+                            style={{ padding: '4px 6px', fontSize: '12px' }}
+                          >
+                            <option value="">UOM</option>
+                            {UOM_OPTIONS.map(u => (
+                              <option key={u} value={u}>{u}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          <input
+                            type="number"
+                            value={row.qty || ""}
+                            onChange={e => updateRow(idx, { qty: parseFloat(e.target.value) || 0 })}
+                            style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
+                            placeholder="0"
+                            min="0"
+                            required
+                          />
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          <input
+                            type="number"
+                            value={row.rate || ""}
+                            onChange={e => updateRow(idx, { rate: parseFloat(e.target.value) || 0 })}
+                            style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
+                            placeholder="0.00"
+                            min="0"
+                          />
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--text-main)', fontSize: '12px', padding: '8px' }}>
+                          ₹{fmtMoney(rowAmt)}
+                        </td>
+                        <td style={{ textAlign: 'center', padding: '8px' }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => removeRow(idx)}
+                            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </td>
                       </tr>
-                    ))
-                  )}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+
+            <button
+              className="btn btn-secondary"
+              onClick={addRow}
+              style={{ border: '1.5px dashed var(--border-color)', background: 'none', width: '100%', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--accent-color)', marginTop: '10px', borderRadius: '8px', fontSize: '12px' }}
+            >
+              <PlusCircle size={14} /> Add New PO Item
+            </button>
           </div>
-        </div>
-      ) : null}
 
-      {/* MODAL: Created Item Code Popup Window */}
-      {createdItemCodePopup && (
-        <div className="modal-overlay">
-          <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '20px', padding: '24px', textAlign: 'center' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <span style={{ fontSize: '12px', fontWeight: '800', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                🎉 Item Code Generated
-              </span>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => setCreatedItemCodePopup(null)}
-                style={{ borderRadius: '50%', padding: '6px' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
+          <div>
+            {/* Calculations & Signatures footer inside paper */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', borderTop: '2px solid var(--text-main)', paddingTop: '14px', marginTop: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', borderBottom: '1px dashed var(--border-color)' }}>
+                  <span>Subtotal:</span>
+                  <strong>₹{fmtMoney(totals.sub)}</strong>
+                </div>
+                {gstEnabled && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', borderBottom: '1px dashed var(--border-color)' }}>
+                    <span>GST ({gstPercentage}%):</span>
+                    <strong>₹{fmtMoney(totals.gstAmount)}</strong>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '15px', color: 'var(--accent-color)' }}>
+                  <span>Grand Total:</span>
+                  <strong style={{ fontSize: '17px', fontWeight: '800' }}>₹{fmtMoney(totals.grandTotal)}</strong>
+                </div>
+              </div>
 
-            <div style={{ background: 'var(--accent-light, #e0e7ff)', borderRadius: '16px', padding: '16px', marginBottom: '16px', border: '1.5px solid var(--accent-color, #6366f1)' }}>
-              <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>GENERATED ITEM CODE</div>
-              <div style={{ fontSize: '24px', fontWeight: '900', color: 'var(--accent-color)', letterSpacing: '0.04em' }}>
-                {createdItemCodePopup.item_code}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', justifyContent: 'center' }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    if (duplicatePoRowMatches.list.length > 0) {
+                      const summary = duplicatePoRowMatches.list
+                        .map(d => `• Lot #${d.lotNo} + "${d.materialName}" (${d.existingPoNumbers.join(', ')})`)
+                        .join('\n');
+                      return alert(`Already Created!\n\nA PO already exists for:\n${summary}`);
+                    }
+                    if (poViewMode === 'lot_po') {
+                      setLotPoStep(3);
+                    } else {
+                      setShowSupervisorDialog(true);
+                    }
+                  }}
+                  disabled={isSubmitting || duplicatePoRowMatches.list.length > 0}
+                  style={{
+                    width: '100%',
+                    height: '40px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    fontSize: '13px',
+                    borderRadius: '8px',
+                    background: poViewMode === 'lot_po' ? 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)' : undefined,
+                    opacity: duplicatePoRowMatches.list.length > 0 ? 0.55 : 1,
+                    cursor: duplicatePoRowMatches.list.length > 0 ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {isSubmitting
+                    ? 'Saving PO...'
+                    : duplicatePoRowMatches.list.length > 0
+                      ? 'Already Created (Duplicate Lot + Item)'
+                      : poViewMode === 'lot_po'
+                        ? 'Confirm & Next: Signatures →'
+                        : <><CheckCircle size={16} /> Confirm & Save PO</>}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={handleDownloadPdfPreview}
+                  style={{ width: '100%', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '12px', borderRadius: '8px' }}
+                >
+                  <FileText size={14} /> PDF Preview
+                </button>
               </div>
             </div>
 
-            {createdItemCodePopup.qrDataUrl && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-                <img src={createdItemCodePopup.qrDataUrl} alt="Item Code Barcode" style={{ width: '150px', height: '150px', borderRadius: '12px', border: '1px solid var(--border-color)', padding: '6px', background: '#fff' }} />
+            {/* Dynamic signatures drawn on paper */}
+            <div className="paper-signatures">
+              <div className="sig-box">
+                <div>Raised By:</div>
+                <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{requisitionRaisedBy || '________'}</div>
+                <div className="sig-line"></div>
+                <div>Signature & Date</div>
               </div>
-            )}
-
-            <div style={{ background: 'var(--bg-secondary)', padding: '12px', borderRadius: '12px', textAlign: 'left', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px', border: '1px solid var(--border-color)' }}>
-              <div><strong>Item Name:</strong> {createdItemCodePopup.item_name}</div>
-              <div><strong>Brand:</strong> {createdItemCodePopup.brand}</div>
-              <div><strong>Style:</strong> {createdItemCodePopup.style}</div>
-              <div><strong>Category / Dept:</strong> {createdItemCodePopup.category}</div>
-              <div><strong>UOM / Rate:</strong> {createdItemCodePopup.uom} (₹{fmtMoney(createdItemCodePopup.rate)})</div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  navigator.clipboard.writeText(createdItemCodePopup.item_code);
-                  setCopyFeedback(true);
-                  setTimeout(() => setCopyFeedback(false), 2000);
-                }}
-                style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              >
-                {copyFeedback ? <Check size={16} /> : <FileText size={16} />}
-                <span>{copyFeedback ? 'Copied!' : 'Copy Code'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  handleUseItemCodeInPO(createdItemCodePopup);
-                  setCreatedItemCodePopup(null);
-                }}
-                style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              >
-                <PlusCircle size={16} />
-                <span>Use in PO</span>
-              </button>
+              <div className="sig-box">
+                <div>Prepared By:</div>
+                <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{preparedBy || '________'}</div>
+                <div className="sig-line"></div>
+                <div>Signature & Date</div>
+              </div>
+              <div className="sig-box">
+                <div>Approved By:</div>
+                <div style={{ color: 'var(--text-main)', fontWeight: '700', fontSize: '12px', marginTop: '4px' }}>{approvedBy || '________'}</div>
+                <div className="sig-line"></div>
+                <div>Signature & Date</div>
+              </div>
             </div>
           </div>
         </div>
-      )}
+      </div>
+    </div>
+  ) : poViewMode === 'lot_po' && lotPoStep === 1 ? (
+    renderLotPoStep1Gatekeeper()
+  ) : poViewMode === 'lot_po' && lotPoStep === 3 ? (
+    <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {/* Top Header Bar */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #e9d5ff', paddingBottom: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setLotPoStep(2)}
+            style={{ padding: '7px 15px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
+          >
+            ← Back
+          </button>
+          <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '11.5px', fontWeight: '800' }}>
+            STEP 3 / 3 • SIGNATURES
+          </span>
+          <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
+            Enter Signatures & Confirm PO
+          </span>
+        </div>
+        <div style={{ fontSize: '12px', fontWeight: '700', color: '#6d28d9', background: '#f5f3ff', padding: '6px 12px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
+          Final Step — Ready to Generate & Save
+        </div>
+      </div>
 
-      {/* MODAL: Load PO Form Sheet dialog */}
-      {showLoadDialog && (
-        <div className="modal-overlay">
-          <div className="modal-content animate-scale" style={{ maxWidth: '400px', borderRadius: '16px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title">Load Purchase Order</h3>
-              <button className="btn btn-secondary btn-sm" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
+      {/* Full-Width 4-Card PO Summary Strip */}
+      <div className="lot-summary-strip">
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>PO Reference #</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{poNumber}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Supplier / Vendor</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{supplierName || '—'}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Line Items</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{rows.length} Item{rows.length > 1 ? 's' : ''}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #c4b5fd', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Grand Total</span>
+          <span style={{ fontSize: '16px', fontWeight: '900', color: '#4c1d95' }}>₹{fmtMoney(totals.grandTotal)}</span>
+        </div>
+      </div>
+
+      {/* Balanced 2-Column Main Content Covering Left & Right Space */}
+      <div className="lot-step3-grid">
+        {/* Left Card: Signatures & Authorizations */}
+        <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
+            <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>✍️ Signatures & Authorizations</span>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#7c3aed' }}>* Required Fields</span>
+          </div>
+
+          <div className="lot-sig-fields-grid">
+            <div>
+              <label className="FormLabel">Requisition Raised By *</label>
+              <SmartDropdown
+                value={requisitionRaisedBy}
+                onChange={setRequisitionRaisedBy}
+                options={savedRequisitionNames}
+                placeholder="Search or type raiser name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
             </div>
-            <div style={{ padding: '16px 0' }}>
-              <label className="FormLabel">Select from Generated POs</label>
-              <select
-                className="form-input"
-                value={searchPoNumber}
-                onChange={e => setSearchPoNumber(e.target.value)}
-                style={{ width: '100%', marginBottom: '12px', borderRadius: '8px', padding: '8px 12px', border: '1.5px solid var(--border-color)', backgroundColor: '#fff' }}
-              >
-                <option value="">-- Choose PO --</option>
-                {Array.from(new Set(availablePONumbers)).map((no, idx) => (
-                  <option key={`${no}-${idx}`} value={no}>{no}</option>
-                ))}
-              </select>
-
-              <div style={{ textAlign: 'center', margin: '4px 0 12px 0', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold' }}>— OR TYPE MANUALLY —</div>
-
-              <label className="FormLabel">Enter PO Reference Number</label>
+            <div>
+              <label className="FormLabel">Prepared By *</label>
+              <SmartDropdown
+                value={preparedBy}
+                onChange={setPreparedBy}
+                options={savedPreparedNames}
+                placeholder="Search or type preparer name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
+            </div>
+            <div>
+              <label className="FormLabel">Authorized By (Approved By) *</label>
+              <SmartDropdown
+                value={approvedBy}
+                onChange={setApprovedBy}
+                options={savedApprovedNames}
+                placeholder="Search or type authorizer name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
+            </div>
+            <div>
+              <label className="FormLabel">Supervisor Name (Floor Incharge)</label>
               <input
                 type="text"
                 className="form-input"
-                placeholder="PO-XXXXXX"
-                value={searchPoNumber}
-                onChange={e => setSearchPoNumber(e.target.value)}
-                style={{ width: '100%', marginBottom: '10px', borderRadius: '8px' }}
+                list="po-supervisor-suggestions"
+                placeholder="Search or type supervisor name..."
+                value={supervisorName}
+                onChange={e => setSupervisorName(e.target.value)}
+                style={{ borderRadius: '8px', height: '42px' }}
               />
-              {loadError && (
-                <div style={{ color: 'var(--danger)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <AlertTriangle size={14} /> {loadError}
-                </div>
-              )}
-            </div>
-            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button className="btn btn-secondary" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
-              <button
-                className="btn btn-primary"
-                onClick={handleLoadPO}
-                disabled={isLoadingPO}
-                style={{ borderRadius: '8px' }}
-              >
-                {isLoadingPO ? 'Loading...' : 'Fetch PO Data'}
-              </button>
             </div>
           </div>
         </div>
-      )}
 
-      {/* MODAL: Confirm submission supervisor popup */}
-      {showSupervisorDialog && (
-        <div className="modal-overlay">
-          <div className="modal-content animate-scale" style={{ maxWidth: '420px', borderRadius: '16px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title">Confirm PO Generation</h3>
-              <button className="btn btn-secondary btn-sm" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
-            </div>
-            <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.4' }}>
-                Please review the signature mappings. This will register the PO in the local MySQL database and prepare your printed pages.
-              </p>
-
-              <div>
-                <label className="FormLabel">Requisition Raised By *</label>
-                <input type="text" className="form-input" value={requisitionRaisedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-              </div>
-
-              <div>
-                <label className="FormLabel">Prepared By *</label>
-                <input type="text" className="form-input" value={preparedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-              </div>
-
-              <div>
-                <label className="FormLabel">Authorized By *</label>
-                <input type="text" className="form-input" value={approvedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-              </div>
-
-              {supervisorName && (
-                <div>
-                  <label className="FormLabel">Supervisor Name</label>
-                  <input type="text" className="form-input" value={supervisorName} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-                </div>
-              )}
-            </div>
-            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button className="btn btn-secondary" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
-              <button
-                className="btn btn-primary"
-                onClick={handleConfirmSubmit}
-                disabled={isSubmitting}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
-              >
-                {isSubmitting ? 'Saving...' : <><CheckCircle size={16} /> Confirm Issue</>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Add & Manage Departments */}
-      {showAddDeptDialog && (
-        <div className="modal-overlay">
-          <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
-            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 className="modal-title" style={{ fontSize: '1.1rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                Manage & Add Departments
-              </h3>
-              <button className="btn btn-secondary btn-sm" onClick={() => setShowAddDeptDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}>
-                <X size={16} />
-              </button>
+        {/* Right Card: Schedule, Remarks & Confirm Actions */}
+        <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
+              <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>📅 Order Schedule & Remarks</span>
             </div>
 
-            <div style={{ padding: '16px 0' }}>
-              <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700' }}>
-                New Department Name *
-              </label>
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Elastic, Packaging, Accessories..."
-                  value={newDeptInput}
-                  onChange={e => setNewDeptInput(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') handleSaveNewDepartment(); }}
-                  style={{ flex: 1, borderRadius: '8px', padding: '8px 12px' }}
-                  autoFocus
-                />
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <label className="FormLabel" style={{ margin: 0 }}>Supplier / Vendor Name *</label>
                 <button
                   type="button"
-                  className="btn btn-primary"
-                  onClick={() => handleSaveNewDepartment()}
-                  disabled={!newDeptInput.trim()}
-                  style={{ borderRadius: '8px', fontWeight: '700', padding: '0 16px' }}
+                  onClick={() => {
+                    if (isManualVendor) {
+                      setIsManualVendor(false);
+                      setSelectedVendorId('');
+                      setSupplierName('');
+                    } else {
+                      setIsManualVendor(true);
+                      setSelectedVendorId('__manual__');
+                    }
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', padding: '2px 4px' }}
                 >
-                  Add Dept
+                  {isManualVendor ? '📋 Pick from Saved' : '✍️ Enter Manually'}
                 </button>
               </div>
-
-              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>
-                  Available Departments ({departments.length})
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
-                  {departments.map(dept => {
-                    const isCustom = customDepartments.includes(dept) && !DEFAULT_DEPARTMENTS.includes(dept);
-                    return (
-                      <span
-                        key={dept}
-                        style={{
-                          fontSize: '11.5px',
-                          padding: '4px 10px',
-                          borderRadius: '16px',
-                          background: 'var(--bg-secondary, #f1f5f9)',
-                          border: '1px solid var(--border-color, #cbd5e1)',
-                          color: 'var(--text-main, #0f172a)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: '600'
-                        }}
-                      >
-                        {dept}
-                        {isCustom && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDepartment(dept)}
-                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, display: 'flex' }}
-                            title={`Remove custom department ${dept}`}
-                          >
-                            <X size={12} />
-                          </button>
-                        )}
-                      </span>
-                    );
-                  })}
+              {isManualVendor ? (
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Type supplier / vendor name manually..."
+                    value={supplierName}
+                    onChange={e => setSupplierName(e.target.value)}
+                    style={{ flex: 1, height: '42px', borderRadius: '8px', fontWeight: '700' }}
+                    required
+                  />
+                  {supplierName.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleSaveVendorNow}
+                      disabled={isSavingVendor}
+                      style={{ height: '42px', padding: '0 12px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontWeight: '700', fontSize: '11.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                    >
+                      {isSavingVendor ? 'Saving...' : '💾 Save'}
+                    </button>
+                  )}
                 </div>
-              </div>
-            </div>
-
-            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button className="btn btn-secondary" onClick={() => setShowAddDeptDialog(false)} style={{ borderRadius: '8px' }}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Edit PO Signatures */}
-      {editingPoSignatures && (
-        <div className="modal-overlay" style={{ zIndex: 99999 }}>
-          <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '16px' }}>
-            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                  Edit PO Signatures
-                </h3>
-                <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
-                  {editingPoSignatures.poNumber} • {editingPoSignatures.vendorName || 'General PO'}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setEditingPoSignatures(null)}
-                style={{ borderRadius: '50%', padding: '6px' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Update the designated signature names for this Purchase Order. Once saved, they will appear on the table and on the printed PDF.
-              </p>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Requisition Raised By:
-                </label>
-                <SmartDropdown
-                  value={editSigRaised}
-                  onChange={setEditSigRaised}
-                  options={savedRequisitionNames}
-                  placeholder="Select or type raiser name..."
-                  localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
-                  onSaveToLocalStorage={refreshSavedNames}
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Prepared By:
-                </label>
-                <SmartDropdown
-                  value={editSigPrep}
-                  onChange={setEditSigPrep}
-                  options={savedPreparedNames}
-                  placeholder="Select or type preparer name..."
-                  localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
-                  onSaveToLocalStorage={refreshSavedNames}
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Authorized By (Approved By):
-                </label>
-                <SmartDropdown
-                  value={editSigApp}
-                  onChange={setEditSigApp}
-                  options={savedApprovedNames}
-                  placeholder="Select or type approver name..."
-                  localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
-                  onSaveToLocalStorage={refreshSavedNames}
-                />
-              </div>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Supervisor Name:
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  list="po-edit-supervisor-suggestions"
-                  placeholder="Select or type supervisor name..."
-                  value={editSigSup}
-                  onChange={e => setEditSigSup(e.target.value)}
-                  style={{ borderRadius: '8px' }}
-                />
-                <datalist id="po-edit-supervisor-suggestions">
-                  {supervisorSuggestions.map((s, idx) => (
-                    <option key={idx} value={s} />
+              ) : (
+                <select
+                  className="FilterSelect"
+                  value={selectedVendorId}
+                  onChange={e => handleVendorChange(e.target.value)}
+                  style={{ width: '100%', height: '42px', borderRadius: '8px', border: '1px solid var(--border-color)' }}
+                >
+                  <option value="">-- Choose Supplier / Vendor --</option>
+                  <option value="__manual__">✍️ Enter Vendor Name Manually...</option>
+                  {allVendors.map(v => (
+                    <option key={v.id} value={String(v.id)}>{v.name}</option>
                   ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setEditingPoSignatures(null)}
-                style={{ borderRadius: '8px', fontSize: '12px' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSaveSignatures}
-                disabled={isSavingSignatures}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
-              >
-                {isSavingSignatures ? 'Saving...' : <><CheckCircle size={15} /> Save Signatures</>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Update PO Scanning Details (Gate Scanned, Material Scanned, Store Scanned) */}
-      {editingPoScans && (
-        <div className="modal-overlay" style={{ zIndex: 99999 }}>
-          <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
-            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                  Update PO Scanning Details
-                </h3>
-                <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
-                  {editingPoScans.poNumber} • {editingPoScans.vendorName || 'General PO'}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setEditingPoScans(null)}
-                style={{ borderRadius: '50%', padding: '6px' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                Record or update who scanned this Purchase Order at each checkpoint. Leave blank to keep a checkpoint Pending.
-              </p>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Gate Scanned By (GATE IN — SCAN):
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter gate guard / receiver name..."
-                  value={editScanGate}
-                  onChange={e => setEditScanGate(e.target.value)}
-                  style={{ borderRadius: '8px', width: '100%' }}
-                />
-                {editingPoScans.gate_scanned_at && (
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                    Last scanned: {editingPoScans.gate_scanned_at}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Material Scanned By (MATERIAL RECEIVED):
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter material receiver name..."
-                  value={editScanMaterial}
-                  onChange={e => setEditScanMaterial(e.target.value)}
-                  style={{ borderRadius: '8px', width: '100%' }}
-                />
-                {editingPoScans.material_scanned_at && (
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                    Last scanned: {editingPoScans.material_scanned_at}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                  Store Scanned By (STORE SCANNER):
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter store incharge / scanner name..."
-                  value={editScanStore}
-                  onChange={e => setEditScanStore(e.target.value)}
-                  style={{ borderRadius: '8px', width: '100%' }}
-                />
-                {editingPoScans.store_scanned_at && (
-                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                    Last scanned: {editingPoScans.store_scanned_at}
-                  </div>
-                )}
-              </div>
-            </div>
-
-              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setEditingPoScans(null)}
-                style={{ borderRadius: '8px', fontSize: '12px' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSaveScans}
-                disabled={isSavingScans}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
-              >
-                {isSavingScans ? 'Saving...' : <><CheckCircle size={15} /> Save Scanning Details</>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {pdfPreviewUrl && createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            width: '100vw',
-            height: '100vh',
-            zIndex: 99999,
-            backgroundColor: '#0f172a',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden'
-          }}
-        >
-          <div
-            style={{
-              height: '54px',
-              minHeight: '54px',
-              padding: '0 20px',
-              background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
-              borderBottom: '1px solid rgba(255,255,255,0.14)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '16px',
-              color: '#ffffff'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', minWidth: 0 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: '800', fontSize: '14px', color: '#ffffff' }}>
-                <FileText size={16} /> Full Screen PDF Preview
-              </span>
-              {pdfPreviewMeta && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: '#e0e7ff', fontWeight: '700' }}>
-                  <span style={{ padding: '3px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.12)' }}>
-                    {pdfPreviewMeta.poNumber}
-                  </span>
-                  <span>Supplier: {pdfPreviewMeta.supplierName}</span>
-                  <span>Items: {pdfPreviewMeta.itemCount}</span>
-                  <span>Grand Total: ₹{pdfPreviewMeta.grandTotal}</span>
-                </div>
+                </select>
               )}
             </div>
+
+            <div className="po-grid-2">
+              <div>
+                <label className="FormLabel">Order Date *</label>
+                <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ height: '42px' }} required />
+              </div>
+              <div>
+                <label className="FormLabel">Expected Date</label>
+                <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ height: '42px' }} />
+              </div>
+            </div>
+
+            <div>
+              <label className="FormLabel">Remarks / Instructions</label>
+              <textarea
+                className="form-input"
+                placeholder="Type optional PO terms, remarks..."
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                style={{ width: '100%', height: '84px', padding: '10px 12px', resize: 'vertical', borderRadius: '8px' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #f3e8ff' }}>
             <button
               type="button"
-              onClick={closePdfPreview}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 16px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255,255,255,0.28)',
-                background: 'rgba(255,255,255,0.12)',
-                color: '#ffffff',
-                fontSize: '12.5px',
-                fontWeight: '800',
-                cursor: 'pointer'
-              }}
+              onClick={handleConfirmSubmit}
+              disabled={isSubmitting}
+              style={{ flex: 1, minWidth: '180px', height: '44px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '13.5px', fontWeight: '800', cursor: isSubmitting ? 'wait' : 'pointer', boxShadow: '0 4px 12px rgba(124, 58, 237, 0.25)' }}
             >
-              <X size={15} /> Close Preview
+              {isSubmitting ? 'Saving PO...' : '✓ Confirm & Save PO'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleDownloadPdfPreview}
+              style={{ height: '44px', padding: '0 18px', borderRadius: '10px', fontSize: '12.5px', fontWeight: '700' }}
+            >
+              <FileText size={14} /> PDF Preview
             </button>
           </div>
-          <div style={{ flex: 1, width: '100%', height: 'calc(100vh - 54px)', background: '#525659' }}>
-            <iframe
-              title="PO Full Screen PDF Preview"
-              src={`${pdfPreviewUrl}#toolbar=0&navpanes=0&view=FitH`}
-              style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+        </div>
+      </div>
+    </div>
+  ) : poViewMode === 'lot_po' && lotPoStep === 1 ? (
+    renderLotPoStep1Gatekeeper()
+  ) : poViewMode === 'lot_po' && lotPoStep === 3 ? (
+    <div className="panel" style={{ width: '100%', boxSizing: 'border-box', padding: '24px', borderRadius: '16px', border: '1.5px solid #c4b5fd', background: 'linear-gradient(180deg, #faf5ff 0%, #ffffff 100%)', boxShadow: '0 8px 24px rgba(124, 58, 237, 0.08)', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {/* Top Header Bar */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #e9d5ff', paddingBottom: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setLotPoStep(2)}
+            style={{ padding: '7px 15px', borderRadius: '8px', border: '1.5px solid #c4b5fd', background: '#ffffff', color: '#6d28d9', fontSize: '12.5px', fontWeight: '800', cursor: 'pointer' }}
+          >
+            ← Back
+          </button>
+          <span style={{ padding: '4px 12px', borderRadius: '8px', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '11.5px', fontWeight: '800' }}>
+            STEP 3 / 3 • SIGNATURES
+          </span>
+          <span style={{ fontSize: '16px', fontWeight: '800', color: '#4c1d95' }}>
+            Enter Signatures & Confirm PO
+          </span>
+        </div>
+        <div style={{ fontSize: '12px', fontWeight: '700', color: '#6d28d9', background: '#f5f3ff', padding: '6px 12px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
+          Final Step — Ready to Generate & Save
+        </div>
+      </div>
+
+      {/* Full-Width 4-Card PO Summary Strip */}
+      <div className="lot-summary-strip">
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>PO Reference #</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{poNumber}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Supplier / Vendor</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{supplierName || '—'}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ffffff', border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Line Items</span>
+          <span style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{rows.length} Item{rows.length > 1 ? 's' : ''}</span>
+        </div>
+        <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #c4b5fd', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontSize: '10px', fontWeight: '800', color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Grand Total</span>
+          <span style={{ fontSize: '16px', fontWeight: '900', color: '#4c1d95' }}>₹{fmtMoney(totals.grandTotal)}</span>
+        </div>
+      </div>
+
+      {/* Balanced 2-Column Main Content Covering Left & Right Space */}
+      <div className="lot-step3-grid">
+        {/* Left Card: Signatures & Authorizations */}
+        <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
+            <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>✍️ Signatures & Authorizations</span>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#7c3aed' }}>* Required Fields</span>
+          </div>
+
+          <div className="lot-sig-fields-grid">
+            <div>
+              <label className="FormLabel">Requisition Raised By *</label>
+              <SmartDropdown
+                value={requisitionRaisedBy}
+                onChange={setRequisitionRaisedBy}
+                options={savedRequisitionNames}
+                placeholder="Search or type raiser name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
+            </div>
+            <div>
+              <label className="FormLabel">Prepared By *</label>
+              <SmartDropdown
+                value={preparedBy}
+                onChange={setPreparedBy}
+                options={savedPreparedNames}
+                placeholder="Search or type preparer name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
+            </div>
+            <div>
+              <label className="FormLabel">Authorized By (Approved By) *</label>
+              <SmartDropdown
+                value={approvedBy}
+                onChange={setApprovedBy}
+                options={savedApprovedNames}
+                placeholder="Search or type authorizer name..."
+                localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
+                onSaveToLocalStorage={refreshSavedNames}
+                required
+              />
+            </div>
+            <div>
+              <label className="FormLabel">Supervisor Name (Floor Incharge)</label>
+              <input
+                type="text"
+                className="form-input"
+                list="po-supervisor-suggestions"
+                placeholder="Search or type supervisor name..."
+                value={supervisorName}
+                onChange={e => setSupervisorName(e.target.value)}
+                style={{ borderRadius: '8px', height: '42px' }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Card: Schedule, Remarks & Confirm Actions */}
+        <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '14px', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ borderBottom: '1px solid #f3e8ff', paddingBottom: '10px' }}>
+              <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#4c1d95' }}>📅 Order Schedule & Remarks</span>
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <label className="FormLabel" style={{ margin: 0 }}>Supplier / Vendor Name *</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isManualVendor) {
+                      setIsManualVendor(false);
+                      setSelectedVendorId('');
+                      setSupplierName('');
+                    } else {
+                      setIsManualVendor(true);
+                      setSelectedVendorId('__manual__');
+                    }
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', padding: '2px 4px' }}
+                >
+                  {isManualVendor ? '📋 Pick from Saved' : '✍️ Enter Manually'}
+                </button>
+              </div>
+              {isManualVendor ? (
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Type supplier / vendor name manually..."
+                    value={supplierName}
+                    onChange={e => setSupplierName(e.target.value)}
+                    style={{ flex: 1, height: '42px', borderRadius: '8px', fontWeight: '700' }}
+                    required
+                  />
+                  {supplierName.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleSaveVendorNow}
+                      disabled={isSavingVendor}
+                      style={{ height: '42px', padding: '0 12px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontWeight: '700', fontSize: '11.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                    >
+                      {isSavingVendor ? 'Saving...' : '💾 Save'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <select
+                  className="FilterSelect"
+                  value={selectedVendorId}
+                  onChange={e => handleVendorChange(e.target.value)}
+                  style={{ width: '100%', height: '42px', borderRadius: '8px', border: '1px solid var(--border-color)' }}
+                >
+                  <option value="">-- Choose Supplier / Vendor --</option>
+                  <option value="__manual__">✍️ Enter Vendor Name Manually...</option>
+                  {allVendors.map(v => (
+                    <option key={v.id} value={String(v.id)}>{v.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="po-grid-2">
+              <div>
+                <label className="FormLabel">Order Date *</label>
+                <input type="date" className="form-input" value={orderDate} onChange={e => setOrderDate(e.target.value)} style={{ height: '42px' }} required />
+              </div>
+              <div>
+                <label className="FormLabel">Expected Date</label>
+                <input type="date" className="form-input" value={expectedDate} onChange={e => setExpectedDate(e.target.value)} style={{ height: '42px' }} />
+              </div>
+            </div>
+
+            <div>
+              <label className="FormLabel">Remarks / Instructions</label>
+              <textarea
+                className="form-input"
+                placeholder="Type optional PO terms, remarks..."
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                style={{ width: '100%', height: '84px', padding: '10px 12px', resize: 'vertical', borderRadius: '8px' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #f3e8ff' }}>
+            <button
+              type="button"
+              onClick={handleConfirmSubmit}
+              disabled={isSubmitting}
+              style={{ flex: 1, minWidth: '180px', height: '44px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)', color: '#ffffff', fontSize: '13.5px', fontWeight: '800', cursor: isSubmitting ? 'wait' : 'pointer', boxShadow: '0 4px 12px rgba(124, 58, 237, 0.25)' }}
+            >
+              {isSubmitting ? 'Saving PO...' : '✓ Confirm & Save PO'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleDownloadPdfPreview}
+              style={{ height: '44px', padding: '0 18px', borderRadius: '10px', fontSize: '12.5px', fontWeight: '700' }}
+            >
+              <FileText size={14} /> PDF Preview
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : (poViewMode === 'history' || poViewMode === 'report') ? (
+    <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
+
+      {/* Top Header & Export Action Bar */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '16px', flexWrap: 'wrap' }}>
+        <div>
+          <h3 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>📊 Purchase Order Entries & Master Report</span>
+          </h3>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+            View complete PO entries with line item details, status tracking, person signatures audit, PDF black-border exports, and Excel formatting.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleExportPOReportPDF}
+            style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+            title="Export Filtered PO Report to PDF with solid black cell borders"
+          >
+            <Download size={14} />
+            <span>Export PDF</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleExportPOReportCSV}
+            style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', borderColor: '#6ee7b7', backgroundColor: '#ecfdf5' }}
+            title="Export Filtered PO Report to Excel (CSV)"
+          >
+            <Download size={14} />
+            <span>Export Excel</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={fetchLivePOs}
+            disabled={loadingLivePOs}
+            style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700' }}
+            title="Refresh Live PO Records"
+          >
+            <RefreshCw size={14} className={loadingLivePOs ? 'spin' : ''} />
+            <span>{loadingLivePOs ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Summary Cards */}
+      {(() => {
+        const totalCount = filteredHistoryPOs.length;
+        const totalSum = filteredHistoryPOs.reduce((s, p) => s + (parseFloat(p.total) || 0), 0);
+        const pendingCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('pending')).length;
+        const completedCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('completed') || (p.status || '').toLowerCase().includes('received')).length;
+        const sentCount = filteredHistoryPOs.filter(p => !p.status || (p.status || '').toLowerCase().includes('sent')).length;
+
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Filtered POs</div>
+              <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>{totalCount}</div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Value</div>
+              <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>₹{fmtMoney(totalSum)}</div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--accent-color)', textTransform: 'uppercase' }}>Sent to Vendor</div>
+              <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>{sentCount}</div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#fef3c7', border: '1px solid #fde68a' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#b45309', textTransform: 'uppercase' }}>Pending Approval</div>
+              <div style={{ fontSize: '20px', fontWeight: '800', color: '#b45309', marginTop: '2px' }}>{pendingCount}</div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+              <div style={{ fontSize: '11px', fontWeight: '700', color: '#10b981', textTransform: 'uppercase' }}>Completed</div>
+              <div style={{ fontSize: '20px', fontWeight: '800', color: '#10b981', marginTop: '2px' }}>{completedCount}</div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Filters Bar */}
+      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: 'var(--bg-secondary)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <select
+          className="FilterSelect"
+          value={poDateSort}
+          onChange={e => setPoDateSort(e.target.value)}
+          title="Sort Order (New / Old)"
+          style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '700', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
+        >
+          <option value="newest">⚡ Newest First (New → Old)</option>
+          <option value="oldest">⏳ Oldest First (Old → New)</option>
+        </select>
+
+        <select
+          className="FilterSelect"
+          value={poDateFilter}
+          onChange={e => setPoDateFilter(e.target.value)}
+          title="Date Period Filter"
+          style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
+        >
+          <option value="all">📅 All Dates</option>
+          <option value="today">📅 Today</option>
+          <option value="yesterday">📅 Yesterday</option>
+          <option value="last7">📅 Last 7 Days</option>
+          <option value="thisMonth">📅 This Month</option>
+          <option value="custom">📅 Custom Date Range...</option>
+        </select>
+
+        {poDateFilter === 'custom' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <input
+              type="date"
+              className="form-input"
+              value={poCustomStartDate}
+              onChange={e => setPoCustomStartDate(e.target.value)}
+              style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
+              title="From Date"
+            />
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>to</span>
+            <input
+              type="date"
+              className="form-input"
+              value={poCustomEndDate}
+              onChange={e => setPoCustomEndDate(e.target.value)}
+              style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
+              title="To Date"
             />
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+
+        <select
+          className="FilterSelect"
+          value={poStatusFilter}
+          onChange={e => setPoStatusFilter(e.target.value)}
+          style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)' }}
+        >
+          <option value="all">All Statuses</option>
+          <option value="pending approval">⏳ Pending Approval</option>
+          <option value="completed">✔ Completed</option>
+          <option value="partially received">📦 Partial Inward</option>
+          <option value="sent to vendor">Sent to Vendor</option>
+        </select>
+
+        {(() => {
+          const targetList = livePOs.length > 0 ? livePOs : (pos || []);
+          const matSet = new Set(backendMaterialsList);
+          targetList.forEach(po => {
+            if (po.items) {
+              try {
+                const itms = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
+                if (Array.isArray(itms)) {
+                  itms.forEach(i => {
+                    const n = (i.name || i.description || i.item || '').trim();
+                    if (n) matSet.add(n);
+                  });
+                }
+              } catch (_) { }
+            }
+          });
+          const uniqueMats = Array.from(matSet).filter(Boolean).sort();
+
+          return (
+            <select
+              className="FilterSelect"
+              value={poMaterialFilter}
+              onChange={e => setPoMaterialFilter(e.target.value)}
+              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', maxWidth: '180px' }}
+            >
+              <option value="all">🧵 All Materials</option>
+              {uniqueMats.map(mat => (
+                <option key={mat} value={mat}>{mat}</option>
+              ))}
+            </select>
+          );
+        })()}
+
+        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+          <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+            <Search size={16} />
+          </span>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="Search PO #, Vendor, Material, Raised By..."
+            value={poSearchQuery}
+            onChange={e => setPoSearchQuery(e.target.value)}
+            style={{ paddingLeft: '36px', width: '100%', borderRadius: '8px', height: '38px', backgroundColor: 'var(--bg-primary)' }}
+          />
+        </div>
+      </div>
+
+      {/* Main Master Table */}
+      <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid #ddd6fe', background: 'var(--bg-primary, #ffffff)', boxShadow: '0 4px 16px rgba(76, 29, 149, 0.08)' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', fontFamily: 'inherit' }}>
+          <thead>
+            <tr style={{ background: 'linear-gradient(135deg, #4c1d95 0%, #5b21b6 100%)', borderBottom: '2px solid #3b0764', color: '#ffffff', textAlign: 'left', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <th style={{ padding: '13px 14px', whiteSpace: 'nowrap', color: '#ffffff' }}>PO Reference</th>
+              <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>Date Issued</th>
+              <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>Vendor / Supplier</th>
+              <th style={{ padding: '13px 12px', minWidth: '250px', color: '#ffffff' }}>Item Breakdown &amp; Dept</th>
+              <th style={{ padding: '13px 12px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>Status</th>
+              <th style={{ padding: '13px 14px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredHistoryPOs.length === 0 ? (
+              <tr>
+                <td colSpan="6" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <div style={{ fontWeight: '700', fontSize: '13.5px', color: 'var(--text-main)', marginBottom: '4px' }}>No Purchase Order records found</div>
+                  <div style={{ fontSize: '11.5px' }}>No purchase orders match your filter criteria or search query.</div>
+                </td>
+              </tr>
+            ) : (
+              paginatedHistoryPOs.map((po, rowIndex) => {
+                const isPendingApproval = po.status === 'Pending Approval';
+                let poItems = [];
+                if (po.items) {
+                  try {
+                    poItems = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
+                  } catch (_) { }
+                }
+
+                return (
+                  <tr
+                    key={po.id}
+                    style={{
+                      borderBottom: '1px solid #ede9fe',
+                      background: rowIndex % 2 === 1 ? 'rgba(245, 243, 255, 0.45)' : '#ffffff',
+                      transition: 'background 0.15s ease',
+                      verticalAlign: 'top'
+                    }}
+                  >
+                    <td style={{ padding: '14px', fontWeight: '800', color: '#5b21b6', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '12.5px', letterSpacing: '0.01em' }}>{po.poNumber}</div>
+                      {po.designName && po.designName !== 'Custom PO' ? (
+                        <span style={{ backgroundColor: '#ede9fe', color: '#5b21b6', border: '1px solid #ddd6fe', fontWeight: '700', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', marginTop: '4px', display: 'inline-block' }}>
+                          {po.designName}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', marginTop: '3px', display: 'inline-block' }}>General PO</span>
+                      )}
+                    </td>
+                    <td style={{ padding: '14px 12px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: '600', fontSize: '12.5px' }}>{po.date || 'N/A'}</div>
+                      {po.deliveryDate && (
+                        <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>Exp: {po.deliveryDate}</div>
+                      )}
+                    </td>
+                    <td style={{ padding: '14px 12px', fontWeight: '700', fontSize: '12.5px', color: '#0f172a', textTransform: 'capitalize' }}>
+                      {po.vendorName || 'N/A'}
+                    </td>
+                    <td style={{ padding: '14px 12px' }}>
+                      {Array.isArray(poItems) && poItems.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '115px', overflowY: 'auto' }}>
+                          {poItems.map((itm, iIdx) => (
+                            <div
+                              key={iIdx}
+                              style={{
+                                fontSize: '11.5px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '8px',
+                                background: '#faf5ff',
+                                border: '1px solid #ede9fe',
+                                borderRadius: '6px',
+                                padding: '4px 8px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                <span style={{ background: '#ede9fe', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', color: '#5b21b6', flexShrink: 0 }}>
+                                  {itm.department || itm.dept || 'Trims'}
+                                </span>
+                                <span style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={itm.name || itm.description || itm.item}>
+                                  {itm.name || itm.description || itm.item}
+                                </span>
+                              </div>
+                              <span style={{ color: '#5b21b6', fontWeight: '800', whiteSpace: 'nowrap', flexShrink: 0, fontSize: '11px' }}>
+                                {itm.qty || itm.quantity} {itm.unit || itm.uom || 'PCS'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '11.5px', color: '#64748b' }}>{po.designName || 'N/A'}</span>
+                      )}
+                    </td>
+                    <td style={{ padding: '14px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 11px',
+                        borderRadius: '999px',
+                        fontSize: '10.5px',
+                        fontWeight: '800',
+                        whiteSpace: 'nowrap',
+                        backgroundColor:
+                          isPendingApproval
+                            ? '#fef3c7'
+                            : (po.status === 'Completed' || po.status === 'Received Done'
+                              ? '#dcfce7'
+                              : po.status === 'Partially Received'
+                                ? '#fef3c7'
+                                : '#ede9fe'),
+                        color:
+                          isPendingApproval
+                            ? '#b45309'
+                            : (po.status === 'Completed' || po.status === 'Received Done'
+                              ? '#15803d'
+                              : po.status === 'Partially Received'
+                                ? '#b45309'
+                                : '#5b21b6'),
+                        border: isPendingApproval
+                          ? '1px solid #fde68a'
+                          : (po.status === 'Completed' || po.status === 'Received Done'
+                            ? '1px solid #bbf7d0'
+                            : '1px solid #ddd6fe')
+                      }}>
+                        {isPendingApproval ? '⏳ Pending Approval' : (po.status || 'Sent to Vendor')}
+                      </span>
+                    </td>
+                    <td style={{ padding: '14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleLoadPOFromHistory(po.poNumber)}
+                          style={{ padding: '5px 10px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '28px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          title="Load PO details into active editor"
+                        >
+                          <PlusCircle size={12} /> Load
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleDownloadPOFromHistory(po)}
+                          style={{ padding: '5px 10px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '28px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          title="Download Purchase Order PDF"
+                        >
+                          <Download size={12} /> PDF
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+      <PaginationBar
+        page={poHistoryPage}
+        setPage={setPoHistoryPage}
+        rpp={poHistoryRpp}
+        setRpp={setPoHistoryRpp}
+        totalItems={filteredHistoryPOs.length}
+        rppOptions={[5, 10, 20, 50, 100]}
+      />
     </div>
+  ) : poViewMode === 'itemcode' ? (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      {/* Item Code Generator Panel */}
+      <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
+        <div style={{ marginBottom: '16px' }}>
+          <h3 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Award size={20} style={{ color: 'var(--accent-color)' }} />
+            <span>Generate New Item Code</span>
+          </h3>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+            Fill in item name, brand, style, and category to automatically generate a unique, standardized item code stored in system database.
+          </p>
+        </div>
+
+        <form onSubmit={handleCreateItemCode} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', alignItems: 'end' }}>
+          <div>
+            <label className="FormLabel">Item Name *</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. Metallic Zipper 5#, Satin Label..."
+              value={icItemName}
+              onChange={e => setIcItemName(e.target.value)}
+              style={{ width: '100%', borderRadius: '8px', height: '40px' }}
+              required
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel">Brand Name</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. Brooks Brothers, StitchPro..."
+              value={icBrand}
+              onChange={e => setIcBrand(e.target.value)}
+              style={{ width: '100%', borderRadius: '8px', height: '40px' }}
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel">Style / Style No.</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. SS26-001, Formal Shirt..."
+              value={icStyle}
+              onChange={e => setIcStyle(e.target.value)}
+              style={{ width: '100%', borderRadius: '8px', height: '40px' }}
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel">Category / Dept *</label>
+            <select
+              className="FilterSelect"
+              value={icCategory}
+              onChange={e => setIcCategory(e.target.value)}
+              style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px', padding: '0 10px', fontWeight: '600' }}
+            >
+              {departments.map(d => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="FormLabel">UOM (Unit of Measure)</label>
+            <select
+              className="FilterSelect"
+              value={icUom}
+              onChange={e => setIcUom(e.target.value)}
+              style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px', padding: '0 10px', fontWeight: '600' }}
+            >
+              {UOM_OPTIONS.slice(0, 15).map(u => (
+                <option key={u} value={u}>{u}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="FormLabel">Default Rate (₹)</label>
+            <input
+              type="number"
+              step="0.01"
+              className="form-input"
+              placeholder="0.00"
+              value={icRate}
+              onChange={e => setIcRate(e.target.value)}
+              style={{ width: '100%', borderRadius: '8px', height: '40px' }}
+            />
+          </div>
+
+          <div style={{ gridColumn: '1 / -1', marginTop: '4px' }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ height: '42px', padding: '0 24px', borderRadius: '10px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}
+            >
+              <PlusCircle size={18} />
+              <span>Create Item Code</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Master Report of Item Codes */}
+      <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '16px', flexWrap: 'wrap' }}>
+          <div>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>📋 System Item Codes Master Report</span>
+            </h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+              View, filter, export, and load all registered system item codes.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleExportItemCodeReportPDF}
+              style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+              title="Export Item Codes to PDF Report"
+            >
+              <Download size={14} />
+              <span>Export PDF</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleExportItemCodeReportCSV}
+              style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', borderColor: '#6ee7b7', backgroundColor: '#ecfdf5' }}
+              title="Export Item Codes to Excel/CSV"
+            >
+              <Download size={14} />
+              <span>Export Excel</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={fetchItemCodes}
+              disabled={loadingItemCodes}
+              style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700' }}
+            >
+              <RefreshCw size={14} className={loadingItemCodes ? 'spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Bar */}
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: 'var(--bg-secondary)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+          <select
+            className="FilterSelect"
+            value={icCategoryFilter}
+            onChange={e => setIcCategoryFilter(e.target.value)}
+            style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', minWidth: '150px' }}
+          >
+            <option value="all">📁 All Categories</option>
+            {departments.map(d => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+
+          <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+            <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+              <Search size={16} />
+            </span>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search by Item Code, Name, Brand, Style..."
+              value={icSearchQuery}
+              onChange={e => setIcSearchQuery(e.target.value)}
+              style={{ paddingLeft: '36px', width: '100%', borderRadius: '8px', height: '38px', backgroundColor: 'var(--bg-primary)' }}
+            />
+          </div>
+        </div>
+
+        {/* Table */}
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ borderBottom: '1.5px solid var(--border-color)', color: 'var(--text-muted)', textAlign: 'left', fontWeight: '800' }}>
+                <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }}>#</th>
+                <th style={{ padding: '12px 10px' }}>Item Code</th>
+                <th style={{ padding: '12px 10px' }}>Item Name</th>
+                <th style={{ padding: '12px 10px' }}>Brand</th>
+                <th style={{ padding: '12px 10px' }}>Style No.</th>
+                <th style={{ padding: '12px 10px' }}>Category</th>
+                <th style={{ padding: '12px 10px', textAlign: 'center' }}>UOM</th>
+                <th style={{ padding: '12px 10px', textAlign: 'right' }}>Rate (₹)</th>
+                <th style={{ padding: '12px 10px', textAlign: 'center' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredItemCodes.length === 0 ? (
+                <tr>
+                  <td colSpan="9" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)', marginBottom: '4px' }}>No Item Codes registered</div>
+                    <div style={{ fontSize: '11.5px' }}>Use the form above to generate your first item code!</div>
+                  </td>
+                </tr>
+              ) : (
+                filteredItemCodes.map((ic, idx) => (
+                  <tr key={ic.id || idx} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s' }}>
+                    <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>{idx + 1}</td>
+                    <td style={{ padding: '12px 10px' }}>
+                      <span style={{ background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', padding: '3px 8px', borderRadius: '6px', fontWeight: '800', fontSize: '12px' }}>
+                        {ic.item_code}
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px 10px', fontWeight: '700', color: 'var(--text-main)' }}>{ic.item_name}</td>
+                    <td style={{ padding: '12px 10px', color: 'var(--text-main)' }}>{ic.brand || 'General'}</td>
+                    <td style={{ padding: '12px 10px', color: 'var(--text-muted)' }}>{ic.style || 'N/A'}</td>
+                    <td style={{ padding: '12px 10px' }}>
+                      <span style={{ background: 'var(--bg-secondary)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: '600' }}>
+                        {ic.category}
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>{ic.uom || 'PCS'}</td>
+                    <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>₹{fmtMoney(ic.rate || 0)}</td>
+                    <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleUseItemCodeInPO(ic)}
+                          style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', height: '26px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          title="Add item directly into active PO editor"
+                        >
+                          <PlusCircle size={12} /> Use in PO
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => handleDeleteItemCode(ic.id, ic.item_code)}
+                          style={{ padding: '4px 6px', borderRadius: '6px', color: 'var(--danger)', height: '26px' }}
+                          title="Delete Item Code"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  ) : null
+}
+
+{/* MODAL: Created Item Code Popup Window */ }
+{
+  createdItemCodePopup && (
+    <div className="modal-overlay">
+      <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '20px', padding: '24px', textAlign: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <span style={{ fontSize: '12px', fontWeight: '800', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            🎉 Item Code Generated
+          </span>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setCreatedItemCodePopup(null)}
+            style={{ borderRadius: '50%', padding: '6px' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{ background: 'var(--accent-light, #e0e7ff)', borderRadius: '16px', padding: '16px', marginBottom: '16px', border: '1.5px solid var(--accent-color, #6366f1)' }}>
+          <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>GENERATED ITEM CODE</div>
+          <div style={{ fontSize: '24px', fontWeight: '900', color: 'var(--accent-color)', letterSpacing: '0.04em' }}>
+            {createdItemCodePopup.item_code}
+          </div>
+        </div>
+
+        {createdItemCodePopup.qrDataUrl && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <img src={createdItemCodePopup.qrDataUrl} alt="Item Code Barcode" style={{ width: '150px', height: '150px', borderRadius: '12px', border: '1px solid var(--border-color)', padding: '6px', background: '#fff' }} />
+          </div>
+        )}
+
+        <div style={{ background: 'var(--bg-secondary)', padding: '12px', borderRadius: '12px', textAlign: 'left', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px', border: '1px solid var(--border-color)' }}>
+          <div><strong>Item Name:</strong> {createdItemCodePopup.item_name}</div>
+          <div><strong>Brand:</strong> {createdItemCodePopup.brand}</div>
+          <div><strong>Style:</strong> {createdItemCodePopup.style}</div>
+          <div><strong>Category / Dept:</strong> {createdItemCodePopup.category}</div>
+          <div><strong>UOM / Rate:</strong> {createdItemCodePopup.uom} (₹{fmtMoney(createdItemCodePopup.rate)})</div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              navigator.clipboard.writeText(createdItemCodePopup.item_code);
+              setCopyFeedback(true);
+              setTimeout(() => setCopyFeedback(false), 2000);
+            }}
+            style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+          >
+            {copyFeedback ? <Check size={16} /> : <FileText size={16} />}
+            <span>{copyFeedback ? 'Copied!' : 'Copy Code'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              handleUseItemCodeInPO(createdItemCodePopup);
+              setCreatedItemCodePopup(null);
+            }}
+            style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+          >
+            <PlusCircle size={16} />
+            <span>Use in PO</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{/* MODAL: Load PO Form Sheet dialog */ }
+{
+  showLoadDialog && (
+    <div className="modal-overlay">
+      <div className="modal-content animate-scale" style={{ maxWidth: '400px', borderRadius: '16px' }}>
+        <div className="modal-header">
+          <h3 className="modal-title">Load Purchase Order</h3>
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
+        </div>
+        <div style={{ padding: '16px 0' }}>
+          <label className="FormLabel">Select from Generated POs</label>
+          <select
+            className="form-input"
+            value={searchPoNumber}
+            onChange={e => setSearchPoNumber(e.target.value)}
+            style={{ width: '100%', marginBottom: '12px', borderRadius: '8px', padding: '8px 12px', border: '1.5px solid var(--border-color)', backgroundColor: '#fff' }}
+          >
+            <option value="">-- Choose PO --</option>
+            {Array.from(new Set(availablePONumbers)).map((no, idx) => (
+              <option key={`${no}-${idx}`} value={no}>{no}</option>
+            ))}
+          </select>
+
+          <div style={{ textAlign: 'center', margin: '4px 0 12px 0', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold' }}>— OR TYPE MANUALLY —</div>
+
+          <label className="FormLabel">Enter PO Reference Number</label>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="PO-XXXXXX"
+            value={searchPoNumber}
+            onChange={e => setSearchPoNumber(e.target.value)}
+            style={{ width: '100%', marginBottom: '10px', borderRadius: '8px' }}
+          />
+          {loadError && (
+            <div style={{ color: 'var(--danger)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <AlertTriangle size={14} /> {loadError}
+            </div>
+          )}
+        </div>
+        <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          <button className="btn btn-secondary" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
+          <button
+            className="btn btn-primary"
+            onClick={handleLoadPO}
+            disabled={isLoadingPO}
+            style={{ borderRadius: '8px' }}
+          >
+            {isLoadingPO ? 'Loading...' : 'Fetch PO Data'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{/* MODAL: Confirm submission supervisor popup */ }
+{
+  showSupervisorDialog && (
+    <div className="modal-overlay">
+      <div className="modal-content animate-scale" style={{ maxWidth: '420px', borderRadius: '16px' }}>
+        <div className="modal-header">
+          <h3 className="modal-title">Confirm PO Generation</h3>
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
+        </div>
+        <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.4' }}>
+            Please review the signature mappings. This will register the PO in the local MySQL database and prepare your printed pages.
+          </p>
+
+          <div>
+            <label className="FormLabel">Requisition Raised By *</label>
+            <input type="text" className="form-input" value={requisitionRaisedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
+          </div>
+
+          <div>
+            <label className="FormLabel">Prepared By *</label>
+            <input type="text" className="form-input" value={preparedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
+          </div>
+
+          <div>
+            <label className="FormLabel">Authorized By *</label>
+            <input type="text" className="form-input" value={approvedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
+          </div>
+
+          {supervisorName && (
+            <div>
+              <label className="FormLabel">Supervisor Name</label>
+              <input type="text" className="form-input" value={supervisorName} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
+            </div>
+          )}
+        </div>
+        <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          <button className="btn btn-secondary" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
+          <button
+            className="btn btn-primary"
+            onClick={handleConfirmSubmit}
+            disabled={isSubmitting}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
+          >
+            {isSubmitting ? 'Saving...' : <><CheckCircle size={16} /> Confirm Issue</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{/* MODAL: Add & Manage Departments */ }
+{
+  showAddDeptDialog && (
+    <div className="modal-overlay">
+      <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
+        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 className="modal-title" style={{ fontSize: '1.1rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
+            Manage & Add Departments
+          </h3>
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowAddDeptDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{ padding: '16px 0' }}>
+          <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700' }}>
+            New Department Name *
+          </label>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. Elastic, Packaging, Accessories..."
+              value={newDeptInput}
+              onChange={e => setNewDeptInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') handleSaveNewDepartment(); }}
+              style={{ flex: 1, borderRadius: '8px', padding: '8px 12px' }}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => handleSaveNewDepartment()}
+              disabled={!newDeptInput.trim()}
+              style={{ borderRadius: '8px', fontWeight: '700', padding: '0 16px' }}
+            >
+              Add Dept
+            </button>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>
+              Available Departments ({departments.length})
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
+              {departments.map(dept => {
+                const isCustom = customDepartments.includes(dept) && !DEFAULT_DEPARTMENTS.includes(dept);
+                return (
+                  <span
+                    key={dept}
+                    style={{
+                      fontSize: '11.5px',
+                      padding: '4px 10px',
+                      borderRadius: '16px',
+                      background: 'var(--bg-secondary, #f1f5f9)',
+                      border: '1px solid var(--border-color, #cbd5e1)',
+                      color: 'var(--text-main, #0f172a)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontWeight: '600'
+                    }}
+                  >
+                    {dept}
+                    {isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDepartment(dept)}
+                        style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, display: 'flex' }}
+                        title={`Remove custom department ${dept}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          <button className="btn btn-secondary" onClick={() => setShowAddDeptDialog(false)} style={{ borderRadius: '8px' }}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{/* MODAL: Edit PO Signatures */ }
+{
+  editingPoSignatures && (
+    <div className="modal-overlay" style={{ zIndex: 99999 }}>
+      <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '16px' }}>
+        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
+              Edit PO Signatures
+            </h3>
+            <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
+              {editingPoSignatures.poNumber} • {editingPoSignatures.vendorName || 'General PO'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setEditingPoSignatures(null)}
+            style={{ borderRadius: '50%', padding: '6px' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
+            Update the designated signature names for this Purchase Order. Once saved, they will appear on the table and on the printed PDF.
+          </p>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Requisition Raised By:
+            </label>
+            <SmartDropdown
+              value={editSigRaised}
+              onChange={setEditSigRaised}
+              options={savedRequisitionNames}
+              placeholder="Select or type raiser name..."
+              localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
+              onSaveToLocalStorage={refreshSavedNames}
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Prepared By:
+            </label>
+            <SmartDropdown
+              value={editSigPrep}
+              onChange={setEditSigPrep}
+              options={savedPreparedNames}
+              placeholder="Select or type preparer name..."
+              localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
+              onSaveToLocalStorage={refreshSavedNames}
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Authorized By (Approved By):
+            </label>
+            <SmartDropdown
+              value={editSigApp}
+              onChange={setEditSigApp}
+              options={savedApprovedNames}
+              placeholder="Select or type approver name..."
+              localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
+              onSaveToLocalStorage={refreshSavedNames}
+            />
+          </div>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Supervisor Name:
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              list="po-edit-supervisor-suggestions"
+              placeholder="Select or type supervisor name..."
+              value={editSigSup}
+              onChange={e => setEditSigSup(e.target.value)}
+              style={{ borderRadius: '8px' }}
+            />
+            <datalist id="po-edit-supervisor-suggestions">
+              {supervisorSuggestions.map((s, idx) => (
+                <option key={idx} value={s} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setEditingPoSignatures(null)}
+            style={{ borderRadius: '8px', fontSize: '12px' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSaveSignatures}
+            disabled={isSavingSignatures}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
+          >
+            {isSavingSignatures ? 'Saving...' : <><CheckCircle size={15} /> Save Signatures</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{/* MODAL: Update PO Scanning Details (Gate Scanned, Material Scanned, Store Scanned) */ }
+{
+  editingPoScans && (
+    <div className="modal-overlay" style={{ zIndex: 99999 }}>
+      <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
+        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
+              Update PO Scanning Details
+            </h3>
+            <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
+              {editingPoScans.poNumber} • {editingPoScans.vendorName || 'General PO'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setEditingPoScans(null)}
+            style={{ borderRadius: '50%', padding: '6px' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
+            Record or update who scanned this Purchase Order at each checkpoint. Leave blank to keep a checkpoint Pending.
+          </p>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Gate Scanned By (GATE IN — SCAN):
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter gate guard / receiver name..."
+              value={editScanGate}
+              onChange={e => setEditScanGate(e.target.value)}
+              style={{ borderRadius: '8px', width: '100%' }}
+            />
+            {editingPoScans.gate_scanned_at && (
+              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                Last scanned: {editingPoScans.gate_scanned_at}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Material Scanned By (MATERIAL RECEIVED):
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter material receiver name..."
+              value={editScanMaterial}
+              onChange={e => setEditScanMaterial(e.target.value)}
+              style={{ borderRadius: '8px', width: '100%' }}
+            />
+            {editingPoScans.material_scanned_at && (
+              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                Last scanned: {editingPoScans.material_scanned_at}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
+              Store Scanned By (STORE SCANNER):
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter store incharge / scanner name..."
+              value={editScanStore}
+              onChange={e => setEditScanStore(e.target.value)}
+              style={{ borderRadius: '8px', width: '100%' }}
+            />
+            {editingPoScans.store_scanned_at && (
+              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                Last scanned: {editingPoScans.store_scanned_at}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setEditingPoScans(null)}
+            style={{ borderRadius: '8px', fontSize: '12px' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSaveScans}
+            disabled={isSavingScans}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
+          >
+            {isSavingScans ? 'Saving...' : <><CheckCircle size={15} /> Save Scanning Details</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{
+  pdfPreviewUrl && createPortal(
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        height: '100vh',
+        zIndex: 99999,
+        backgroundColor: '#0f172a',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden'
+      }}
+    >
+      <div
+        style={{
+          height: '54px',
+          minHeight: '54px',
+          padding: '0 20px',
+          background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
+          borderBottom: '1px solid rgba(255,255,255,0.14)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '16px',
+          color: '#ffffff'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', minWidth: 0 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: '800', fontSize: '14px', color: '#ffffff' }}>
+            <FileText size={16} /> Full Screen PDF Preview
+          </span>
+          {pdfPreviewMeta && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: '#e0e7ff', fontWeight: '700' }}>
+              <span style={{ padding: '3px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.12)' }}>
+                {pdfPreviewMeta.poNumber}
+              </span>
+              <span>Supplier: {pdfPreviewMeta.supplierName}</span>
+              <span>Items: {pdfPreviewMeta.itemCount}</span>
+              <span>Grand Total: ₹{pdfPreviewMeta.grandTotal}</span>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={closePdfPreview}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '7px 16px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255,255,255,0.28)',
+            background: 'rgba(255,255,255,0.12)',
+            color: '#ffffff',
+            fontSize: '12.5px',
+            fontWeight: '800',
+            cursor: 'pointer'
+          }}
+        >
+          <X size={15} /> Close Preview
+        </button>
+      </div>
+      <div style={{ flex: 1, width: '100%', height: 'calc(100vh - 54px)', background: '#525659' }}>
+        <iframe
+          title="PO Full Screen PDF Preview"
+          src={`${pdfPreviewUrl}#toolbar=0&navpanes=0&view=FitH`}
+          style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+        />
+      </div>
+    </div>,
+    document.body
+  )
+}
+    </div >
   );
 }

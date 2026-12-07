@@ -6747,6 +6747,7 @@ export default function ElasticIssueView({
                     </div>
 
                     {/* INPUT CONTROLS: ELASTIC, TAPE & BONE */}
+                    {!(materialMode === 'elastic' && withoutLotActive) && (
                     <div style={{
                       display: 'grid',
                       gridTemplateColumns: materialMode === 'both' ? 'repeat(auto-fit, minmax(280px, 1fr))' : '1fr',
@@ -7108,8 +7109,8 @@ export default function ElasticIssueView({
                         </div>
                       )}
 
-                      {/* ELASTIC INPUT: WITHOUT BOM DIRECT PIECE DIVISION BY INCH DIVISOR */}
-                      {withoutLotActive && (materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                      {/* ELASTIC INPUT: WITHOUT BOM DIRECT PIECE DIVISION BY INCH DIVISOR (Combo modes only; standalone Elastic uses unified table below) */}
+                      {withoutLotActive && (materialMode === 'both' || materialMode === 'all') && (
                         <div style={{
                           padding: '14px 16px',
                           borderRadius: '10px',
@@ -7476,20 +7477,226 @@ export default function ElasticIssueView({
                         </div>
                       )}
                     </div>
+                    )}
 
-                    {/* EXACT BREAKDOWN TABLE: ELASTIC & TAPE (Hidden in standalone Bone mode) */}
-                    {materialMode !== 'bone' && (
+                    {/* CLEAN WITHOUT-BOM ELASTIC TABLE: PIECES -> MATERIAL -> DIVIDE -> ROLL ISSUE */}
+                    {materialMode === 'elastic' && withoutLotActive ? (
+                      <div style={{ marginTop: '14px', overflowX: 'auto', borderRadius: '10px', border: '1px solid #e2e8f0', background: '#ffffff', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
+                          <thead>
+                            <tr style={{ background: '#0f172a', color: '#ffffff', fontWeight: '800', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
+                              <th style={{ padding: '11px 10px', width: '42px', textAlign: 'center' }}>#</th>
+                              <th style={{ padding: '11px 12px', width: '140px', textAlign: 'center' }}>
+                                <div>PIECES</div>
+                                <div style={{ fontSize: '9px', opacity: 0.8, fontWeight: '600', textTransform: 'none' }}>(Entry Pcs)</div>
+                              </th>
+                              <th style={{ padding: '11px 14px', minWidth: '300px' }}>
+                                <div>MATERIAL</div>
+                                <div style={{ fontSize: '9px', opacity: 0.8, fontWeight: '600', textTransform: 'none' }}>(Select Elastic Item &amp; Stock)</div>
+                              </th>
+                              <th style={{ padding: '11px 12px', width: '210px', textAlign: 'center' }}>
+                                <div>DIVIDE</div>
+                                <div style={{ fontSize: '9px', opacity: 0.8, fontWeight: '600', textTransform: 'none' }}>(÷ Inch Divisor)</div>
+                              </th>
+                              <th style={{ padding: '11px 14px', width: '180px', textAlign: 'center' }}>
+                                <div>ROLL ISSUE</div>
+                                <div style={{ fontSize: '9px', color: '#6ee7b7', fontWeight: '700', textTransform: 'none' }}>(Pieces ÷ Divide)</div>
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(() => {
+                              const effPcs = parseInt(issuePcs || lotDetails?.quantity || 0, 10) || 0;
+                              const effDiv = Number(effectiveDivisor) || 25;
+                              const exactRolls = effPcs > 0 ? (effPcs / effDiv) : 0;
+                              const calcRolls = effPcs > 0 ? Math.ceil(exactRolls) : 0;
+                              const liveStock = currentElasticMaterial ? (Number(currentElasticMaterial.stock) || 0) : null;
+                              const balanceAfter = liveStock !== null ? Math.round((liveStock - calcRolls) * 100) / 100 : null;
+                              const isShortage = liveStock !== null && calcRolls > liveStock;
+
+                              return (
+                                <tr style={{ background: '#ffffff' }}>
+                                  <td style={{ padding: '14px 10px', textAlign: 'center', fontWeight: '800', color: '#64748b', verticalAlign: 'middle' }}>1</td>
+
+                                  {/* 1. PIECES */}
+                                  <td style={{ padding: '14px 12px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        value={issuePcs}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setIssuePcs(val === '' ? '' : Math.max(1, parseInt(val, 10) || 1));
+                                        }}
+                                        placeholder="Pcs"
+                                        style={{
+                                          width: '92px',
+                                          height: '38px',
+                                          padding: '0 10px',
+                                          borderRadius: '8px',
+                                          border: '1.5px solid #cbd5e1',
+                                          background: '#f8fafc',
+                                          fontSize: '14px',
+                                          fontWeight: '800',
+                                          color: '#0f172a',
+                                          textAlign: 'center',
+                                          outline: 'none',
+                                          boxSizing: 'border-box'
+                                        }}
+                                      />
+                                      <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs</span>
+                                    </div>
+                                  </td>
+
+                                  {/* 2. MATERIAL */}
+                                  <td style={{ padding: '14px', verticalAlign: 'middle' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                      <SearchableMaterialSelect
+                                        materials={elasticMaterials}
+                                        value={selectedElasticMaterialId}
+                                        onChange={handleSelectElasticMaterial}
+                                        placeholder="🔍 Choose Elastic Material..."
+                                        themeColor="#059669"
+                                        componentHint="Elastic"
+                                        compact={true}
+                                        showCategoryFilter={false}
+                                        onPreviewPhoto={(photoData) => setPreviewPhotoUrl(photoData)}
+                                      />
+                                      {currentElasticMaterial ? (
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', fontSize: '11px' }}>
+                                          <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 7px', borderRadius: '5px', fontWeight: '800' }}>
+                                            Stock: {currentElasticMaterial.stock} {currentElasticMaterial.unit || 'Roll'}
+                                          </span>
+                                          {currentElasticMaterial.location && (
+                                            <span style={{ color: '#64748b', fontWeight: '600' }}>
+                                              📍 {currentElasticMaterial.location}
+                                            </span>
+                                          )}
+                                          {balanceAfter !== null && (
+                                            <span style={{
+                                              padding: '2px 7px',
+                                              borderRadius: '5px',
+                                              fontWeight: '700',
+                                              background: isShortage ? '#fef2f2' : '#f1f5f9',
+                                              color: isShortage ? '#b91c1c' : '#334155',
+                                              border: isShortage ? '1px solid #fca5a5' : '1px solid #e2e8f0'
+                                            }}>
+                                              Balance: {balanceAfter} {currentElasticMaterial.unit || 'Roll'}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '600' }}>
+                                          Select an Elastic item from inventory above
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+
+                                  {/* 3. DIVIDE */}
+                                  <td style={{ padding: '14px 12px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+                                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                        <span style={{
+                                          width: '30px',
+                                          height: '38px',
+                                          borderRadius: '8px',
+                                          background: '#fef3c7',
+                                          border: '1.5px solid #f59e0b',
+                                          color: '#b45309',
+                                          fontWeight: '900',
+                                          fontSize: '16px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          boxSizing: 'border-box'
+                                        }}>
+                                          ÷
+                                        </span>
+                                        <input
+                                          type="number"
+                                          min="1"
+                                          step="any"
+                                          value={customDivisor !== '' ? customDivisor : defaultElasticDivisor}
+                                          onChange={(e) => setCustomDivisor(e.target.value)}
+                                          style={{
+                                            width: '72px',
+                                            height: '38px',
+                                            padding: '0 8px',
+                                            borderRadius: '8px',
+                                            border: '1.5px solid #f59e0b',
+                                            background: '#fffbeb',
+                                            fontSize: '14px',
+                                            fontWeight: '800',
+                                            color: '#b45309',
+                                            textAlign: 'center',
+                                            outline: 'none',
+                                            boxSizing: 'border-box'
+                                          }}
+                                        />
+                                      </div>
+                                      <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                                        {[
+                                          { label: '1"', div: 25, w: '1 Inch' },
+                                          { label: '1.5"', div: 23, w: '1.5 Inch' },
+                                          { label: '2"', div: 23, w: '2 Inch' }
+                                        ].map(opt => {
+                                          const active = Number(effectiveDivisor) === opt.div && effectiveWidth.includes(opt.w);
+                                          return (
+                                            <button
+                                              key={opt.w}
+                                              type="button"
+                                              onClick={() => {
+                                                setElasticWidth(opt.w);
+                                                setCustomDivisor(String(opt.div));
+                                              }}
+                                              style={{
+                                                padding: '2px 7px',
+                                                fontSize: '10px',
+                                                fontWeight: '800',
+                                                borderRadius: '5px',
+                                                border: active ? '1px solid #059669' : '1px solid #cbd5e1',
+                                                background: active ? '#dcfce7' : '#f8fafc',
+                                                color: active ? '#047857' : '#64748b',
+                                                cursor: 'pointer'
+                                              }}
+                                            >
+                                              {opt.label} (÷{opt.div})
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  {/* 4. ROLL ISSUE */}
+                                  <td style={{ padding: '14px', textAlign: 'center', verticalAlign: 'middle', background: '#f0fdf4' }}>
+                                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#047857', lineHeight: '1.1' }}>
+                                      {calcRolls} <span style={{ fontSize: '13px', fontWeight: '800' }}>Roll{calcRolls === 1 ? '' : 's'}</span>
+                                    </div>
+                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#059669', marginTop: '4px' }}>
+                                      {effPcs} ÷ {effDiv} = {exactRolls.toFixed(2)}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })()}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : materialMode !== 'bone' && (
                       <>
-                        <div style={{ marginTop: '16px', overflowX: 'auto', borderRadius: '10px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+                        <div style={{ marginTop: '16px', overflowX: 'auto', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', boxShadow: '0 4px 14px rgba(15, 23, 42, 0.05)' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
                         <thead>
-                          <tr style={{ background: '#0f172a', color: '#ffffff', fontSize: '12px', fontWeight: '800' }}>
-                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', minWidth: '290px' }}>Material (Editable & Mapped)</th>
-                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Input</th>
-                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'center' }}>Conversion Formula</th>
-                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Per Pc (In Mtr)</th>
-                            <th style={{ padding: '10px 14px', borderRight: '1px solid #334155', textAlign: 'right' }}>Pcs</th>
-                            <th style={{ padding: '10px 14px', textAlign: 'right' }}>Total Requirement</th>
+                          <tr style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', color: '#f8fafc', fontSize: '11.5px', fontWeight: '700', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+                            <th style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.1)', minWidth: '300px' }}>Material (Editable &amp; Mapped)</th>
+                            <th style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.1)', textAlign: 'right' }}>{withoutLotActive ? 'Width / Rule' : 'Input'}</th>
+                            <th style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.1)', textAlign: 'center' }}>Conversion Formula</th>
+                            <th style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.1)', textAlign: 'right' }}>{withoutLotActive ? 'Per Pc Share' : 'Per Pc (In Mtr)'}</th>
+                            <th style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.1)', textAlign: 'right' }}>Pcs</th>
+                            <th style={{ padding: '12px 16px', textAlign: 'right' }}>Total Requirement</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -7718,16 +7925,13 @@ export default function ElasticIssueView({
                                     <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
                                       {effPcs}
                                     </td>
-                                    <td style={{ padding: '10px 14px', textAlign: 'right', background: '#dcfce7' }}>
-                                      <div style={{ fontSize: '18px', fontWeight: '900', color: '#065f46', lineHeight: '1.1' }}>
+                                    <td style={{ padding: '12px 16px', textAlign: 'right', background: '#ecfdf5' }}>
+                                      <div style={{ fontSize: '20px', fontWeight: '900', color: '#065f46', lineHeight: '1.1' }}>
                                         {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} <span style={{ fontSize: '13px', fontWeight: '800' }}>Rolls</span>
                                       </div>
-                                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#047857', marginTop: '2px' }}>
+                                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#047857', marginTop: '3px' }}>
                                         {withoutLotActive ? `(${effPcs} ÷ ${effectiveDivisor} = ${(effPcs / effectiveDivisor).toFixed(2)} Rolls)` : `Total: ${eTotal} m • (÷ ${effectiveDivisor} for ${effectiveWidth})`}
                                       </div>
-                                      <span style={{ fontSize: '10px', background: '#059669', color: '#ffffff', padding: '1px 6px', borderRadius: '4px', fontWeight: '800', display: 'inline-block', marginTop: '3px' }}>
-                                        Total Issue: {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} Rolls
-                                      </span>
                                     </td>
                                   </tr>
                                 )}
@@ -8172,7 +8376,8 @@ export default function ElasticIssueView({
                       </table>
                     </div>
 
-                    {/* EXCEL SHEET PRODUCTION ROW PREVIEW */}
+                    {/* EXCEL SHEET PRODUCTION ROW PREVIEW (BOM Mode Only) */}
+                    {!withoutLotActive && (
                     <div style={{ marginTop: '16px', borderTop: '1px dashed #cbd5e1', paddingTop: '14px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
                         <span style={{ fontSize: '12px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -8279,6 +8484,7 @@ export default function ElasticIssueView({
                         </table>
                       </div>
                     </div>
+                    )}
                       </>
                     )}
                   </div>
@@ -8408,8 +8614,8 @@ export default function ElasticIssueView({
                         </div>
                       </div>
 
-                    {/* ELASTIC SPECIFICATION & MATERIAL MAPPING (3 TYPES: 1" ÷ 25, 1.5" ÷ 23, 2" ÷ 23) */}
-                    {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
+                    {/* ELASTIC SPECIFICATION & MATERIAL MAPPING (3 TYPES: 1" ÷ 25, 1.5" ÷ 23, 2" ÷ 23) - Hidden in Without BOM mode since Section 1 handles it */}
+                    {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && !withoutLotActive && (
                       <div style={{
                         padding: '12px 14px',
                         borderRadius: '10px',

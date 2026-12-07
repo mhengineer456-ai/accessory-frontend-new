@@ -116,7 +116,7 @@ const formatPersonName = (name) => {
 export default function AllIssuedAndAddedReport({
   currencySymbol = '₹',
   currentUser = null,
-  onNavigateToLot = () => {},
+  onNavigateToLot = () => { },
   materials: propMaterials = null,
   designs: propDesigns = null,
   issueLogs: propIssueLogs = null
@@ -188,7 +188,7 @@ export default function AllIssuedAndAddedReport({
               });
             }
           }
-        } catch (_) {}
+        } catch (_) { }
         setElasticIssues(apiRecords);
       } else {
         try {
@@ -197,7 +197,7 @@ export default function AllIssuedAndAddedReport({
             const parsed = JSON.parse(localSaved);
             if (Array.isArray(parsed)) setElasticIssues(parsed);
           }
-        } catch (_) {}
+        } catch (_) { }
       }
       if (exRes && exRes.ok) {
         const d = await exRes.json();
@@ -295,8 +295,8 @@ export default function AllIssuedAndAddedReport({
       const dPhoto = d.image || d.imageUrl || d.photo || d.sketchUrl;
 
       const bomList = Array.isArray(d.materials) ? d.materials :
-                      Array.isArray(d.bom) ? d.bom :
-                      Array.isArray(d.bomItems) ? d.bomItems : [];
+        Array.isArray(d.bom) ? d.bom :
+          Array.isArray(d.bomItems) ? d.bomItems : [];
 
       bomList.forEach(b => {
         const bPhoto = b.photo || b.imageUrl || b.image || b.imgUrl || b.materialPhoto || dPhoto;
@@ -432,13 +432,13 @@ export default function AllIssuedAndAddedReport({
 
       const dObj = parseToDateObject(b.issueDate || b.issue_date || b.createdAt || b.created_at);
       const isTape = String(docNo).toLowerCase().startsWith('tape') ||
-                     String(b.style || '').toLowerCase().includes('tape') ||
-                     String(b.remarks || '').toLowerCase().includes('tape');
+        String(b.style || '').toLowerCase().includes('tape') ||
+        String(b.remarks || '').toLowerCase().includes('tape');
 
       let payloadObj = {};
       try {
         payloadObj = typeof b.payload === 'string' ? JSON.parse(b.payload) : (b.payload || {});
-      } catch (_) {}
+      } catch (_) { }
       const deductedMat = Array.isArray(payloadObj.deductedItems) && payloadObj.deductedItems[0] ? payloadObj.deductedItems[0] : {};
 
       const matPhoto = resolveRecordPhoto([
@@ -520,7 +520,7 @@ export default function AllIssuedAndAddedReport({
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     combinedElasticList.forEach(e => {
       const docNo = e.slipNo || e.slip_no || (e.id ? `ELASTIC-${e.id}` : 'SLIP');
@@ -531,15 +531,15 @@ export default function AllIssuedAndAddedReport({
       let payloadObj = {};
       try {
         payloadObj = typeof e.payload === 'string' ? JSON.parse(e.payload) : (e.payload || {});
-      } catch (_) {}
+      } catch (_) { }
 
       const isOther = String(docNo).toLowerCase().startsWith('other') ||
-                      String(e.slipNo || '').toLowerCase().startsWith('other') ||
-                      String(e.slip_no || '').toLowerCase().startsWith('other') ||
-                      e.materialMode === 'other' ||
-                      payloadObj.materialMode === 'other' ||
-                      Boolean(payloadObj.otherMaterialName) ||
-                      Boolean(e.otherMaterialName);
+        String(e.slipNo || '').toLowerCase().startsWith('other') ||
+        String(e.slip_no || '').toLowerCase().startsWith('other') ||
+        e.materialMode === 'other' ||
+        payloadObj.materialMode === 'other' ||
+        Boolean(payloadObj.otherMaterialName) ||
+        Boolean(e.otherMaterialName);
 
       const isTape = !isOther && (
         String(docNo).toLowerCase().startsWith('tape') ||
@@ -663,7 +663,7 @@ export default function AllIssuedAndAddedReport({
 
       let extraItems = ex.items || [];
       if (typeof ex.items_payload === 'string') {
-        try { extraItems = JSON.parse(ex.items_payload); } catch (_) {}
+        try { extraItems = JSON.parse(ex.items_payload); } catch (_) { }
       }
       const it = Array.isArray(extraItems) && extraItems[0] ? extraItems[0] : {};
 
@@ -1408,49 +1408,49 @@ export default function AllIssuedAndAddedReport({
     const headers = isAddOnly
       ? ['#', 'Date', 'Time', 'Item Code', 'PO #', 'Material Name', 'Category', 'Quantity', 'Unit', 'Packets', 'Brand', 'Location', 'Incharge', 'Status']
       : [
-          'S.No', 'Date', 'Time', 'Movement Type', 'Doc / Slip #',
-          'Material Name', 'Item Code', 'Category', 'Lot #', 'PO #',
-          'Quantity', 'Unit', 'Issued To', 'Department', 'Issued By',
-          'Supplier', 'Location', 'Remarks'
-        ];
+        'S.No', 'Date', 'Time', 'Movement Type', 'Doc / Slip #',
+        'Material Name', 'Item Code', 'Category', 'Lot #', 'PO #',
+        'Quantity', 'Unit', 'Issued To', 'Department', 'Issued By',
+        'Supplier', 'Location', 'Remarks'
+      ];
 
     const rows = isAddOnly
       ? filteredRecords.map((r, i) => [
-          r.rawId || (i + 1),
-          `"${r.displayDate}"`,
-          `"${r.displayTime || ''}"`,
-          `"${r.itemCode || r.docNo || ''}"`,
-          `"${r.poNo && r.poNo !== '—' ? r.poNo : ''}"`,
-          `"${(r.materialName || '').replace(/"/g, '""')}"`,
-          `"${r.category || ''}"`,
-          r.qty,
-          `"${r.unit || ''}"`,
-          r.extraDetails?.packets || 1,
-          `"${(r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '').replace(/"/g, '""')}"`,
-          `"${(r.location || '').replace(/"/g, '""')}"`,
-          `"${(r.issuerName || '').replace(/"/g, '""')}"`,
-          `"${(r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'}"`
-        ])
+        r.rawId || (i + 1),
+        `"${r.displayDate}"`,
+        `"${r.displayTime || ''}"`,
+        `"${r.itemCode || r.docNo || ''}"`,
+        `"${r.poNo && r.poNo !== '—' ? r.poNo : ''}"`,
+        `"${(r.materialName || '').replace(/"/g, '""')}"`,
+        `"${r.category || ''}"`,
+        r.qty,
+        `"${r.unit || ''}"`,
+        r.extraDetails?.packets || 1,
+        `"${(r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '').replace(/"/g, '""')}"`,
+        `"${(r.location || '').replace(/"/g, '""')}"`,
+        `"${(r.issuerName || '').replace(/"/g, '""')}"`,
+        `"${(r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'}"`
+      ])
       : filteredRecords.map((r, i) => [
-          i + 1,
-          `"${r.displayDate}"`,
-          `"${r.displayTime || ''}"`,
-          `"${r.typeLabel}"`,
-          `"${r.docNo}"`,
-          `"${(r.materialName || '').replace(/"/g, '""')}"`,
-          `"${r.itemCode || ''}"`,
-          `"${r.category || ''}"`,
-          `"${r.lotNo && r.lotNo !== 'N/A' ? r.lotNo : ''}"`,
-          `"${r.poNo && r.poNo !== '—' ? r.poNo : ''}"`,
-          r.qty,
-          `"${r.unit || ''}"`,
-          `"${(r.receiverName || '').replace(/"/g, '""')}"`,
-          `"${(r.receiverDept || '').replace(/"/g, '""')}"`,
-          `"${(r.issuerName || '').replace(/"/g, '""')}"`,
-          `"${(r.supplier && r.supplier !== '—' ? r.supplier : '').replace(/"/g, '""')}"`,
-          `"${(r.location || '').replace(/"/g, '""')}"`,
-          `"${(r.remarks || '').replace(/"/g, '""')}"`
-        ]);
+        i + 1,
+        `"${r.displayDate}"`,
+        `"${r.displayTime || ''}"`,
+        `"${r.typeLabel}"`,
+        `"${r.docNo}"`,
+        `"${(r.materialName || '').replace(/"/g, '""')}"`,
+        `"${r.itemCode || ''}"`,
+        `"${r.category || ''}"`,
+        `"${r.lotNo && r.lotNo !== 'N/A' ? r.lotNo : ''}"`,
+        `"${r.poNo && r.poNo !== '—' ? r.poNo : ''}"`,
+        r.qty,
+        `"${r.unit || ''}"`,
+        `"${(r.receiverName || '').replace(/"/g, '""')}"`,
+        `"${(r.receiverDept || '').replace(/"/g, '""')}"`,
+        `"${(r.issuerName || '').replace(/"/g, '""')}"`,
+        `"${(r.supplier && r.supplier !== '—' ? r.supplier : '').replace(/"/g, '""')}"`,
+        `"${(r.location || '').replace(/"/g, '""')}"`,
+        `"${(r.remarks || '').replace(/"/g, '""')}"`
+      ]);
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1726,40 +1726,40 @@ export default function AllIssuedAndAddedReport({
 
       const tableBody = isAddMaterialOnly
         ? filteredRecords.map((r, i) => {
-            const qtyDisplay = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}`;
+          const qtyDisplay = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}`;
 
-            return [
-              r.rawId || (i + 1),
-              '', // Drawn by didDrawCell
-              `${r.displayTime || ''}\n${r.displayDate}`,
-              r.poNo && r.poNo !== '—' ? r.poNo : '—',
-              r.materialName || '—',
-              r.itemCode || r.docNo || '—',
-              r.category || '—',
-              qtyDisplay,
-              r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '—',
-              r.location || '—',
-              r.issuerName || '—',
-              (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'
-            ];
-          })
+          return [
+            r.rawId || (i + 1),
+            '', // Drawn by didDrawCell
+            `${r.displayTime || ''}\n${r.displayDate}`,
+            r.poNo && r.poNo !== '—' ? r.poNo : '—',
+            r.materialName || '—',
+            r.itemCode || r.docNo || '—',
+            r.category || '—',
+            qtyDisplay,
+            r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : '—',
+            r.location || '—',
+            r.issuerName || '—',
+            (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually') ? 'Manually' : 'Weight Machine'
+          ];
+        })
         : filteredRecords.map((r, i) => {
-            const formattedQty = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}${r.extraDetails?.rolls ? `\n(${r.extraDetails.rolls} Rolls)` : ''}`;
-            return [
-              i + 1,
-              '', // Drawn by didDrawCell
-              `${r.displayDate}\n${r.displayTime || ''}`,
-              r.typeLabel,
-              r.docNo,
-              `${r.materialName}\nCode: ${r.itemCode}`,
-              r.lotNo !== 'N/A' && r.lotNo !== '—' ? `Lot ${r.lotNo}${r.poNo !== '—' ? `\nPO: ${r.poNo}` : ''}` : '—',
-              formattedQty,
-              `${r.receiverName || '—'}\n${r.receiverDept || ''}`,
-              r.issuerName || '—',
-              r.location || '—',
-              r.remarks || ''
-            ];
-          });
+          const formattedQty = `${Number(r.qty || 0).toLocaleString('en-IN')} ${r.unit || 'PCS'}${r.extraDetails?.rolls ? `\n(${r.extraDetails.rolls} Rolls)` : ''}`;
+          return [
+            i + 1,
+            '', // Drawn by didDrawCell
+            `${r.displayDate}\n${r.displayTime || ''}`,
+            r.typeLabel,
+            r.docNo,
+            `${r.materialName}\nCode: ${r.itemCode}`,
+            r.lotNo !== 'N/A' && r.lotNo !== '—' ? `Lot ${r.lotNo}${r.poNo !== '—' ? `\nPO: ${r.poNo}` : ''}` : '—',
+            formattedQty,
+            `${r.receiverName || '—'}\n${r.receiverDept || ''}`,
+            r.issuerName || '—',
+            r.location || '—',
+            r.remarks || ''
+          ];
+        });
 
       autoTable(doc, {
         startY: 56,
@@ -2516,14 +2516,6 @@ export default function AllIssuedAndAddedReport({
             <span>All Issued &amp; Added Material Report</span>
           </h1>
 
-          <p style={{
-            margin: 0,
-            fontSize: '14px',
-            color: '#cbd5e1',
-            lineHeight: '1.5'
-          }}>
-            Complete unified tracking of <strong>Bone Issue</strong>, <strong>Elastic Issue</strong>, <strong>Tape Issue</strong>, General BOM Issues &amp; <strong>Added Materials (Inward)</strong> with daily &amp; date-wise filtering.
-          </p>
         </div>
 
         {/* Action Controls */}
@@ -3550,395 +3542,231 @@ export default function AllIssuedAndAddedReport({
                     </thead>
                     <tbody>
                       {group.records.map((r, rIdx) => {
-                          const badge = getTypeBadgeStyle(r.type);
+                        const badge = getTypeBadgeStyle(r.type);
 
-                          if (movementFilter === 'add_material') {
-                            const isManual = (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually' || r.extraDetails?.entryMode === 'Manually' || r.extraDetails?.entryMode === 'Manual');
-                            const itemRate = Number(r.rate || r.raw?.rate || r.raw?.price || 0);
-                            const itemQty = Number(r.qty || 0);
-                            const itemTotal = itemRate * itemQty;
-                            const displayBrand = r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : (r.raw?.brand || '');
+                        if (movementFilter === 'add_material') {
+                          const isManual = (r.raw?.entryMode === 'Manual' || r.raw?.entryMode === 'Manually' || r.raw?.status === 'Manual' || r.raw?.status === 'Manually' || r.extraDetails?.entryMode === 'Manually' || r.extraDetails?.entryMode === 'Manual');
+                          const itemRate = Number(r.rate || r.raw?.rate || r.raw?.price || 0);
+                          const itemQty = Number(r.qty || 0);
+                          const itemTotal = itemRate * itemQty;
+                          const displayBrand = r.brand && r.brand !== '—' && r.brand !== 'General' ? r.brand : (r.raw?.brand || '');
 
-                            return (
-                              <tr
-                                key={r.id}
-                                style={{
-                                  background: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                                  borderBottom: rIdx === group.records.length - 1 ? 'none' : '1px solid #f1f5f9',
-                                  transition: 'background 0.15s ease'
-                                }}
-                                className="hover-row"
-                              >
-                                {/* # / ITEM CODE */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <div style={{ fontWeight: '900', color: '#3b82f6', fontSize: '13px' }}>
-                                    #{r.rawId || r.raw?.id || (rIdx + 1)}
-                                  </div>
-                                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', fontFamily: 'monospace', marginTop: '2px' }}>
-                                    {r.itemCode || r.docNo}
-                                  </div>
-                                </td>
+                          return (
+                            <tr
+                              key={r.id}
+                              style={{
+                                background: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                                borderBottom: rIdx === group.records.length - 1 ? 'none' : '1px solid #f1f5f9',
+                                transition: 'background 0.15s ease'
+                              }}
+                              className="hover-row"
+                            >
+                              {/* # / ITEM CODE */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                <div style={{ fontWeight: '900', color: '#3b82f6', fontSize: '13px' }}>
+                                  #{r.rawId || r.raw?.id || (rIdx + 1)}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', fontFamily: 'monospace', marginTop: '2px' }}>
+                                  {r.itemCode || r.docNo}
+                                </div>
+                              </td>
 
-                                {/* IMAGE */}
-                                <td style={{ padding: '8px 12px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  {r.photo ? (
-                                    <div
-                                      onClick={() => setPreviewImage(r.photo)}
-                                      style={{
-                                        width: '34px',
-                                        height: '34px',
-                                        borderRadius: '6px',
-                                        border: '1px solid #cbd5e1',
-                                        overflow: 'hidden',
-                                        background: '#f8fafc',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        transition: 'transform 0.15s'
-                                      }}
-                                      onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.08)'; }}
-                                      onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
-                                      title="Click to view material photo"
-                                    >
-                                      <img
-                                        src={getCleanImageUrl(r.photo)}
-                                        alt="Material thumbnail"
-                                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                        onError={(e) => { e.target.style.display = 'none'; }}
-                                      />
-                                    </div>
-                                  ) : (
-                                    <div
-                                      style={{
-                                        width: '34px',
-                                        height: '34px',
-                                        borderRadius: '6px',
-                                        border: '1px dashed #cbd5e1',
-                                        background: '#f8fafc',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: '#94a3b8'
-                                      }}
-                                      title="No image uploaded"
-                                    >
-                                      <Camera size={14} />
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* TIME */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px', fontFamily: 'monospace' }}>
-                                    {r.displayTime || '—'}
-                                  </div>
-                                  {r.displayDate && (
-                                    <div style={{ fontSize: '10px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>
-                                      {r.displayDate}
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* PO NUMBER */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  {r.poNo && r.poNo !== '—' && r.poNo !== 'N/A' ? (
-                                    <span style={{
-                                      display: 'inline-block',
-                                      padding: '3px 8px',
+                              {/* IMAGE */}
+                              <td style={{ padding: '8px 12px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                {r.photo ? (
+                                  <div
+                                    onClick={() => setPreviewImage(r.photo)}
+                                    style={{
+                                      width: '34px',
+                                      height: '34px',
                                       borderRadius: '6px',
-                                      background: '#ede9fe',
-                                      color: '#6d28d9',
-                                      fontWeight: '800',
-                                      fontSize: '11px',
-                                      border: '1px solid rgba(109, 40, 217, 0.15)'
-                                    }}>
-                                      {r.poNo}
-                                    </span>
-                                  ) : (
-                                    <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
-                                  )}
-                                </td>
-
-                                {/* MATERIAL NAME */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
-                                  <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12.5px' }}>
-                                    {r.materialName}
+                                      border: '1px solid #cbd5e1',
+                                      overflow: 'hidden',
+                                      background: '#f8fafc',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'transform 0.15s'
+                                    }}
+                                    onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+                                    onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
+                                    title="Click to view material photo"
+                                  >
+                                    <img
+                                      src={getCleanImageUrl(r.photo)}
+                                      alt="Material thumbnail"
+                                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                      onError={(e) => { e.target.style.display = 'none'; }}
+                                    />
                                   </div>
-                                  {(r.itemCode || r.docNo) && (
-                                    <div style={{ marginTop: '2px' }}>
-                                      <span style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '3px',
-                                        padding: '1px 6px',
-                                        borderRadius: '4px',
-                                        background: '#e0e7ff',
-                                        color: '#4338ca',
-                                        fontSize: '10px',
-                                        fontWeight: '800',
-                                        fontFamily: 'monospace'
-                                      }}>
-                                        🏷️ {r.itemCode || r.docNo}
-                                      </span>
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* CATEGORY */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  {r.category && r.category !== 'Store Inward' ? (
-                                    <span style={{
-                                      display: 'inline-block',
-                                      padding: '3px 8px',
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '34px',
+                                      height: '34px',
                                       borderRadius: '6px',
-                                      background: '#fef3c7',
-                                      color: '#92400e',
-                                      fontWeight: '800',
-                                      fontSize: '11px',
-                                      border: '1px solid rgba(217, 119, 6, 0.25)',
-                                      textTransform: 'uppercase'
-                                    }}>
-                                      🏷️ {r.category}
-                                    </span>
-                                  ) : (
-                                    <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
-                                  )}
-                                </td>
-
-                                {/* QUANTITY (PIECES) */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <div style={{ fontWeight: '900', color: '#2563eb', fontSize: '13.5px' }}>
-                                    {itemQty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700' }}>{r.unit}</span>
+                                      border: '1px dashed #cbd5e1',
+                                      background: '#f8fafc',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: '#94a3b8'
+                                    }}
+                                    title="No image uploaded"
+                                  >
+                                    <Camera size={14} />
                                   </div>
-                                  {Number(r.extraDetails?.packets || r.raw?.packets) > 1 && (
-                                    <div style={{ fontSize: '10px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
-                                      📦 {r.extraDetails?.packets || r.raw?.packets} Pkts
-                                    </div>
-                                  )}
-                                </td>
+                                )}
+                              </td>
 
-                                {/* BRAND NAME */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  {displayBrand ? (
+                              {/* TIME */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px', fontFamily: 'monospace' }}>
+                                  {r.displayTime || '—'}
+                                </div>
+                                {r.displayDate && (
+                                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>
+                                    {r.displayDate}
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* PO NUMBER */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                {r.poNo && r.poNo !== '—' && r.poNo !== 'N/A' ? (
+                                  <span style={{
+                                    display: 'inline-block',
+                                    padding: '3px 8px',
+                                    borderRadius: '6px',
+                                    background: '#ede9fe',
+                                    color: '#6d28d9',
+                                    fontWeight: '800',
+                                    fontSize: '11px',
+                                    border: '1px solid rgba(109, 40, 217, 0.15)'
+                                  }}>
+                                    {r.poNo}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
+                                )}
+                              </td>
+
+                              {/* MATERIAL NAME */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle' }}>
+                                <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12.5px' }}>
+                                  {r.materialName}
+                                </div>
+                                {(r.itemCode || r.docNo) && (
+                                  <div style={{ marginTop: '2px' }}>
                                     <span style={{
                                       display: 'inline-flex',
                                       alignItems: 'center',
-                                      gap: '4px',
-                                      padding: '3px 8px',
-                                      borderRadius: '6px',
-                                      background: '#eff6ff',
-                                      color: '#1d4ed8',
+                                      gap: '3px',
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      background: '#e0e7ff',
+                                      color: '#4338ca',
+                                      fontSize: '10px',
                                       fontWeight: '800',
-                                      fontSize: '11px',
-                                      border: '1px solid #bfdbfe'
+                                      fontFamily: 'monospace'
                                     }}>
-                                      🏢 {displayBrand}
+                                      🏷️ {r.itemCode || r.docNo}
                                     </span>
-                                  ) : (
-                                    <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
-                                  )}
-                                </td>
-
-                                {/* LOCATION */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '800', color: '#0f172a', fontSize: '11.5px' }}>
-                                    <MapPin size={12} style={{ color: '#6366f1' }} /> {r.location || 'Main Store'}
                                   </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', color: '#64748b', fontWeight: '700', marginTop: '2px' }}>
-                                    <User size={11} style={{ color: '#94a3b8' }} /> {r.issuerName || r.raw?.operator || r.raw?.storeIncharge || 'Pooja'}
-                                  </div>
-                                </td>
+                                )}
+                              </td>
 
-                                {/* STATUS */}
-                                <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                              {/* CATEGORY */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                {r.category && r.category !== 'Store Inward' ? (
+                                  <span style={{
+                                    display: 'inline-block',
+                                    padding: '3px 8px',
+                                    borderRadius: '6px',
+                                    background: '#fef3c7',
+                                    color: '#92400e',
+                                    fontWeight: '800',
+                                    fontSize: '11px',
+                                    border: '1px solid rgba(217, 119, 6, 0.25)',
+                                    textTransform: 'uppercase'
+                                  }}>
+                                    🏷️ {r.category}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
+                                )}
+                              </td>
+
+                              {/* QUANTITY (PIECES) */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                <div style={{ fontWeight: '900', color: '#2563eb', fontSize: '13.5px' }}>
+                                  {itemQty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700' }}>{r.unit}</span>
+                                </div>
+                                {Number(r.extraDetails?.packets || r.raw?.packets) > 1 && (
+                                  <div style={{ fontSize: '10px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
+                                    📦 {r.extraDetails?.packets || r.raw?.packets} Pkts
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* BRAND NAME */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                {displayBrand ? (
                                   <span style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '4px',
                                     padding: '3px 8px',
-                                    borderRadius: '12px',
-                                    fontSize: '10.5px',
+                                    borderRadius: '6px',
+                                    background: '#eff6ff',
+                                    color: '#1d4ed8',
                                     fontWeight: '800',
-                                    backgroundColor: isManual ? '#eff6ff' : '#f0fdf4',
-                                    color: isManual ? '#2563eb' : '#059669',
-                                    border: `1px solid ${isManual ? '#bfdbfe' : '#bbf7d0'}`
+                                    fontSize: '11px',
+                                    border: '1px solid #bfdbfe'
                                   }}>
-                                    {isManual ? '📝 Manually' : '⚖️ Weight Machine'}
+                                    🏢 {displayBrand}
                                   </span>
-                                </td>
-
-                                {/* ACTIONS */}
-                                <td className="no-print action-cell" style={{ padding: '10px 14px', textAlign: 'center', verticalAlign: 'middle' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                                    <button
-                                      onClick={() => setSelectedRecord(r)}
-                                      style={{
-                                        padding: '4px 7px',
-                                        borderRadius: '6px',
-                                        border: '1px solid var(--border-color, #cbd5e1)',
-                                        background: 'var(--bg-secondary, #ffffff)',
-                                        color: '#2563eb',
-                                        fontSize: '11px',
-                                        fontWeight: '700',
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '2px'
-                                      }}
-                                      title="View Full Details"
-                                    >
-                                      <Eye size={11} />
-                                      <span>View</span>
-                                    </button>
-                                    <button
-                                      onClick={() => downloadRecordPdf(r)}
-                                      style={{
-                                        padding: '4px 6px',
-                                        borderRadius: '6px',
-                                        border: '1px solid #fecaca',
-                                        background: '#fef2f2',
-                                        color: '#dc2626',
-                                        fontSize: '11px',
-                                        fontWeight: '700',
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center'
-                                      }}
-                                      title="Download Details (PDF Slip)"
-                                    >
-                                      <Download size={11} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          }
-                          return (
-                            <tr
-                              key={r.id}
-                              style={{
-                                borderBottom: rIdx === group.records.length - 1 ? 'none' : '1px solid var(--border-color, #f1f5f9)',
-                                transition: 'background 0.1s'
-                              }}
-                              className="hover-row"
-                            >
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: '#64748b' }}>
-                                {r.displayTime || '—'}
+                                ) : (
+                                  <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
+                                )}
                               </td>
-                              <td style={{ padding: '10px 14px' }}>
+
+                              {/* LOCATION */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '800', color: '#0f172a', fontSize: '11.5px' }}>
+                                  <MapPin size={12} style={{ color: '#6366f1' }} /> {r.location || 'Main Store'}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', color: '#64748b', fontWeight: '700', marginTop: '2px' }}>
+                                  <User size={11} style={{ color: '#94a3b8' }} /> {r.issuerName || r.raw?.operator || r.raw?.storeIncharge || 'Pooja'}
+                                </div>
+                              </td>
+
+                              {/* STATUS */}
+                              <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
                                 <span style={{
-                                  background: badge.bg,
-                                  border: `1px solid ${badge.border}`,
-                                  color: badge.color,
-                                  fontSize: '11px',
-                                  fontWeight: '700',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px',
-                                  whiteSpace: 'nowrap'
+                                  padding: '3px 8px',
+                                  borderRadius: '12px',
+                                  fontSize: '10.5px',
+                                  fontWeight: '800',
+                                  backgroundColor: isManual ? '#eff6ff' : '#f0fdf4',
+                                  color: isManual ? '#2563eb' : '#059669',
+                                  border: `1px solid ${isManual ? '#bfdbfe' : '#bbf7d0'}`
                                 }}>
-                                  <span>{r.typeIcon}</span>
-                                  <span>{r.typeLabel}</span>
+                                  {isManual ? '📝 Manually' : '⚖️ Weight Machine'}
                                 </span>
                               </td>
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                  <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>{r.docNo}</span>
-                                  <button
-                                    onClick={() => handleCopy(r.docNo)}
-                                    style={{
-                                      background: 'transparent',
-                                      border: 'none',
-                                      cursor: 'pointer',
-                                      color: copiedId === r.docNo ? '#16a34a' : '#94a3b8',
-                                      padding: '2px'
-                                    }}
-                                    title="Copy document number"
-                                  >
-                                    {copiedId === r.docNo ? <Check size={12} /> : <Copy size={12} />}
-                                  </button>
-                                </div>
-                              </td>
-                              <td style={{ padding: '10px 14px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                  {r.photo ? (
-                                    <img
-                                      src={getCleanImageUrl(r.photo)}
-                                      alt=""
-                                      onClick={() => setPreviewImage(r.photo)}
-                                      style={{
-                                        width: '28px',
-                                        height: '28px',
-                                        borderRadius: '6px',
-                                        objectFit: 'cover',
-                                        border: '1px solid var(--border-color)',
-                                        cursor: 'pointer'
-                                      }}
-                                    />
-                                  ) : (
-                                    <div style={{
-                                      width: '28px',
-                                      height: '28px',
-                                      borderRadius: '6px',
-                                      background: 'var(--bg-primary, #f1f5f9)',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      color: '#94a3b8'
-                                    }}>
-                                      <Package size={14} />
-                                    </div>
-                                  )}
-                                  <div>
-                                    <div style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>
-                                      {r.materialName}
-                                    </div>
-                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                      Code: {r.itemCode}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                                <div style={{ fontWeight: '600' }}>
-                                  {r.lotNo && r.lotNo !== 'N/A' && r.lotNo !== '—' ? (
-                                    <span style={{
-                                      background: 'var(--bg-primary, #f1f5f9)',
-                                      padding: '2px 6px',
-                                      borderRadius: '4px',
-                                      border: '1px solid var(--border-color, #e2e8f0)',
-                                      fontSize: '11px'
-                                    }}>Lot {r.lotNo}</span>
-                                  ) : '—'}
-                                </div>
-                                {r.poNo && r.poNo !== '—' && (
-                                  <div style={{ fontSize: '11px', color: '#64748b' }}>PO: {r.poNo}</div>
-                                )}
-                              </td>
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                                <div style={{ fontWeight: '800', color: r.type === 'added_material' ? '#16a34a' : '#0284c7' }}>
-                                  {r.qty} {r.unit}
-                                </div>
-                              </td>
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                                <div style={{ fontWeight: '600' }}>{formatPersonName(r.receiverName)}</div>
-                                <div style={{ fontSize: '11px', color: '#64748b' }}>{r.receiverDept}</div>
-                              </td>
-                              <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: '#64748b' }}>
-                                {formatPersonName(r.issuerName)}
-                              </td>
-                              <td style={{ padding: '10px 14px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#64748b' }}>
-                                {r.remarks || '—'}
-                              </td>
-                              <td className="no-print action-cell" style={{ padding: '10px 14px', textAlign: 'center' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+
+                              {/* ACTIONS */}
+                              <td className="no-print action-cell" style={{ padding: '10px 14px', textAlign: 'center', verticalAlign: 'middle' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
                                   <button
                                     onClick={() => setSelectedRecord(r)}
                                     style={{
-                                      padding: '4px 8px',
+                                      padding: '4px 7px',
                                       borderRadius: '6px',
                                       border: '1px solid var(--border-color, #cbd5e1)',
                                       background: 'var(--bg-secondary, #ffffff)',
@@ -3948,17 +3776,17 @@ export default function AllIssuedAndAddedReport({
                                       cursor: 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
-                                      gap: '3px'
+                                      gap: '2px'
                                     }}
                                     title="View Full Details"
                                   >
-                                    <Eye size={12} />
+                                    <Eye size={11} />
                                     <span>View</span>
                                   </button>
                                   <button
                                     onClick={() => downloadRecordPdf(r)}
                                     style={{
-                                      padding: '4px 7px',
+                                      padding: '4px 6px',
                                       borderRadius: '6px',
                                       border: '1px solid #fecaca',
                                       background: '#fef2f2',
@@ -3971,34 +3799,198 @@ export default function AllIssuedAndAddedReport({
                                     }}
                                     title="Download Details (PDF Slip)"
                                   >
-                                    <Download size={12} />
-                                  </button>
-                                  <button
-                                    onClick={() => exportSingleRecordExcel(r)}
-                                    style={{
-                                      padding: '4px 7px',
-                                      borderRadius: '6px',
-                                      border: '1px solid #86efac',
-                                      background: '#f0fdf4',
-                                      color: '#15803d',
-                                      fontSize: '11px',
-                                      fontWeight: '700',
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center'
-                                    }}
-                                    title="Download Details (Excel)"
-                                  >
-                                    <FileSpreadsheet size={12} />
+                                    <Download size={11} />
                                   </button>
                                 </div>
                               </td>
                             </tr>
                           );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                        }
+                        return (
+                          <tr
+                            key={r.id}
+                            style={{
+                              borderBottom: rIdx === group.records.length - 1 ? 'none' : '1px solid var(--border-color, #f1f5f9)',
+                              transition: 'background 0.1s'
+                            }}
+                            className="hover-row"
+                          >
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: '#64748b' }}>
+                              {r.displayTime || '—'}
+                            </td>
+                            <td style={{ padding: '10px 14px' }}>
+                              <span style={{
+                                background: badge.bg,
+                                border: `1px solid ${badge.border}`,
+                                color: badge.color,
+                                fontSize: '11px',
+                                fontWeight: '700',
+                                padding: '2px 8px',
+                                borderRadius: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap'
+                              }}>
+                                <span>{r.typeIcon}</span>
+                                <span>{r.typeLabel}</span>
+                              </span>
+                            </td>
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>{r.docNo}</span>
+                                <button
+                                  onClick={() => handleCopy(r.docNo)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    color: copiedId === r.docNo ? '#16a34a' : '#94a3b8',
+                                    padding: '2px'
+                                  }}
+                                  title="Copy document number"
+                                >
+                                  {copiedId === r.docNo ? <Check size={12} /> : <Copy size={12} />}
+                                </button>
+                              </div>
+                            </td>
+                            <td style={{ padding: '10px 14px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                {r.photo ? (
+                                  <img
+                                    src={getCleanImageUrl(r.photo)}
+                                    alt=""
+                                    onClick={() => setPreviewImage(r.photo)}
+                                    style={{
+                                      width: '28px',
+                                      height: '28px',
+                                      borderRadius: '6px',
+                                      objectFit: 'cover',
+                                      border: '1px solid var(--border-color)',
+                                      cursor: 'pointer'
+                                    }}
+                                  />
+                                ) : (
+                                  <div style={{
+                                    width: '28px',
+                                    height: '28px',
+                                    borderRadius: '6px',
+                                    background: 'var(--bg-primary, #f1f5f9)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#94a3b8'
+                                  }}>
+                                    <Package size={14} />
+                                  </div>
+                                )}
+                                <div>
+                                  <div style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>
+                                    {r.materialName}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                    Code: {r.itemCode}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '600' }}>
+                                {r.lotNo && r.lotNo !== 'N/A' && r.lotNo !== '—' ? (
+                                  <span style={{
+                                    background: 'var(--bg-primary, #f1f5f9)',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    border: '1px solid var(--border-color, #e2e8f0)',
+                                    fontSize: '11px'
+                                  }}>Lot {r.lotNo}</span>
+                                ) : '—'}
+                              </div>
+                              {r.poNo && r.poNo !== '—' && (
+                                <div style={{ fontSize: '11px', color: '#64748b' }}>PO: {r.poNo}</div>
+                              )}
+                            </td>
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '800', color: r.type === 'added_material' ? '#16a34a' : '#0284c7' }}>
+                                {r.qty} {r.unit}
+                              </div>
+                            </td>
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '600' }}>{formatPersonName(r.receiverName)}</div>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>{r.receiverDept}</div>
+                            </td>
+                            <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: '#64748b' }}>
+                              {formatPersonName(r.issuerName)}
+                            </td>
+                            <td style={{ padding: '10px 14px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#64748b' }}>
+                              {r.remarks || '—'}
+                            </td>
+                            <td className="no-print action-cell" style={{ padding: '10px 14px', textAlign: 'center' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                                <button
+                                  onClick={() => setSelectedRecord(r)}
+                                  style={{
+                                    padding: '4px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px solid var(--border-color, #cbd5e1)',
+                                    background: 'var(--bg-secondary, #ffffff)',
+                                    color: '#2563eb',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px'
+                                  }}
+                                  title="View Full Details"
+                                >
+                                  <Eye size={12} />
+                                  <span>View</span>
+                                </button>
+                                <button
+                                  onClick={() => downloadRecordPdf(r)}
+                                  style={{
+                                    padding: '4px 7px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #fecaca',
+                                    background: '#fef2f2',
+                                    color: '#dc2626',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center'
+                                  }}
+                                  title="Download Details (PDF Slip)"
+                                >
+                                  <Download size={12} />
+                                </button>
+                                <button
+                                  onClick={() => exportSingleRecordExcel(r)}
+                                  style={{
+                                    padding: '4px 7px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #86efac',
+                                    background: '#f0fdf4',
+                                    color: '#15803d',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center'
+                                  }}
+                                  title="Download Details (Excel)"
+                                >
+                                  <FileSpreadsheet size={12} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             );
           })}
