@@ -783,6 +783,7 @@ export default function DesignView({
   setPrefilledLotNo
 }) {
   const [selectedDesignId, setSelectedDesignId] = useState(designs?.[0]?.id || null);
+  const [showMoreBomSpecs, setShowMoreBomSpecs] = useState(false);
   const [printingDesign, setPrintingDesign] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
   const [editingDesignId, setEditingDesignId] = useState(null);
@@ -3529,77 +3530,122 @@ export default function DesignView({
                     </span>
                   </div>
                   <div className="spec-item">
-                    <span className="spec-label">Label</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: selectedDesign.bom?.find(b => b.name.toLowerCase() === 'label')?.status === 'Yes' ? 'var(--accent-color)' : 'var(--text-muted)'
-                    }}>{selectedDesign.bom?.find(b => b.name.toLowerCase() === 'label')?.status || 'Yes'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Tag</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: selectedDesign.bom?.find(b => b.name.toLowerCase() === 'tag')?.status === 'Yes' ? 'var(--accent-color)' : 'var(--text-muted)'
-                    }}>{selectedDesign.bom?.find(b => b.name.toLowerCase() === 'tag')?.status || 'Yes'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Dori / Drawstring</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: (selectedDesign.bom?.find(b => b.name.toLowerCase().includes('dori'))?.status === 'Yes' || selectedDesign.bom?.find(b => b.name.toLowerCase().includes('drawstring'))?.status === 'Yes') ? 'var(--accent-color)' : 'var(--text-muted)'
-                    }}>{selectedDesign.bom?.find(b => b.name.toLowerCase().includes('dori'))?.status || selectedDesign.bom?.find(b => b.name.toLowerCase().includes('drawstring'))?.status || 'Yes'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Tape/Lace</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.tapeLace || selectedDesign.tapeLace.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.tapeLace || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Bottom Type</span>
-                    <span className="spec-value">{selectedDesign.bottomType || 'N/A'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Zip Requirement</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.zip || selectedDesign.zip.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.zip || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Sticker</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.sticker || selectedDesign.sticker.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.sticker || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Collar</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.collar || selectedDesign.collar.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.collar || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Bone</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.bone || selectedDesign.bone.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.bone || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
-                    <span className="spec-label">Full Baju</span>
-                    <span className="spec-value" style={{
-                      fontWeight: '600',
-                      color: !selectedDesign.fullBaju || selectedDesign.fullBaju.toLowerCase() === 'no' ? 'var(--text-muted)' : 'var(--accent-color)'
-                    }}>{selectedDesign.fullBaju || 'No'}</span>
-                  </div>
-                  <div className="spec-item">
                     <span className="spec-label">Date Created</span>
                     <span className="spec-value">{selectedDesign.date}</span>
                   </div>
                 </div>
+
+                {/* Collapsible More Component Details */}
+                {(() => {
+                  const componentSpecs = [
+                    { label: 'Label', val: selectedDesign.bom?.find(b => b.name.toLowerCase() === 'label')?.status || 'Yes' },
+                    { label: 'Tag', val: selectedDesign.bom?.find(b => b.name.toLowerCase() === 'tag')?.status || 'Yes' },
+                    { label: 'Dori / Drawstring', val: selectedDesign.bom?.find(b => b.name.toLowerCase().includes('dori'))?.status || selectedDesign.bom?.find(b => b.name.toLowerCase().includes('drawstring'))?.status || 'Yes' },
+                    { label: 'Tape/Lace', val: selectedDesign.tapeLace || 'No' },
+                    { label: 'Bottom Type', val: selectedDesign.bottomType || 'N/A' },
+                    { label: 'Zip Requirement', val: selectedDesign.zip || 'No' },
+                    { label: 'Sticker', val: selectedDesign.sticker || 'No' },
+                    { label: 'Collar', val: selectedDesign.collar || 'No' },
+                    { label: 'Bone', val: selectedDesign.bone || 'No' },
+                    { label: 'Full Baju', val: selectedDesign.fullBaju || 'No' }
+                  ];
+                  const activeCount = componentSpecs.filter(c => {
+                    const v = String(c.val || '').trim().toLowerCase();
+                    return v && v !== 'no' && v !== 'n/a';
+                  }).length;
+
+                  return (
+                    <div style={{ marginTop: '12px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowMoreBomSpecs(prev => !prev)}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '9px 14px',
+                          borderRadius: '10px',
+                          border: '1.5px solid #bae6fd',
+                          background: showMoreBomSpecs ? '#e0f2fe' : '#f0f9ff',
+                          color: '#0369a1',
+                          fontSize: '12px',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span>{showMoreBomSpecs ? '▲ Hide Component Details' : '▼ More (Component Details)'}</span>
+                          <span style={{
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: '#ffffff',
+                            border: '1px solid #bae6fd',
+                            fontSize: '10.5px',
+                            fontWeight: '700',
+                            color: '#0284c7'
+                          }}>
+                            {activeCount} Active / {componentSpecs.length} Total
+                          </span>
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: '700' }}>
+                          {showMoreBomSpecs ? 'Collapse' : 'View All'}
+                        </span>
+                      </button>
+
+                      {showMoreBomSpecs && (
+                        <div style={{
+                          marginTop: '10px',
+                          padding: '12px',
+                          borderRadius: '10px',
+                          border: '1.5px solid #bae6fd',
+                          background: '#ffffff',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
+                          gap: '8px',
+                          boxShadow: '0 4px 12px rgba(2, 132, 199, 0.06)'
+                        }}>
+                          {componentSpecs.map(spec => {
+                            const norm = String(spec.val || '').trim().toLowerCase();
+                            const isActive = norm && norm !== 'no' && norm !== 'n/a';
+                            return (
+                              <div
+                                key={spec.label}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '8px',
+                                  padding: '8px 10px',
+                                  borderRadius: '8px',
+                                  background: isActive ? '#f0f9ff' : '#f8fafc',
+                                  border: `1px solid ${isActive ? '#bae6fd' : '#e2e8f0'}`
+                                }}
+                              >
+                                <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#334155' }}>
+                                  {spec.label}
+                                </span>
+                                <span style={{
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  fontSize: '10.5px',
+                                  fontWeight: '800',
+                                  background: isActive ? '#e0f2fe' : '#ffffff',
+                                  color: isActive ? '#0369a1' : '#64748b',
+                                  border: `1px solid ${isActive ? '#93c5fd' : '#cbd5e1'}`,
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  {spec.val}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* BOM Section: Divided into Part 1 (Component Selection) & Part 2 (Material Mapping) */}
                 <div style={{ marginTop: '24px' }}>

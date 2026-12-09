@@ -578,6 +578,16 @@ export default function App() {
     const saved = localStorage.getItem('gpdms_allow_against_lot_po');
     return saved !== null ? saved === 'true' : false; // OFF by default as requested
   });
+  const [globalNotice, setGlobalNotice] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gpdms_global_notice');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) { }
+    return { text: '', type: 'info', updatedAt: '', updatedBy: '' };
+  });
 
   // Modal State
   const [isNewDesignModalOpen, setIsNewDesignModalOpen] = useState(false);
@@ -1038,6 +1048,20 @@ export default function App() {
       if (data.allowAgainstLotPo !== undefined) {
         setAllowAgainstLotPo(Boolean(data.allowAgainstLotPo));
         localStorage.setItem('gpdms_allow_against_lot_po', Boolean(data.allowAgainstLotPo).toString());
+      }
+      if (data.globalNotice !== undefined && typeof data.globalNotice === 'object') {
+        const normalizedNotice = {
+          text: String(data.globalNotice.text || ''),
+          type: data.globalNotice.type || 'info',
+          updatedAt: data.globalNotice.updatedAt || '',
+          updatedBy: data.globalNotice.updatedBy || '',
+          durationLabel: data.globalNotice.durationLabel || '',
+          expiresAt: data.globalNotice.expiresAt ? Number(data.globalNotice.expiresAt) : null
+        };
+        setGlobalNotice(normalizedNotice);
+        try {
+          localStorage.setItem('gpdms_global_notice', JSON.stringify(normalizedNotice));
+        } catch (_) { }
       }
     } catch (err) {
       console.error('Failed to fetch settings from DB:', err);
@@ -1964,6 +1988,52 @@ export default function App() {
       setTimeout(() => setToast(null), 4000);
     } catch (err) {
       console.error('Failed to save allow_against_lot_po setting:', err);
+    }
+  };
+
+  const handleSaveGlobalNotice = async (nextNotice) => {
+    const cleanText = String(nextNotice?.text || '').trim();
+    const durationValue = Number(nextNotice?.durationValue) || 0;
+    const durationUnit = nextNotice?.durationUnit === 'hours' ? 'hours' : 'days';
+    let expiresAt = null;
+    let durationLabel = 'Always (No Expiry)';
+    if (cleanText && durationValue > 0) {
+      const ms = durationUnit === 'hours'
+        ? durationValue * 60 * 60 * 1000
+        : durationValue * 24 * 60 * 60 * 1000;
+      expiresAt = Date.now() + ms;
+      durationLabel = `${durationValue} ${durationUnit === 'hours' ? (durationValue === 1 ? 'Hour' : 'Hours') : (durationValue === 1 ? 'Day' : 'Days')}`;
+    } else if (!cleanText) {
+      durationLabel = '';
+    }
+    const payloadNotice = {
+      text: cleanText,
+      type: nextNotice?.type || 'info',
+      updatedAt: cleanText ? new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
+      updatedBy: cleanText ? (currentUser?.name || currentUser?.username || 'Admin') : '',
+      durationLabel,
+      expiresAt
+    };
+    setGlobalNotice(payloadNotice);
+    try {
+      localStorage.setItem('gpdms_global_notice', JSON.stringify(payloadNotice));
+    } catch (_) { }
+    try {
+      await fetch(`${getBackendUrl()}/api/settings/global_notice`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: payloadNotice })
+      });
+      setToast({
+        type: 'success',
+        title: cleanText ? 'Notice Published' : 'Notice Removed',
+        message: cleanText
+          ? `Notice is now visible across all panels (${durationLabel}).`
+          : 'Notice has been cleared from all panels.'
+      });
+      setTimeout(() => setToast(null), 4000);
+    } catch (err) {
+      console.error('Failed to save global_notice setting:', err);
     }
   };
 
@@ -3245,6 +3315,88 @@ export default function App() {
 
         {/* Content Wrapper */}
         <div className="page-container">
+          {globalNotice?.text && String(globalNotice.text).trim() !== '' && (!globalNotice.expiresAt || Date.now() < Number(globalNotice.expiresAt)) && (() => {
+            const nType = globalNotice.type || 'info';
+            const theme = nType === 'urgent'
+              ? { bg: 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', border: '#fca5a5', text: '#991b1b', badgeBg: '#dc2626', label: 'URGENT NOTICE' }
+              : nType === 'warning'
+                ? { bg: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)', border: '#fcd34d', text: '#92400e', badgeBg: '#d97706', label: 'IMPORTANT NOTE' }
+                : { bg: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)', border: '#7dd3fc', text: '#0c4a6e', badgeBg: '#0284c7', label: 'NOTICE' };
+            let validityText = '';
+            if (globalNotice.expiresAt) {
+              const diffMs = Math.max(0, Number(globalNotice.expiresAt) - Date.now());
+              const totalMins = Math.ceil(diffMs / 60000);
+              const days = Math.floor(totalMins / (60 * 24));
+              const hours = Math.floor((totalMins % (60 * 24)) / 60);
+              const mins = totalMins % 60;
+              validityText = days > 0
+                ? `${days}d ${hours}h left`
+                : hours > 0
+                  ? `${hours}h ${mins}m left`
+                  : `${mins}m left`;
+            }
+            return (
+              <div
+                className="print-hide"
+                style={{
+                  marginBottom: '16px',
+                  padding: '12px 16px',
+                  borderRadius: '12px',
+                  background: theme.bg,
+                  border: `1.5px solid ${theme.border}`,
+                  color: theme.text,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.05)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
+                  <span style={{
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    background: theme.badgeBg,
+                    color: '#ffffff',
+                    fontSize: '10.5px',
+                    fontWeight: '800',
+                    letterSpacing: '0.04em',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}>
+                    <Bell size={12} />
+                    {theme.label}
+                  </span>
+                  <span style={{ fontSize: '13px', fontWeight: '700', lineHeight: '1.45', whiteSpace: 'pre-wrap' }}>
+                    {globalNotice.text}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {validityText && (
+                    <span style={{
+                      fontSize: '10.5px',
+                      fontWeight: '800',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      background: 'rgba(255,255,255,0.75)',
+                      border: `1px solid ${theme.border}`,
+                      whiteSpace: 'nowrap'
+                    }}>
+                      ⏳ {validityText}
+                    </span>
+                  )}
+                  {(globalNotice.updatedBy || globalNotice.updatedAt) && (
+                    <span style={{ fontSize: '11px', fontWeight: '600', opacity: 0.85, whiteSpace: 'nowrap' }}>
+                      {globalNotice.updatedBy ? `By ${globalNotice.updatedBy}` : ''}{globalNotice.updatedAt ? ` • ${globalNotice.updatedAt}` : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           <ErrorBoundary>
             <Suspense fallback={
               <div style={{
@@ -3622,6 +3774,8 @@ export default function App() {
                   onToggleAllowWarehouseAddRack={handleToggleAllowWarehouseAddRack}
                   allowAgainstLotPo={allowAgainstLotPo}
                   onToggleAllowAgainstLotPo={handleToggleAllowAgainstLotPo}
+                  globalNotice={globalNotice}
+                  onSaveGlobalNotice={handleSaveGlobalNotice}
                 />
               )}
 

@@ -182,8 +182,19 @@ export default function SettingsView({
   allowWarehouseAddRack = false,
   onToggleAllowWarehouseAddRack,
   allowAgainstLotPo = false,
-  onToggleAllowAgainstLotPo
+  onToggleAllowAgainstLotPo,
+  globalNotice = { text: '', type: 'info', updatedAt: '', updatedBy: '' },
+  onSaveGlobalNotice
 }) {
+  const [noticeTextInput, setNoticeTextInput] = useState(globalNotice?.text || '');
+  const [noticeTypeInput, setNoticeTypeInput] = useState(globalNotice?.type || 'info');
+  const [noticeDurationValue, setNoticeDurationValue] = useState(1);
+  const [noticeDurationUnit, setNoticeDurationUnit] = useState('days'); // 'hours' | 'days' | 'always'
+
+  useEffect(() => {
+    setNoticeTextInput(globalNotice?.text || '');
+    setNoticeTypeInput(globalNotice?.type || 'info');
+  }, [globalNotice?.text, globalNotice?.type]);
   // Registered Users (Signup Name & Gmail / Email) State
   const [registeredUsers, setRegisteredUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -2246,6 +2257,234 @@ export default function SettingsView({
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* ── Global Notice & Note (Broadcast across all panels) ── */}
+          <div className="panel" style={{
+            marginBottom: 0,
+            border: globalNotice?.text ? '1.5px solid #7dd3fc' : '1.5px solid rgba(59, 130, 246, 0.28)',
+            background: 'linear-gradient(180deg, rgba(14, 165, 233, 0.03) 0%, var(--bg-primary) 100%)'
+          }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <ShieldAlert size={18} style={{ color: '#0284c7' }} />
+                Global Notice &amp; Note (All Panels)
+              </h3>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                backgroundColor: (globalNotice?.text && (!globalNotice.expiresAt || Date.now() < Number(globalNotice.expiresAt))) ? '#e0f2fe' : '#f1f5f9',
+                color: (globalNotice?.text && (!globalNotice.expiresAt || Date.now() < Number(globalNotice.expiresAt))) ? '#0369a1' : '#64748b',
+                border: `1px solid ${(globalNotice?.text && (!globalNotice.expiresAt || Date.now() < Number(globalNotice.expiresAt))) ? '#7dd3fc' : '#cbd5e1'}`
+              }}>
+                {globalNotice?.text
+                  ? (globalNotice.expiresAt && Date.now() >= Number(globalNotice.expiresAt)
+                    ? 'EXPIRED'
+                    : `ACTIVE${globalNotice.durationLabel ? ` • ${globalNotice.durationLabel}` : ''}`)
+                  : 'NO ACTIVE NOTICE'}
+              </span>
+            </div>
+
+            <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', marginBottom: '12px', lineHeight: '1.45' }}>
+              Write or update a <strong>Notice / Note</strong> to display across <strong>all panels</strong> (Admin, Designer, Store, Operator). Set how long it stays valid (e.g. 6 hours, 1 day, 10 days) or remove it anytime.
+            </p>
+
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'info', label: 'Info / Update', bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },
+                { id: 'warning', label: 'Important Note', bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
+                { id: 'urgent', label: 'Urgent Notice', bg: '#fee2e2', color: '#991b1b', border: '#fca5a5' }
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setNoticeTypeInput(t.id)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '8px',
+                    fontSize: '11.5px',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    background: noticeTypeInput === t.id ? t.bg : 'var(--bg-secondary)',
+                    color: noticeTypeInput === t.id ? t.color : 'var(--text-muted)',
+                    border: `1.5px solid ${noticeTypeInput === t.id ? t.border : 'var(--border-color)'}`
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Validity Duration Controls */}
+            <div style={{
+              marginBottom: '10px',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background: 'var(--bg-secondary, #f8fafc)',
+              border: '1px solid var(--border-color, #e2e8f0)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: '800', color: 'var(--text-main)' }}>Valid For:</span>
+                {[
+                  { label: '6 Hours', val: 6, unit: 'hours' },
+                  { label: '1 Day', val: 1, unit: 'days' },
+                  { label: '3 Days', val: 3, unit: 'days' },
+                  { label: '7 Days', val: 7, unit: 'days' },
+                  { label: '10 Days', val: 10, unit: 'days' },
+                  { label: 'Always', val: 0, unit: 'always' }
+                ].map(preset => {
+                  const isActive = preset.unit === 'always'
+                    ? noticeDurationUnit === 'always'
+                    : (noticeDurationUnit === preset.unit && Number(noticeDurationValue) === preset.val);
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setNoticeDurationUnit(preset.unit);
+                        if (preset.val > 0) setNoticeDurationValue(preset.val);
+                      }}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        background: isActive ? '#0284c7' : '#ffffff',
+                        color: isActive ? '#ffffff' : '#334155',
+                        border: `1px solid ${isActive ? '#0284c7' : '#cbd5e1'}`
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <input
+                  type="number"
+                  min="1"
+                  disabled={noticeDurationUnit === 'always'}
+                  value={noticeDurationUnit === 'always' ? '' : noticeDurationValue}
+                  placeholder="Custom"
+                  onChange={(e) => {
+                    const v = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    setNoticeDurationValue(v);
+                    if (noticeDurationUnit === 'always') setNoticeDurationUnit('days');
+                  }}
+                  style={{
+                    width: '68px',
+                    height: '30px',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    textAlign: 'center',
+                    background: noticeDurationUnit === 'always' ? '#f1f5f9' : '#ffffff'
+                  }}
+                />
+                <select
+                  value={noticeDurationUnit}
+                  onChange={(e) => setNoticeDurationUnit(e.target.value)}
+                  style={{
+                    height: '30px',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    background: '#ffffff'
+                  }}
+                >
+                  <option value="hours">Hours</option>
+                  <option value="days">Days</option>
+                  <option value="always">Always</option>
+                </select>
+              </div>
+            </div>
+
+            <textarea
+              className="form-input"
+              rows={3}
+              placeholder="Write a notice or note to show on all panels (leave empty & click Remove to clear)..."
+              value={noticeTextInput}
+              onChange={(e) => setNoticeTextInput(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1.5px solid var(--border-color)',
+                fontSize: '13px',
+                fontWeight: '600',
+                resize: 'vertical',
+                marginBottom: '12px',
+                boxSizing: 'border-box'
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (onSaveGlobalNotice) {
+                    onSaveGlobalNotice({
+                      text: noticeTextInput.trim(),
+                      type: noticeTypeInput,
+                      durationValue: noticeDurationUnit === 'always' ? 0 : noticeDurationValue,
+                      durationUnit: noticeDurationUnit === 'always' ? 'days' : noticeDurationUnit
+                    });
+                  }
+                }}
+                style={{ padding: '8px 16px', borderRadius: '8px', fontSize: '12.5px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <CheckCircle size={15} />
+                {globalNotice?.text ? 'Update Notice' : 'Publish Notice'}
+              </button>
+
+              {(globalNotice?.text || noticeTextInput.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNoticeTextInput('');
+                    if (onSaveGlobalNotice) {
+                      onSaveGlobalNotice({ text: '', type: noticeTypeInput });
+                    }
+                  }}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #fca5a5',
+                    background: '#fef2f2',
+                    color: '#dc2626',
+                    fontSize: '12.5px',
+                    fontWeight: '800',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Trash2 size={14} />
+                  Remove Notice
+                </button>
+              )}
+
+              {globalNotice?.text && globalNotice?.updatedAt && (
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>
+                  Last updated {globalNotice.updatedAt}{globalNotice.updatedBy ? ` by ${globalNotice.updatedBy}` : ''}
+                </span>
+              )}
             </div>
           </div>
 

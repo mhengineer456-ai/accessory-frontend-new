@@ -2933,27 +2933,25 @@ export default function MaterialDetailsView({
           </div>
         </div>
 
-        <div className="custom-table-container">
-          <table className="custom-table">
+        <div className="custom-table-container" style={{ border: '1.5px solid #fcd34d', borderRadius: '10px', overflowX: 'auto', background: '#ffffff', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
+          <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ borderBottom: '1.5px solid var(--border-color)' }}>
-                <th style={{ width: '130px', minWidth: '110px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Item Code</th>
-                <th style={{ width: '65px', minWidth: '55px', textAlign: 'center', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Photo</th>
-                <th style={{ minWidth: '160px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Material Details</th>
-                <th style={{ minWidth: '115px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Brand Name</th>
-                <th style={{ minWidth: '100px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Category</th>
-                <th style={{ minWidth: '100px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Color / Shade</th>
-                <th style={{ minWidth: '160px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Storage Rack</th>
-                <th style={{ minWidth: '130px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>PO & Bill Ref</th>
-                <th style={{ minWidth: '115px', textAlign: 'center', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Stock Quantity</th>
-                <th style={{ minWidth: '100px', textAlign: 'center', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
-                <th className="print-hide" style={{ textAlign: 'right', width: '90px', minWidth: '90px', fontWeight: '700', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Actions</th>
+              <tr style={{ background: 'linear-gradient(180deg, #fef9c3 0%, #fef3c7 100%)', borderBottom: '2px solid #f59e0b' }}>
+                <th style={{ width: '130px', minWidth: '110px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Item Code</th>
+                <th style={{ width: '65px', minWidth: '55px', padding: '12px 10px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Photo</th>
+                <th style={{ minWidth: '160px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Material Details</th>
+                <th style={{ minWidth: '115px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Brand Name</th>
+                <th style={{ minWidth: '100px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Category</th>
+                <th style={{ minWidth: '160px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Storage Rack</th>
+                <th style={{ minWidth: '115px', padding: '12px 14px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Stock Quantity</th>
+                <th style={{ minWidth: '100px', padding: '12px 14px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
+                <th className="print-hide" style={{ textAlign: 'right', width: '90px', minWidth: '90px', padding: '12px 14px', color: '#78350f', background: 'transparent', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredMaterials.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
+                  <td colSpan="9" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
                     <Layers size={36} style={{ margin: '0 auto 10px auto', opacity: 0.35, color: 'var(--accent-color)' }} />
                     <div style={{ fontWeight: '700', fontSize: '14.5px', color: 'var(--text-main)' }}>No Materials Found</div>
                     <div style={{ fontSize: '12px', marginTop: '4px' }}>No raw materials match the current filters or search term.</div>
@@ -2979,7 +2977,7 @@ export default function MaterialDetailsView({
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             {expandedMaterialId === m.id ? <ChevronUp size={15} style={{ color: 'var(--accent-color)' }} /> : <ChevronDown size={15} style={{ color: 'var(--text-muted)' }} />}
-                            <span style={{ fontFamily: 'monospace', color: 'var(--accent-color)', fontWeight: '800', fontSize: '13px' }}>{m.itemCode || m.id}</span>
+                            <span style={{ color: 'var(--accent-color)', fontWeight: '700', fontSize: '12.5px' }}>{m.itemCode || m.id}</span>
                             <Barcode size={14} style={{ color: 'var(--accent-color)', opacity: 0.75 }} />
                           </div>
                         </td>
@@ -3073,7 +3071,7 @@ export default function MaterialDetailsView({
                         </td>
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <strong style={{ display: 'block', fontSize: '13.5px', color: 'var(--text-main)', fontWeight: '700' }}>{m.name}</strong>
+                            <strong style={{ display: 'block', fontSize: '12.5px', color: 'var(--text-main)', fontWeight: '700' }}>{m.name}</strong>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
                               <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '500' }}>Threshold: {m.threshold} {m.unit}</span>
                             </div>
@@ -3112,20 +3110,7 @@ export default function MaterialDetailsView({
                             {m.category || 'Accessory'}
                           </span>
                         </td>
-                        <td
-                          style={{
-                            maxWidth: '130px',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            fontSize: '12px',
-                            fontWeight: '500'
-                          }}
-                          title={m.color || 'Default'}
-                        >
-                          {m.color || 'Default'}
-                        </td>
-                        <td style={{ minWidth: '160px', fontSize: '12px' }}>
+                        <td style={{ minWidth: '160px', fontSize: '12.5px' }}>
                           {(() => {
                             const raw = (m.location || 'Main Store').trim().replace(/^[\s,]+|[\s,]+$/g, '');
                             const parts = raw.split(',').map(s => s.trim().replace(/^[\s,]+|[\s,]+$/g, '')).filter(Boolean);
@@ -3139,7 +3124,7 @@ export default function MaterialDetailsView({
                                     style={{
                                       padding: '3px 9px',
                                       borderRadius: '6px',
-                                      fontSize: '11.5px',
+                                      fontSize: '11px',
                                       fontWeight: '600',
                                       backgroundColor: 'rgba(99, 102, 241, 0.08)',
                                       color: 'var(--accent-color)',
@@ -3158,28 +3143,10 @@ export default function MaterialDetailsView({
                             );
                           })()}
                         </td>
-                        <td style={{ minWidth: '130px', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11.5px' }}>
-                            {m.poNumber && m.poNumber !== 'N/A' ? (
-                              <div style={{ fontWeight: '700', color: 'var(--text-main)', display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '800' }}>PO:</span>
-                                <span style={{ fontFamily: 'monospace', fontSize: '12px', letterSpacing: '0.01em' }}>{m.poNumber}</span>
-                              </div>
-                            ) : (
-                              <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Direct / No PO</span>
-                            )}
-                            {m.invoiceNo && m.invoiceNo !== 'N/A' && (
-                              <div style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '800' }}>Inv:</span>
-                                <span style={{ fontFamily: 'monospace', fontSize: '11px' }}>{m.invoiceNo}</span>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <strong style={{ fontSize: '14.5px', color: isZero ? '#ef4444' : isLow ? '#f59e0b' : 'var(--text-main)' }}>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <strong style={{ fontSize: '12.5px', fontWeight: '800', color: isZero ? '#ef4444' : isLow ? '#f59e0b' : 'var(--text-main)' }}>
                             {numStock.toLocaleString()}
-                          </strong> <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: '600' }}>{m.unit}</span>
+                          </strong> <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>{m.unit}</span>
                           <div className="stock-progress-bar" style={{ width: '84px', height: '5px', borderRadius: '3px', margin: '4px auto 0 auto', backgroundColor: 'var(--bg-secondary)' }}>
                             <div
                               className="stock-progress-fill"
@@ -3188,17 +3155,17 @@ export default function MaterialDetailsView({
                           </div>
                         </td>
 
-                        <td style={{ textAlign: 'center' }}>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                           {isZero ? (
-                            <span className="status-badge" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '11px', fontWeight: '800', padding: '3px 8px', borderRadius: '6px' }}>
+                            <span className="status-badge" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '11px', fontWeight: '700', padding: '3px 9px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
                               Zero Stock
                             </span>
                           ) : isLow ? (
-                            <span className="status-badge" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '11px', fontWeight: '800', padding: '3px 8px', borderRadius: '6px' }}>
+                            <span className="status-badge" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '11px', fontWeight: '700', padding: '3px 9px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
                               Low Stock
                             </span>
                           ) : (
-                            <span className="status-badge verified" style={{ fontSize: '11px', fontWeight: '800', padding: '3px 8px', borderRadius: '6px' }}>
+                            <span className="status-badge verified" style={{ fontSize: '11px', fontWeight: '700', padding: '3px 9px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
                               In Stock
                             </span>
                           )}
@@ -3234,7 +3201,7 @@ export default function MaterialDetailsView({
                       </tr>
                       {expandedMaterialId === m.id && (
                         <tr>
-                          <td colSpan="11" style={{ padding: '16px', backgroundColor: 'var(--bg-primary)' }}>
+                          <td colSpan="9" style={{ padding: '16px', backgroundColor: 'var(--bg-primary)' }}>
                             <div style={{
                               backgroundColor: 'var(--bg-secondary)',
                               border: '1px solid var(--border-color)',

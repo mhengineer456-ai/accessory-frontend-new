@@ -5717,183 +5717,134 @@ export default function ElasticIssueView({
               </div>
             )}
 
+            {/* MATERIAL SWITCH CONTROLS (ELASTIC, TAPE, BONE, OTHER) - Visible in both With BOM & Without BOM */}
+            <div style={{
+              marginTop: '18px',
+              padding: '12px 18px',
+              borderRadius: '12px',
+              background: '#ffffff',
+              border: '1.5px solid #e2e8f0',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>Material To Issue:</span>
+                <span style={{ fontSize: '11.5px', color: '#64748b' }}>
+                  {materialMode === 'bone' ? 'Bone Pocketing Selected • Choose Material from Stock or Custom Entry' : 'Select material type to configure consumption'}
+                </span>
+              </div>
+
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                background: '#f1f5f9',
+                padding: '4px',
+                borderRadius: '10px',
+                border: '1.5px solid #cbd5e1',
+                flexWrap: 'wrap'
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setMaterialMode('elastic')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: materialMode === 'elastic' ? '#059669' : 'transparent',
+                    color: materialMode === 'elastic' ? '#ffffff' : '#475569',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(5, 150, 105, 0.35)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'elastic' ? '#a7f3d0' : '#059669' }}></span>
+                  Elastic Only
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMaterialMode('tape')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: materialMode === 'tape' ? '#2563eb' : 'transparent',
+                    color: materialMode === 'tape' ? '#ffffff' : '#475569',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: materialMode === 'tape' ? '0 2px 8px rgba(37, 99, 235, 0.35)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'tape' ? '#bfdbfe' : '#2563eb' }}></span>
+                  Tape Only
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMaterialMode('bone')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: materialMode === 'bone' ? '#0284c7' : 'transparent',
+                    color: materialMode === 'bone' ? '#ffffff' : '#475569',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: materialMode === 'bone' ? '0 2px 8px rgba(2, 132, 199, 0.35)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'bone' ? '#bae6fd' : '#0284c7' }}></span>
+                  Bone Only
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMaterialMode('other')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: materialMode === 'other' ? '#7c3aed' : 'transparent',
+                    color: materialMode === 'other' ? '#ffffff' : '#475569',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    boxShadow: materialMode === 'other' ? '0 2px 8px rgba(124, 58, 237, 0.35)' : 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'other' ? '#e9d5ff' : '#7c3aed' }}></span>
+                  Other Accessories
+                </button>
+              </div>
+            </div>
+
             {/* BACKEND CALCULATION & STEP 2 (SHOWN AFTER LOT IS ENTERED & BOM APPROVED, OR IF W/O PO) */}
             {(lotDetails || isWithoutPo) && (bomStatus === 'approved' || isWithoutPo) && (
               <>
-                {/* MATERIAL SWITCH CONTROLS (ELASTIC, TAPE, BONE) */}
-                <div style={{
-                  marginTop: '18px',
-                  padding: '12px 18px',
-                  borderRadius: '12px',
-                  background: '#ffffff',
-                  border: '1.5px solid #e2e8f0',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '12px'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>Material To Issue:</span>
-                    <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                      {materialMode === 'bone' ? 'Bone Pocketing Selected • Choose Material from Stock or Custom Entry' : 'Select material type to configure consumption'}
-                    </span>
-                  </div>
-
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    background: '#f1f5f9',
-                    padding: '4px',
-                    borderRadius: '10px',
-                    border: '1.5px solid #cbd5e1',
-                    flexWrap: 'wrap'
-                  }}>
-                    <button
-                      type="button"
-                      onClick={() => setMaterialMode('elastic')}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: materialMode === 'elastic' ? '#059669' : 'transparent',
-                        color: materialMode === 'elastic' ? '#ffffff' : '#475569',
-                        fontWeight: '800',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(5, 150, 105, 0.35)' : 'none',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'elastic' ? '#a7f3d0' : '#059669' }}></span>
-                      Elastic Only
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setMaterialMode('tape')}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: materialMode === 'tape' ? '#2563eb' : 'transparent',
-                        color: materialMode === 'tape' ? '#ffffff' : '#475569',
-                        fontWeight: '800',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: materialMode === 'tape' ? '0 2px 8px rgba(37, 99, 235, 0.35)' : 'none',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'tape' ? '#bfdbfe' : '#2563eb' }}></span>
-                      Tape Only
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setMaterialMode('bone')}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: materialMode === 'bone' ? '#0284c7' : 'transparent',
-                        color: materialMode === 'bone' ? '#ffffff' : '#475569',
-                        fontWeight: '800',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: materialMode === 'bone' ? '0 2px 8px rgba(2, 132, 199, 0.35)' : 'none',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'bone' ? '#bae6fd' : '#0284c7' }}></span>
-                      Bone Only
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setMaterialMode('other')}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: materialMode === 'other' ? '#7c3aed' : 'transparent',
-                        color: materialMode === 'other' ? '#ffffff' : '#475569',
-                        fontWeight: '800',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: materialMode === 'other' ? '0 2px 8px rgba(124, 58, 237, 0.35)' : 'none',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'other' ? '#e9d5ff' : '#7c3aed' }}></span>
-                      Other Accessories
-                    </button>
-
-                    {!withoutLotActive && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setMaterialMode('both')}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background: materialMode === 'both' ? '#0f172a' : 'transparent',
-                            color: materialMode === 'both' ? '#ffffff' : '#475569',
-                            fontWeight: '800',
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            boxShadow: materialMode === 'both' ? '0 2px 8px rgba(15, 23, 42, 0.35)' : 'none',
-                            transition: 'all 0.15s ease'
-                          }}
-                        >
-                          <Sliders size={13} />
-                          Elastic + Tape
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setMaterialMode('all')}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background: materialMode === 'all' ? '#7c3aed' : 'transparent',
-                            color: materialMode === 'all' ? '#ffffff' : '#475569',
-                            fontWeight: '800',
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            boxShadow: materialMode === 'all' ? '0 2px 8px rgba(124, 58, 237, 0.35)' : 'none',
-                            transition: 'all 0.15s ease'
-                          }}
-                        >
-                          <Layers size={13} />
-                          All (Elastic + Tape + Bone)
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
 
                 {/* MATERIAL ALLOCATION & CONVERSION CARDS */}
                 {materialMode === 'other' ? (

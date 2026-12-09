@@ -132,6 +132,9 @@ export default function BomAllotmentView({
     const materialUsageMap = new Map();
 
     designs.forEach(design => {
+      // Show only Approved design lots in BOM Stock Allotment
+      if (String(design.status || '').trim().toLowerCase() !== 'approved') return;
+
       // Parse design BOM if string
       let bom = design.bom;
       if (typeof bom === 'string') {

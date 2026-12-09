@@ -4028,7 +4028,7 @@ export default function AllIssuedAndAddedReport({
           <div style={{ overflowX: 'auto', maxHeight: '720px', width: '100%', WebkitOverflowScrolling: 'touch' }}>
             <table style={{
               width: '100%',
-              minWidth: '1100px',
+              minWidth: movementFilter === 'add_material' ? '880px' : '920px',
               borderCollapse: 'collapse',
               fontSize: '12px',
               textAlign: 'left'
@@ -4036,48 +4036,48 @@ export default function AllIssuedAndAddedReport({
               <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                 {movementFilter === 'add_material' ? (
                   <tr style={{
-                    background: 'var(--bg-secondary, #ffffff)',
+                    background: 'var(--bg-secondary, #f8fafc)',
                     borderBottom: '2px solid var(--border-color, #e2e8f0)',
-                    color: '#64748b',
-                    fontSize: '11px',
+                    color: '#475569',
+                    fontSize: '10.5px',
                     fontWeight: '800',
                     textTransform: 'uppercase',
-                    letterSpacing: '0.6px'
+                    letterSpacing: '0.04em'
                   }}>
-                    <th style={{ padding: '14px 16px', width: '120px', whiteSpace: 'nowrap' }}># / ITEM CODE</th>
-                    <th style={{ padding: '10px 14px', width: '60px', whiteSpace: 'nowrap' }}>IMAGE</th>
-                    <th style={{ padding: '14px 16px', width: '130px', whiteSpace: 'nowrap' }}>TIME</th>
-                    <th style={{ padding: '14px 16px', width: '100px', whiteSpace: 'nowrap' }}>PO NUMBER</th>
-                    <th style={{ padding: '14px 16px', minWidth: '190px', whiteSpace: 'nowrap' }}>MATERIAL NAME</th>
-                    <th style={{ padding: '14px 16px', width: '140px', whiteSpace: 'nowrap' }}>CATEGORY</th>
-                    <th style={{ padding: '14px 16px', width: '170px', whiteSpace: 'nowrap' }}>QUANTITY</th>
-                    <th style={{ padding: '14px 16px', width: '140px', whiteSpace: 'nowrap' }}>BRAND NAME</th>
-                    <th style={{ padding: '14px 16px', width: '180px', whiteSpace: 'nowrap' }}>LOCATION</th>
-                    <th style={{ padding: '14px 16px', width: '130px', textAlign: 'center', whiteSpace: 'nowrap' }}>STATUS</th>
-                    <th className="no-print action-col" style={{ padding: '14px 16px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>ACTION</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}># / Code</th>
+                    <th style={{ padding: '11px 8px', width: '50px', textAlign: 'center', whiteSpace: 'nowrap' }}>Img</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>Time</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>PO #</th>
+                    <th style={{ padding: '11px 10px', minWidth: '150px', whiteSpace: 'nowrap' }}>Material Name</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>Category</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>Quantity</th>
+                    <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>Brand</th>
+                    <th style={{ padding: '11px 10px', minWidth: '140px', whiteSpace: 'nowrap' }}>Location</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>Status</th>
+                    <th className="no-print action-col" style={{ padding: '11px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                   </tr>
                 ) : (
                   <tr style={{
-                    background: 'var(--bg-secondary, #ffffff)',
+                    background: 'var(--bg-secondary, #f8fafc)',
                     borderBottom: '2px solid var(--border-color, #e2e8f0)',
-                    color: '#64748b',
-                    fontSize: '11px',
-                    fontWeight: '700',
+                    color: '#475569',
+                    fontSize: '10.5px',
+                    fontWeight: '800',
                     textTransform: 'uppercase',
-                    letterSpacing: '0.05em'
+                    letterSpacing: '0.04em'
                   }}>
-                    <th style={{ padding: '12px 14px', width: '40px' }}>#</th>
-                    <th style={{ padding: '12px 14px', width: '130px' }}>Date &amp; Time</th>
-                    <th style={{ padding: '12px 14px', width: '150px' }}>Movement Type</th>
-                    <th style={{ padding: '12px 14px', width: '140px' }}>Doc / Slip #</th>
-                    <th style={{ padding: '12px 14px', minWidth: '220px' }}>Material Item</th>
-                    <th style={{ padding: '12px 14px', width: '130px' }}>Lot # / Style</th>
-                    <th style={{ padding: '12px 14px', width: '120px' }}>Quantity</th>
-                    <th style={{ padding: '12px 14px', width: '160px' }}>Issued To / Receiver</th>
-                    <th style={{ padding: '12px 14px', width: '140px' }}>Issued By / Incharge</th>
-                    <th style={{ padding: '12px 14px', width: '130px' }}>Location / Rack</th>
-                    <th style={{ padding: '12px 14px', minWidth: '150px' }}>Remarks / Reason</th>
-                    <th className="no-print action-col" style={{ padding: '12px 14px', width: '70px', textAlign: 'center' }}>Action</th>
+                    <th style={{ padding: '10px 8px', width: '34px', whiteSpace: 'nowrap' }}>#</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Date &amp; Time</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Movement Type</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Doc / Slip #</th>
+                    <th style={{ padding: '10px 8px', minWidth: '170px', whiteSpace: 'nowrap' }}>Material Item</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Lot # / Style</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Quantity</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Issued To</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Issued By</th>
+                    <th style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>Location</th>
+                    <th style={{ padding: '10px 8px', minWidth: '100px', whiteSpace: 'nowrap' }}>Remarks</th>
+                    <th className="no-print action-col" style={{ padding: '10px 8px', width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
                   </tr>
                 )}
               </thead>
@@ -4103,17 +4103,17 @@ export default function AllIssuedAndAddedReport({
                         className="hover-row"
                       >
                         {/* # / ITEM CODE */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: '900', color: '#3b82f6', fontSize: '13px' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '800', color: '#3b82f6', fontSize: '12.5px' }}>
                             #{r.rawId || r.raw?.id || (idx + 1)}
                           </div>
-                          <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', fontFamily: 'monospace', marginTop: '2px' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>
                             {r.itemCode || r.docNo}
                           </div>
                         </td>
 
                         {/* IMAGE */}
-                        <td style={{ padding: '10px 14px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '8px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
                           {r.photo ? (
                             <div
                               onClick={() => setPreviewImage(r.photo)}
@@ -4162,8 +4162,8 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* TIME */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px', fontFamily: 'monospace' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12px' }}>
                             {r.displayTime || '—'}
                           </div>
                           {r.displayDate && (
@@ -4174,16 +4174,16 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* PO NUMBER */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           {r.poNo && r.poNo !== '—' && r.poNo !== 'N/A' ? (
                             <span style={{
                               display: 'inline-block',
-                              padding: '4px 10px',
+                              padding: '3px 8px',
                               borderRadius: '6px',
                               background: '#ede9fe',
                               color: '#6d28d9',
-                              fontWeight: '800',
-                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              fontSize: '11px',
                               border: '1px solid rgba(109, 40, 217, 0.15)'
                             }}>
                               {r.poNo}
@@ -4194,23 +4194,22 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* MATERIAL NAME */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle' }}>
-                          <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '13px' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle' }}>
+                          <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12.5px' }}>
                             {r.materialName}
                           </div>
                           {(r.itemCode || r.docNo) && (
-                            <div style={{ marginTop: '3px' }}>
+                            <div style={{ marginTop: '2px' }}>
                               <span style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
-                                padding: '2px 7px',
+                                padding: '2px 6px',
                                 borderRadius: '4px',
                                 background: '#e0e7ff',
                                 color: '#4338ca',
-                                fontSize: '10.5px',
-                                fontWeight: '800',
-                                fontFamily: 'monospace'
+                                fontSize: '10px',
+                                fontWeight: '700'
                               }}>
                                 🏷️ {r.itemCode || r.docNo}
                               </span>
@@ -4219,16 +4218,16 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* CATEGORY */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           {r.category && r.category !== 'Store Inward' ? (
                             <span style={{
                               display: 'inline-block',
-                              padding: '4px 10px',
+                              padding: '3px 8px',
                               borderRadius: '6px',
                               background: '#fef3c7',
                               color: '#92400e',
-                              fontWeight: '800',
-                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              fontSize: '10.5px',
                               border: '1px solid rgba(217, 119, 6, 0.25)',
                               textTransform: 'uppercase'
                             }}>
@@ -4240,30 +4239,30 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* QUANTITY (PIECES) */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: '900', color: '#2563eb', fontSize: '14px' }}>
-                            {itemQty.toLocaleString('en-IN')} <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: '700' }}>{r.unit}</span>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '800', color: '#2563eb', fontSize: '13px' }}>
+                            {itemQty.toLocaleString('en-IN')} <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700' }}>{r.unit}</span>
                           </div>
                           {Number(r.extraDetails?.packets || r.raw?.packets) > 1 && (
-                            <div style={{ fontSize: '10.5px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
+                            <div style={{ fontSize: '10px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
                               📦 {r.extraDetails?.packets || r.raw?.packets} Pkts
                             </div>
                           )}
                         </td>
 
                         {/* BRAND NAME */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           {displayBrand ? (
                             <span style={{
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px',
-                              padding: '4px 10px',
+                              padding: '3px 8px',
                               borderRadius: '6px',
                               background: '#eff6ff',
                               color: '#1d4ed8',
-                              fontWeight: '800',
-                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              fontSize: '11px',
                               border: '1px solid #bfdbfe'
                             }}>
                               🏢 {displayBrand}
@@ -4274,25 +4273,25 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* LOCATION */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '800', color: '#0f172a', fontSize: '12px' }}>
-                            <MapPin size={13} style={{ color: '#6366f1' }} /> {r.location || 'Main Store'}
+                        <td style={{ padding: '10px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', color: '#0f172a', fontSize: '11.5px' }}>
+                            <MapPin size={12} style={{ color: '#6366f1' }} /> {r.location || 'Main Store'}
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#64748b', fontWeight: '700', marginTop: '3px' }}>
-                            <User size={12} style={{ color: '#94a3b8' }} /> {r.issuerName || r.raw?.operator || r.raw?.storeIncharge || 'Pooja'}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>
+                            <User size={11} style={{ color: '#94a3b8' }} /> {r.issuerName || r.raw?.operator || r.raw?.storeIncharge || 'Pooja'}
                           </div>
                         </td>
 
                         {/* STATUS */}
-                        <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                        <td style={{ padding: '10px 8px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
                           <span style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 10px',
+                            gap: '4px',
+                            padding: '3px 8px',
                             borderRadius: '12px',
-                            fontSize: '11px',
-                            fontWeight: '800',
+                            fontSize: '10.5px',
+                            fontWeight: '700',
                             backgroundColor: isManual ? '#eff6ff' : '#f0fdf4',
                             color: isManual ? '#2563eb' : '#059669',
                             border: `1px solid ${isManual ? '#bfdbfe' : '#bbf7d0'}`
@@ -4302,7 +4301,7 @@ export default function AllIssuedAndAddedReport({
                         </td>
 
                         {/* ACTIONS */}
-                        <td className="no-print action-cell" style={{ padding: '14px 16px', textAlign: 'center', verticalAlign: 'middle' }}>
+                        <td className="no-print action-cell" style={{ padding: '10px 8px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                             <button
                               onClick={() => setSelectedRecord(r)}
@@ -4357,33 +4356,33 @@ export default function AllIssuedAndAddedReport({
                       className="hover-row"
                     >
                       {/* S.No */}
-                      <td style={{ padding: '12px 14px', color: '#94a3b8', fontWeight: '600' }}>
+                      <td style={{ padding: '10px 8px', color: '#94a3b8', fontWeight: '600' }}>
                         {idx + 1}
                       </td>
 
                       {/* Date & Time */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>
                           {r.displayDate}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                        <div style={{ fontSize: '10.5px', color: '#64748b' }}>
                           {r.displayTime || '—'}
                         </div>
                       </td>
 
                       {/* Movement Type */}
-                      <td style={{ padding: '12px 14px' }}>
+                      <td style={{ padding: '10px 8px' }}>
                         <span style={{
                           background: badge.bg,
                           border: `1px solid ${badge.border}`,
                           color: badge.color,
-                          fontSize: '11px',
+                          fontSize: '10.5px',
                           fontWeight: '700',
-                          padding: '3px 9px',
+                          padding: '3px 7px',
                           borderRadius: '6px',
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '5px',
+                          gap: '4px',
                           whiteSpace: 'nowrap',
                           boxShadow: `0 1px 3px ${badge.glow}`
                         }}>
@@ -4393,7 +4392,7 @@ export default function AllIssuedAndAddedReport({
                       </td>
 
                       {/* Doc / Slip No */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                             <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)' }}>{r.docNo}</span>
@@ -4431,8 +4430,8 @@ export default function AllIssuedAndAddedReport({
                       </td>
 
                       {/* Material Details (Photo + Name + Code) */}
-                      <td style={{ padding: '12px 14px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <td style={{ padding: '10px 8px', maxWidth: '220px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           {r.photo ? (
                             <img
                               src={getCleanImageUrl(r.photo)}
@@ -4483,7 +4482,7 @@ export default function AllIssuedAndAddedReport({
                       </td>
 
                       {/* Lot / Style */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                         <div>
                           {r.lotNo && r.lotNo !== 'N/A' && r.lotNo !== '—' ? (
                             <span
@@ -4506,17 +4505,17 @@ export default function AllIssuedAndAddedReport({
                           )}
                         </div>
                         {r.style && r.style !== '—' && (
-                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>
                             {r.style}
                           </div>
                         )}
                       </td>
 
                       {/* Quantity */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                         <div style={{
                           fontWeight: '800',
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           color: r.type === 'added_material' ? '#16a34a' : '#2563eb'
                         }}>
                           {r.qty} <span style={{ fontSize: '11px', fontWeight: '600' }}>{r.unit}</span>
@@ -4529,29 +4528,29 @@ export default function AllIssuedAndAddedReport({
                       </td>
 
                       {/* Issued To / Receiver */}
-                      <td style={{ padding: '12px 14px' }}>
+                      <td style={{ padding: '10px 8px' }}>
                         <div style={{ fontWeight: '600', color: 'var(--text-main, #0f172a)' }}>
                           {formatPersonName(r.receiverName)}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                        <div style={{ fontSize: '10.5px', color: '#64748b' }}>
                           {r.receiverDept}
                         </div>
                       </td>
 
                       {/* Issued By / Store Incharge */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: '600', color: '#475569' }}>
                           {formatPersonName(r.issuerName)}
                         </div>
                         {r.supplier && r.supplier !== '—' && (
-                          <div style={{ fontSize: '11px', color: '#16a34a' }}>
+                          <div style={{ fontSize: '10.5px', color: '#16a34a' }}>
                             Vendor: {r.supplier}
                           </div>
                         )}
                       </td>
 
                       {/* Location / Rack */}
-                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap', color: '#64748b' }}>
+                      <td style={{ padding: '10px 8px', whiteSpace: 'nowrap', color: '#64748b' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                           <MapPin size={12} color="#0284c7" />
                           <span>{r.location}</span>

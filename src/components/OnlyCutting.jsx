@@ -59,7 +59,7 @@ export default function OnlyCutting({
     else if (!isSilent) setLoading(true);
     if (!isSilent) setError('');
     try {
-      const endpoint = isLive 
+      const endpoint = isLive
         ? `${getBackendUrl()}/api/reports/undesigned-cutting-lots?live=true`
         : `${getBackendUrl()}/api/reports/undesigned-cutting-lots`;
 
@@ -128,7 +128,7 @@ export default function OnlyCutting({
         setWorkerStats(statusData?.workerStats || null);
       }
       setLastRefreshedAt(new Date());
-    } catch (_) {}
+    } catch (_) { }
   };
 
   // Start or reset the 30-minute recurring auto-sync timer
@@ -467,9 +467,7 @@ export default function OnlyCutting({
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                  Showing lots from 1 June onwards &bull; Auto-sync every 30 mins &bull; Click refresh anytime for live sync.
-                </span>
+
                 {lastRefreshedAt && (
                   <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', opacity: 0.85 }}>
                     (Last fetched: {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })})
