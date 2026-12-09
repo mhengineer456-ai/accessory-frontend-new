@@ -2453,35 +2453,37 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
       </div>
 
       {/* ── RECENT MANUAL INWARD LOGS TABLE ── */}
-      <div className="panel" style={{ padding: '24px', borderRadius: '12px', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 16px rgba(0,0,0,0.04)', background: '#ffffff' }}>
+      <div className="panel" style={{ padding: '24px', borderRadius: '14px', border: '1.5px solid #bae6fd', boxShadow: '0 6px 22px rgba(2, 132, 199, 0.08)', background: '#ffffff', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Menu size={20} style={{ color: '#334155' }} />
-            <h3 style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a', margin: 0 }}>
+            <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#e0f2fe', border: '1px solid #bae6fd', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7' }}>
+              <Menu size={19} />
+            </div>
+            <h3 style={{ fontSize: '16px', fontWeight: '800', color: '#0c4a6e', margin: 0, letterSpacing: '-0.01em' }}>
               Recent Inward Logs (weight_capture)
             </h3>
           </div>
 
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Search size={15} style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
+              <Search size={15} style={{ position: 'absolute', left: '12px', color: '#0284c7' }} />
               <input
                 type="text"
                 className="wcs-input"
                 placeholder="Search logs..."
                 value={q}
                 onChange={e => { setQ(e.target.value); setPage(0); }}
-                style={{ paddingLeft: '36px', height: '38px', width: '220px', fontSize: '13px' }}
+                style={{ paddingLeft: '36px', height: '38px', width: '220px', fontSize: '13px', borderColor: '#bae6fd', background: '#f8fcff' }}
               />
             </div>
             <button
               style={{
-                border: showFilters ? '1.5px solid #3b82f6' : '1.5px solid #cbd5e1',
+                border: showFilters ? '1.5px solid #0284c7' : '1.5px solid #bae6fd',
                 padding: '8px',
                 borderRadius: '8px',
-                background: showFilters ? 'rgba(59, 130, 246, 0.08)' : '#ffffff',
+                background: showFilters ? '#e0f2fe' : '#ffffff',
                 cursor: 'pointer',
-                color: showFilters ? '#3b82f6' : '#475569',
+                color: '#0284c7',
                 display: 'flex',
                 alignItems: 'center'
               }}
@@ -2492,12 +2494,12 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             </button>
             <button
               style={{
-                border: '1.5px solid #cbd5e1',
+                border: '1.5px solid #bae6fd',
                 padding: '8px',
                 borderRadius: '8px',
                 background: '#ffffff',
                 cursor: 'pointer',
-                color: '#475569',
+                color: '#0284c7',
                 display: 'flex',
                 alignItems: 'center'
               }}
@@ -2508,12 +2510,12 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             </button>
             <button
               style={{
-                border: '1.5px solid #cbd5e1',
+                border: '1.5px solid #bae6fd',
                 padding: '8px',
                 borderRadius: '8px',
                 background: '#ffffff',
                 cursor: 'pointer',
-                color: '#475569',
+                color: '#0284c7',
                 display: 'flex',
                 alignItems: 'center'
               }}
@@ -2528,8 +2530,8 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
         {/* Collapsible Filter Panel */}
         {showFilters && (
           <div style={{
-            background: '#f8fafc',
-            border: '1.5px solid #cbd5e1',
+            background: '#f0f9ff',
+            border: '1.5px solid #bae6fd',
             borderRadius: '10px',
             padding: '16px',
             marginBottom: '20px',
@@ -2631,10 +2633,10 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
           </div>
         )}
 
-        <div style={{ overflowX: 'auto', border: '1.5px solid #e2e8f0', borderRadius: '10px' }}>
-          <table style={{ width: '100%', minWidth: '1000px', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <div style={{ overflowX: 'auto', border: '1.5px solid #bae6fd', borderRadius: '12px', background: '#ffffff' }}>
+          <table style={{ width: '100%', minWidth: '1000px', borderCollapse: 'collapse', textAlign: 'left', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
+              <tr style={{ background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)', borderBottom: '2px solid #93c5fd' }}>
                 {[
                   ['# / ITEM CODE', 'materialCode'],
                   ['IMAGE', null],
@@ -2651,8 +2653,8 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                   <th
                     key={col}
                     style={{
-                      padding: '14px 16px', color: '#64748b', fontSize: '11px', fontWeight: '800',
-                      textTransform: 'uppercase', letterSpacing: '0.6px', cursor: field ? 'pointer' : 'default',
+                      padding: '13px 16px', color: '#0369a1', fontSize: '11px', fontWeight: '800',
+                      textTransform: 'uppercase', letterSpacing: '0.04em', cursor: field ? 'pointer' : 'default',
                       whiteSpace: 'nowrap'
                     }}
                     onClick={() => field && handleSort(field)}
@@ -2665,20 +2667,20 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             <tbody>
               {paginatedData.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ textAlign: 'center', padding: '32px', color: '#94a3b8', fontWeight: '600' }}>No inward logs found in database.</td>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '32px', color: '#0284c7', fontWeight: '600', fontSize: '12.5px' }}>No inward logs found in database.</td>
                 </tr>
               ) : (
                 paginatedData.map((row, idx) => (
                   <React.Fragment key={row.id ? `cap-${row.id}` : `tmp-${idx}`}>
                     <tr style={{
-                      background: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                      borderBottom: '1px solid #f1f5f9',
+                      background: idx % 2 === 0 ? '#ffffff' : '#f0f9ff',
+                      borderBottom: '1px solid #e0f2fe',
                       transition: 'background 0.15s ease'
                     }}>
                       {/* # / CODE */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '900', color: '#3b82f6', fontSize: '13px' }}>#{row.id}</div>
-                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', fontFamily: 'monospace', marginTop: '2px' }}>{row.itemCode || row.materialCode}</div>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: '800', color: '#0284c7', fontSize: '12.5px' }}>#{row.id}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>{row.itemCode || row.materialCode}</div>
                       </td>
 
                       {/* IMAGE */}
@@ -2687,9 +2689,9 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                           <div
                             onClick={() => setPreviewModalImage(row.imageUrl)}
                             style={{
-                              width: '38px', height: '38px', borderRadius: '6px',
-                              border: '1px solid #cbd5e1', overflow: 'hidden',
-                              background: '#f8fafc', cursor: 'pointer', display: 'flex',
+                              width: '38px', height: '38px', borderRadius: '8px',
+                              border: '1.5px solid #bae6fd', overflow: 'hidden',
+                              background: '#ffffff', cursor: 'pointer', display: 'flex',
                               alignItems: 'center', justifyContent: 'center',
                               transition: 'transform 0.15s'
                             }}
@@ -2706,10 +2708,10 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                           </div>
                         ) : (
                           <div style={{
-                            width: '38px', height: '38px', borderRadius: '6px',
-                            border: '1px dashed #cbd5e1', background: '#f8fafc',
+                            width: '38px', height: '38px', borderRadius: '8px',
+                            border: '1.5px dashed #bae6fd', background: '#f8fcff',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            color: '#94a3b8'
+                            color: '#7dd3fc'
                           }} title="No image uploaded">
                             <Camera size={15} />
                           </div>
@@ -2717,31 +2719,31 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                       </td>
 
                       {/* TIME */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12.5px', fontFamily: 'monospace' }}>{row.time}</div>
-                        {row.date && <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>{row.date}</div>}
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: '700', color: '#0c4a6e', fontSize: '12.5px' }}>{row.time}</div>
+                        {row.date && <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>{row.date}</div>}
                       </td>
 
                       {/* PO NUMBER */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                         <span style={{
                           display: 'inline-block', padding: '4px 10px', borderRadius: '6px',
-                          background: '#ede9fe', color: '#6d28d9', fontWeight: '800', fontSize: '11.5px',
-                          border: '1px solid rgba(109, 40, 217, 0.15)'
+                          background: '#e0f2fe', color: '#0369a1', fontWeight: '700', fontSize: '11.5px',
+                          border: '1px solid #bae6fd'
                         }}>
                           {row.po}
                         </span>
                       </td>
 
                       {/* MATERIAL NAME */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '13px' }}>{row.material}</div>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12.5px' }}>{row.material}</div>
                         {row.barcodeId && (
                           <div style={{ marginTop: '3px' }}>
                             <span style={{
                               display: 'inline-flex', alignItems: 'center', gap: '3px',
-                              padding: '2px 7px', borderRadius: '4px', background: '#e0e7ff',
-                              color: '#4338ca', fontSize: '10.5px', fontWeight: '800', fontFamily: 'monospace'
+                              padding: '2px 7px', borderRadius: '5px', background: '#e0f2fe',
+                              color: '#0369a1', border: '1px solid #bae6fd', fontSize: '11px', fontWeight: '700'
                             }}>
                               🏷️ {row.barcodeId}
                             </span>
@@ -2750,32 +2752,32 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                       </td>
 
                       {/* CATEGORY */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                         {row.category ? (
                           <span style={{
                             display: 'inline-block', padding: '4px 10px', borderRadius: '6px',
-                            background: '#fef3c7', color: '#92400e', fontWeight: '800', fontSize: '11.5px',
-                            border: '1px solid rgba(217, 119, 6, 0.25)', textTransform: 'uppercase'
+                            background: '#ffffff', color: '#0369a1', fontWeight: '700', fontSize: '11px',
+                            border: '1px solid #93c5fd', textTransform: 'uppercase'
                           }}>
                             🏷️ {row.category}
                           </span>
                         ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
+                          <span style={{ color: '#94a3b8', fontSize: '12.5px', fontStyle: 'italic' }}>—</span>
                         )}
                       </td>
 
                       {/* QUANTITY */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '900', color: '#2563eb', fontSize: '15px' }}>
-                          {row.pieces.toLocaleString()} <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '700' }}>{row.unit || 'Pcs'}</span>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: '800', color: '#0284c7', fontSize: '12.5px' }}>
+                          {row.pieces.toLocaleString()} <span style={{ fontSize: '11.5px', color: '#0369a1', fontWeight: '700' }}>{row.unit || 'Pcs'}</span>
                         </div>
                         {parseInt(row.packets, 10) > 1 && (
-                          <div style={{ fontSize: '10.5px', color: '#7e22ce', fontWeight: '700', marginTop: '2px' }}>
+                          <div style={{ fontSize: '11px', color: '#0369a1', fontWeight: '600', marginTop: '2px' }}>
                             📦 {row.packets} Pkts
                           </div>
                         )}
                         {Number(row.rate || row.price) > 0 && (
-                          <div style={{ fontSize: '11px', color: '#059669', fontWeight: '700', marginTop: '2px' }}>
+                          <div style={{ fontSize: '11px', color: '#0284c7', fontWeight: '600', marginTop: '2px' }}>
                             @ ₹{row.rate || row.price}/unit
                             {Number(row.pieces) > 0 && ` (₹${(Number(row.pieces) * Number(row.rate || row.price)).toLocaleString('en-IN', { maximumFractionDigits: 2 })})`}
                           </div>
@@ -2783,49 +2785,49 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                       </td>
 
                       {/* BRAND NAME (in place of PACKETS) */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                         {(() => {
                           const displayBrand = row.brand || itemCodesList.find(i => i.item_code === row.itemCode || i.item_code === row.materialCode || (i.item_name && row.material && i.item_name.toLowerCase() === row.material.toLowerCase()))?.brand || '';
                           return displayBrand ? (
                             <span style={{
                               display: 'inline-flex', alignItems: 'center', gap: '4px',
                               padding: '4px 10px', borderRadius: '6px',
-                              background: '#eff6ff', color: '#1d4ed8', fontWeight: '800',
-                              fontSize: '11.5px', border: '1px solid #bfdbfe'
+                              background: '#e0f2fe', color: '#0369a1', fontWeight: '700',
+                              fontSize: '11.5px', border: '1px solid #bae6fd'
                             }}>
                               🏢 {displayBrand}
                             </span>
                           ) : (
-                            <span style={{ color: '#94a3b8', fontSize: '12px', fontStyle: 'italic' }}>—</span>
+                            <span style={{ color: '#94a3b8', fontSize: '12.5px', fontStyle: 'italic' }}>—</span>
                           );
                         })()}
                       </td>
 
                       {/* LOCATION */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '800', color: '#0f172a', fontSize: '12px' }}>
-                          <MapPin size={13} style={{ color: '#6366f1' }} /> {row.location}
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', color: '#0c4a6e', fontSize: '12.5px' }}>
+                          <MapPin size={13} style={{ color: '#0284c7' }} /> {row.location}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#64748b', fontWeight: '700', marginTop: '3px' }}>
-                          <User size={12} style={{ color: '#94a3b8' }} /> {row.operator}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#64748b', fontWeight: '600', marginTop: '2px' }}>
+                          <User size={12} style={{ color: '#38bdf8' }} /> {row.operator}
                         </div>
                       </td>
 
                       {/* STATUS (MANUALLY OR WEIGHT MACHINE) */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
                         <span style={{
                           display: 'inline-flex', alignItems: 'center', gap: '5px',
-                          padding: '4px 10px', borderRadius: '12px', fontSize: '11.5px', fontWeight: '800',
-                          backgroundColor: (row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#eff6ff' : '#f0fdf4',
-                          color: (row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#2563eb' : '#059669',
-                          border: `1px solid ${(row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#bfdbfe' : '#bbf7d0'}`
+                          padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700',
+                          backgroundColor: (row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#e0f2fe' : '#ffffff',
+                          color: '#0369a1',
+                          border: '1px solid #bae6fd'
                         }}>
                           {(row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '📝 Manually' : '⚖️ Weight Machine'}
                         </span>
                       </td>
 
                       {/* ACTIONS */}
-                      <td style={{ padding: '14px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                           <button
                             type="button"
@@ -2834,7 +2836,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                             style={{
                               display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px',
                               borderRadius: '6px', fontSize: '11.5px', fontWeight: '700',
-                              border: '1.5px solid rgba(99, 102, 241, 0.3)', color: '#4338ca', background: '#eef2ff',
+                              border: '1.5px solid #bae6fd', color: '#0369a1', background: '#e0f2fe',
                               cursor: 'pointer'
                             }}
                             title="Print Barcode Stickers"
@@ -2847,7 +2849,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                             style={{
                               display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px',
                               borderRadius: '6px', fontSize: '11.5px', fontWeight: '700',
-                              border: '1.5px solid #cbd5e1', color: '#0f172a', background: '#ffffff',
+                              border: '1.5px solid #bae6fd', color: '#0369a1', background: '#ffffff',
                               cursor: 'pointer', transition: 'all 0.15s'
                             }}
                           >

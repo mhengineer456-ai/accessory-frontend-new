@@ -683,22 +683,22 @@ export default function MaterialDetailConeView({ currentUser }) {
         </div>
 
         {/* ── DETAIL TABLE ──────────────────────────────────────────────── */}
-        <div className="yarn-tablet-table-wrapper" style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto' }}>
+        <div className="yarn-tablet-table-wrapper" style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #bfdbfe', boxShadow: '0 2px 10px rgba(37, 99, 235, 0.06)' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'auto', fontFamily: 'inherit', fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                <th style={{ width: '32px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>#</th>
-                <th style={{ width: '95px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Item Code</th>
-                <th style={{ minWidth: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Material Name</th>
-                <th style={{ width: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Colour / Shade</th>
-                <th style={{ width: '75px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Cone No</th>
-                <th style={{ width: '85px', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Location</th>
-                <th style={{ width: '65px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Purchased</th>
-                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Issued</th>
-                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Returned</th>
-                <th style={{ width: '85px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Available Stock</th>
-                <th style={{ width: '85px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #fde68a' }}>Last Purchase</th>
-                <th style={{ width: '70px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
+              <tr style={{ background: 'linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%)', borderBottom: '2px solid #93c5fd', color: '#1e3a8a', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th style={{ width: '32px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>#</th>
+                <th style={{ width: '95px', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 10px' }}>Item Code</th>
+                <th style={{ minWidth: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 12px' }}>Material Name</th>
+                <th style={{ width: '100px', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 10px' }}>Colour / Shade</th>
+                <th style={{ width: '75px', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 10px' }}>Cone No</th>
+                <th style={{ width: '85px', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 10px' }}>Location</th>
+                <th style={{ width: '65px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>Purchased</th>
+                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>Issued</th>
+                <th style={{ width: '55px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>Returned</th>
+                <th style={{ width: '85px', textAlign: 'right', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>Available Stock</th>
+                <th style={{ width: '85px', textAlign: 'center', whiteSpace: 'nowrap', borderRight: '1px solid #dbeafe', padding: '11px 8px' }}>Last Purchase</th>
+                <th style={{ width: '70px', textAlign: 'center', whiteSpace: 'nowrap', padding: '11px 8px' }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -714,12 +714,12 @@ export default function MaterialDetailConeView({ currentUser }) {
                     <tr
                       key={d.id || idx}
                       style={{
-                        borderBottom: '1px solid #fed7aa',
-                        background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
+                        borderBottom: '1px solid #e0f2fe',
+                        background: idx % 2 === 0 ? '#ffffff' : '#f0f9ff',
                         transition: 'background-color 0.15s ease'
                       }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#e0f2fe'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f0f9ff'}
                     >
                       {/* 1. # */}
                       <td style={{ padding: '8px 8px', textAlign: 'center', color: '#64748b', fontSize: '11.5px', fontWeight: '700', whiteSpace: 'nowrap' }}>

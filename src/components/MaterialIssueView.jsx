@@ -3744,41 +3744,41 @@ export default function MaterialIssueView({
             </div>
 
             <div className="custom-table-container" style={{ width: '100%', overflowX: 'auto', border: '1px solid #1e3a8a', borderTop: 'none', borderRadius: '0 0 8px 8px', paddingBottom: '4px', background: '#ffffff' }}>
-              <table className="custom-table" style={{ fontSize: '12.5px', width: '100%', minWidth: '1200px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className="custom-table" style={{ fontSize: '12px', width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
-                  <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    <th style={{ padding: '10px 8px', width: '36px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
-                    <th style={{ padding: '10px 12px', minWidth: '380px', whiteSpace: 'nowrap' }}>
+                  <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    <th style={{ padding: '10px 6px', width: '34px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
+                    <th style={{ padding: '10px 10px', minWidth: '240px', whiteSpace: 'nowrap' }}>
                       Component / Item Map ({computedItems.length})
                     </th>
-                    <th style={{ padding: '10px 10px', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>Current Stock</th>
-                    <th style={{ padding: '10px 8px', width: '110px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <th style={{ padding: '10px 8px', width: '105px', textAlign: 'right', whiteSpace: 'nowrap' }}>Current Stock</th>
+                    <th style={{ padding: '10px 6px', width: '88px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <div>Garment Pieces</div>
                       <div style={{ fontSize: '9px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
                         ({(pieces > 0 ? pieces : 1).toLocaleString()} Pcs)
                       </div>
                     </th>
-                    <th style={{ padding: '10px 6px', width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <th style={{ padding: '10px 4px', width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <div>Mult / Per Pc</div>
                       <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
                         (× / ÷)
                       </div>
                     </th>
-                    <th style={{ padding: '10px 6px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <th style={{ padding: '10px 4px', width: '74px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <div>Multiplier</div>
                       <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
                         (e.g. 10 / Pc)
                       </div>
                     </th>
-                    <th style={{ padding: '10px 10px', width: '155px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div>Issue Pieces</div>
-                      <div style={{ fontSize: '9px', color: '#86efac', fontWeight: '700', textTransform: 'none' }}>
-                        (Total Issue Qty • 1% Var)
+                    <th style={{ padding: '10px 8px', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div>Total Issue Qty</div>
+                      <div style={{ fontSize: '8.5px', color: '#86efac', fontWeight: '700', textTransform: 'none' }}>
+                        (1% Variance)
                       </div>
                     </th>
-                    <th style={{ padding: '10px 8px', width: '75px', textAlign: 'center', whiteSpace: 'nowrap' }}>Unit</th>
-                    <th style={{ padding: '10px 10px', width: '115px', textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
-                    <th style={{ padding: '10px 8px', width: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <th style={{ padding: '10px 6px', width: '58px', textAlign: 'center', whiteSpace: 'nowrap' }}>Unit</th>
+                    <th style={{ padding: '10px 8px', width: '88px', textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
+                    <th style={{ padding: '10px 6px', width: '72px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <input
                           type="checkbox"
@@ -3843,117 +3843,122 @@ export default function MaterialIssueView({
                           )}
                         </td>
 
-                        {/* 2. Component & Inventory Item Map (Single-Line Dimensioned) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', width: '100%', whiteSpace: 'nowrap' }}>
-                            {/* Component Name Badge */}
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, minWidth: '130px' }}>
-                              <strong style={{
-                                fontSize: '13px',
-                                fontWeight: '800',
-                                color: isDone ? '#15803d' : '#0f172a',
-                                whiteSpace: 'nowrap'
-                              }}>
-                                {item.bomItemName}
-                              </strong>
-                              {isDone ? (
-                                <span style={{
-                                  fontSize: '10.5px',
-                                  fontWeight: '900',
-                                  backgroundColor: '#dcfce7',
-                                  color: '#15803d',
-                                  border: '1.5px solid #86efac',
-                                  padding: '1.5px 6px',
-                                  borderRadius: '4px',
-                                  whiteSpace: 'nowrap',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '2px'
+                        {/* 2. Component & Inventory Item Map (Compact 2-Row Stack) */}
+                        <td style={{ verticalAlign: 'middle', padding: '8px 10px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', width: '100%' }}>
+                            {/* Top Row: Component Name + Status + Scan */}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <strong style={{
+                                  fontSize: '12.5px',
+                                  fontWeight: '800',
+                                  color: isDone ? '#15803d' : '#0f172a',
+                                  whiteSpace: 'nowrap'
                                 }}>
-                                  ✓ DONE
-                                </span>
-                              ) : !item.materialId ? (
-                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700', border: '1px solid #fde68a', whiteSpace: 'nowrap' }}>
-                                  ⚠️ Unmapped
-                                </span>
-                              ) : null}
-                              {isTargeted && (
-                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                  🎯 Target
-                                </span>
+                                  {item.bomItemName}
+                                </strong>
+                                {isDone ? (
+                                  <span style={{
+                                    fontSize: '10px',
+                                    fontWeight: '800',
+                                    backgroundColor: '#dcfce7',
+                                    color: '#15803d',
+                                    border: '1px solid #86efac',
+                                    padding: '1px 6px',
+                                    borderRadius: '4px',
+                                    whiteSpace: 'nowrap'
+                                  }}>
+                                    ✓ DONE
+                                  </span>
+                                ) : !item.materialId ? (
+                                  <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700', border: '1px solid #fde68a', whiteSpace: 'nowrap' }}>
+                                    ⚠️ Unmapped
+                                  </span>
+                                ) : null}
+                                {isTargeted && (
+                                  <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                    🎯 Target
+                                  </span>
+                                )}
+                              </div>
+                              {!isDone && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setScanTargetIdx(isTargeted ? null : idx);
+                                    if (!isTargeted && barcodeInputRef.current) {
+                                      barcodeInputRef.current.focus();
+                                    }
+                                  }}
+                                  className="btn"
+                                  style={{
+                                    padding: '2px 7px',
+                                    fontSize: '10.5px',
+                                    fontWeight: '700',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    backgroundColor: isTargeted ? '#2563eb' : '#f8fafc',
+                                    color: isTargeted ? '#ffffff' : '#334155',
+                                    border: isTargeted ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
+                                    borderRadius: '5px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                    height: '24px'
+                                  }}
+                                  title="Scan material barcode specifically for this BOM component"
+                                >
+                                  <Scan size={11} />
+                                  <span>{isTargeted ? 'Active' : 'Scan'}</span>
+                                </button>
                               )}
                             </div>
 
-                            {/* Mapped Material Card OR Dropdown */}
-                            <div style={{ flex: 1, minWidth: 0 }}>
+                            {/* Bottom Row: Mapped Material Card OR Dropdown */}
+                            <div style={{ width: '100%', minWidth: 0 }}>
                               {item.isMapped && item.materialId && editingMappingIdx !== idx ? (
                                 (() => {
                                   const mat = materials.find(m => String(m.id) === String(item.materialId));
                                   return (
                                     <div style={{
-                                      display: 'inline-flex',
+                                      display: 'flex',
                                       alignItems: 'center',
-                                      gap: '8px',
-                                      padding: '3px 8px',
+                                      gap: '6px',
+                                      padding: '4px 8px',
                                       borderRadius: '6px',
                                       backgroundColor: isDone ? '#f0fdf4' : '#f8fafc',
                                       border: isDone ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
-                                      whiteSpace: 'nowrap',
-                                      maxWidth: '100%'
+                                      flexWrap: 'wrap'
                                     }}>
                                       {mat?.imageUrl ? (
-                                        <div style={{ width: '22px', height: '22px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
+                                        <div style={{ width: '20px', height: '20px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
                                           <img src={mat.imageUrl} alt={mat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                         </div>
                                       ) : (
-                                        <div style={{ width: '22px', height: '22px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', flexShrink: 0 }}>
+                                        <div style={{ width: '20px', height: '20px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', flexShrink: 0 }}>
                                           📦
                                         </div>
                                       )}
-                                      <span style={{ fontWeight: '700', fontSize: '12.5px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                      <span style={{ fontWeight: '700', fontSize: '12px', color: '#0f172a' }}>
                                         {mat ? (mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name) : 'Mapped Material'}
                                       </span>
-                                      <span style={{ fontFamily: 'monospace', color: '#4338ca', fontWeight: '700', fontSize: '10.5px', backgroundColor: '#eef2ff', padding: '1px 5px', borderRadius: '4px', border: '1px solid #c7d2fe', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                        🏷️ {mat?.itemCode || mat?.stCode || '—'}
+                                      <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '10px', backgroundColor: '#eef2ff', padding: '1px 5px', borderRadius: '4px', border: '1px solid #c7d2fe', whiteSpace: 'nowrap' }}>
+                                        {mat?.itemCode || mat?.stCode || '—'}
                                       </span>
-                                      <span style={{ color: '#475569', fontSize: '10.5px', backgroundColor: '#f1f5f9', padding: '1px 5px', borderRadius: '4px', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                        📁 {mat?.category || 'Accessory'}
-                                      </span>
-                                      {isDone ? (
-                                        <span style={{ color: '#15803d', fontWeight: '800', fontSize: '10.5px', backgroundColor: '#dcfce7', padding: '1px 6px', borderRadius: '4px', border: '1px solid #86efac', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                                          ✓ {item.alreadyIssuedQty > 0 ? `${item.alreadyIssuedQty.toLocaleString()} ${item.unit} Done` : 'Issued'}
-                                        </span>
-                                      ) : (
-                                        <span style={{
-                                          fontSize: '10px',
-                                          fontWeight: '700',
-                                          color: item.isOrigBomMapped ? '#059669' : '#2563eb',
-                                          backgroundColor: item.isOrigBomMapped ? 'rgba(16, 185, 129, 0.1)' : 'rgba(37, 99, 235, 0.1)',
-                                          border: item.isOrigBomMapped ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid rgba(37, 99, 235, 0.25)',
-                                          padding: '1px 5px',
-                                          borderRadius: '4px',
-                                          whiteSpace: 'nowrap',
-                                          marginLeft: 'auto',
-                                          flexShrink: 0
-                                        }}>
-                                          {item.isOrigBomMapped ? '🔒 BOM Mapped' : '✓ Store Mapped'}
-                                        </span>
-                                      )}
                                       {!isDone && (
-                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto' }}>
                                           <button
                                             type="button"
                                             onClick={() => setEditingMappingIdx(idx)}
                                             style={{
-                                              padding: '2px 6px',
-                                              fontSize: '10.5px',
+                                              padding: '1px 6px',
+                                              fontSize: '10px',
                                               fontWeight: '600',
                                               color: '#334155',
                                               backgroundColor: '#ffffff',
                                               border: '1px solid #cbd5e1',
                                               borderRadius: '4px',
-                                              cursor: 'pointer',
-                                              whiteSpace: 'nowrap'
+                                              cursor: 'pointer'
                                             }}
                                             title="Choose a different inventory material"
                                           >
@@ -3963,15 +3968,14 @@ export default function MaterialIssueView({
                                             type="button"
                                             onClick={() => handleMappingChange(idx, 'materialId', '')}
                                             style={{
-                                              padding: '2px 6px',
-                                              fontSize: '10.5px',
+                                              padding: '1px 6px',
+                                              fontSize: '10px',
                                               fontWeight: '600',
                                               color: '#dc2626',
                                               backgroundColor: '#fef2f2',
                                               border: '1px solid #fecaca',
                                               borderRadius: '4px',
-                                              cursor: 'pointer',
-                                              whiteSpace: 'nowrap'
+                                              cursor: 'pointer'
                                             }}
                                             title="Unmap this material to issue directly without inventory deduction"
                                           >
@@ -3983,7 +3987,7 @@ export default function MaterialIssueView({
                                   );
                                 })()
                               ) : (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 }}>
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <SearchableMaterialSelect
                                       materials={materials}
@@ -3993,7 +3997,7 @@ export default function MaterialIssueView({
                                         setEditingMappingIdx(null);
                                       }}
                                       disabled={isDone}
-                                      placeholder="🔍 Choose Inventory Material to Map..."
+                                      placeholder="🔍 Choose Inventory Material..."
                                       brandHint={selectedDesign?.brand || ''}
                                       componentHint={item.bomItemName}
                                       recommendedMaterials={getComponentRecommendations(item.bomItemName, item.bomItemDetail)}
@@ -4005,7 +4009,7 @@ export default function MaterialIssueView({
                                       onClick={() => setEditingMappingIdx(null)}
                                       style={{
                                         padding: '4px 7px',
-                                        fontSize: '11px',
+                                        fontSize: '10.5px',
                                         backgroundColor: '#f1f5f9',
                                         color: '#475569',
                                         border: '1px solid #cbd5e1',
@@ -4023,7 +4027,7 @@ export default function MaterialIssueView({
                                     <span style={{
                                       fontSize: '10px',
                                       backgroundColor: '#fffbeb',
-                                      padding: '3px 7px',
+                                      padding: '3px 6px',
                                       borderRadius: '4px',
                                       color: '#92400e',
                                       fontWeight: '700',
@@ -4031,46 +4035,12 @@ export default function MaterialIssueView({
                                       whiteSpace: 'nowrap',
                                       flexShrink: 0
                                     }}>
-                                      Direct Issue
+                                      Direct
                                     </span>
                                   )}
                                 </div>
                               )}
                             </div>
-
-                            {/* Scan Button */}
-                            {!isDone && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setScanTargetIdx(isTargeted ? null : idx);
-                                  if (!isTargeted && barcodeInputRef.current) {
-                                    barcodeInputRef.current.focus();
-                                  }
-                                }}
-                                className="btn"
-                                style={{
-                                  padding: '4px 8px',
-                                  fontSize: '11px',
-                                  fontWeight: '700',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '3px',
-                                  backgroundColor: isTargeted ? '#2563eb' : '#f8fafc',
-                                  color: isTargeted ? '#ffffff' : '#334155',
-                                  border: isTargeted ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
-                                  borderRadius: '6px',
-                                  cursor: 'pointer',
-                                  flexShrink: 0,
-                                  whiteSpace: 'nowrap',
-                                  height: '30px'
-                                }}
-                                title="Scan material barcode specifically for this BOM component"
-                              >
-                                <Scan size={12} />
-                                <span>{isTargeted ? 'Active' : 'Scan'}</span>
-                              </button>
-                            )}
                           </div>
                         </td>
 

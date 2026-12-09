@@ -1070,8 +1070,8 @@ export default function App() {
     const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue']);
     const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
     const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
-    const ISSUE_TABS = new Set(['dashboard', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
-    const FULL_HISTORY_TABS = new Set(['reports', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
+    const ISSUE_TABS = new Set(['dashboard', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
+    const FULL_HISTORY_TABS = new Set(['bom_allotment', 'reports', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
 
     const loadActiveTabDatasets = () => {
       fetchSettings(false);
@@ -3298,10 +3298,12 @@ export default function App() {
                 <BomAllotmentView
                   designs={designs}
                   materials={materials}
+                  issueLogs={issueLogs}
                   onNavigateToTab={handleRedirectToTab}
                   setPrefilledPoData={setPrefilledPoData}
                   onRefreshData={() => {
                     fetchMaterials();
+                    fetchIssueLogs(true, true);
                     fetch(`${getBackendUrl()}/api/designs`)
                       .then(r => r.json())
                       .then(d => setDesigns(Array.isArray(d) ? d : []))

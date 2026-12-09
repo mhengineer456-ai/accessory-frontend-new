@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Package,
   Layers,
@@ -17,6 +17,7 @@ import {
   Info
 } from 'lucide-react';
 import { getCleanImageUrl } from '../utils/designHelpers';
+import { getBackendUrl } from '../utils/api';
 
 const SEGMENT_COLORS = [
   '#10b981', // Emerald
@@ -34,6 +35,7 @@ const SEGMENT_COLORS = [
 export default function BomAllotmentView({
   designs = [],
   materials = [],
+  issueLogs = [],
   onNavigateToTab,
   setPrefilledPoData,
   onRefreshData
@@ -42,11 +44,89 @@ export default function BomAllotmentView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'shortage' | 'sufficient'
   const [selectedMaterialId, setSelectedMaterialId] = useState(null);
+  const [elasticIssueLogs, setElasticIssueLogs] = useState([]);
+  const [extraIssueLogs, setExtraIssueLogs] = useState([]);
   const isDarkMode = false;
+
+  const fetchAuxiliaryIssues = useCallback(() => {
+    const base = getBackendUrl();
+    fetch(`${base}/api/elastic-issues`)
+      .then(r => r.json())
+      .then(d => setElasticIssueLogs(Array.isArray(d) ? d : []))
+      .catch(() => { });
+    fetch(`${base}/api/extra-material-issues`)
+      .then(r => r.json())
+      .then(d => setExtraIssueLogs(Array.isArray(d) ? d : []))
+      .catch(() => { });
+  }, []);
+
+  useEffect(() => {
+    fetchAuxiliaryIssues();
+  }, [fetchAuxiliaryIssues]);
+
+  // Build lookup of already-issued (lotNo + materialId/itemCode/name) pairs so issued BOM items are excluded
+  const issuedLotMaterialKeys = useMemo(() => {
+    const issuedKeys = new Set();
+    const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    const normToken = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+    const addIssuedPair = (lotVal, matIdVal, codeVal, nameVal) => {
+      const lotKey = normLot(lotVal);
+      if (!lotKey) return;
+      [matIdVal, codeVal, nameVal].forEach(tok => {
+        const clean = normToken(tok);
+        if (clean) issuedKeys.add(`${lotKey}||${clean}`);
+      });
+    };
+
+    (Array.isArray(issueLogs) ? issueLogs : []).forEach(log => {
+      if (!log || log.isReturn) return;
+      let mats = log.materials;
+      if (typeof mats === 'string') {
+        try { mats = JSON.parse(mats); } catch (_) { mats = []; }
+      }
+      if (!Array.isArray(mats)) return;
+      mats.forEach(m => {
+        if (!m) return;
+        addIssuedPair(
+          log.lotId || log.lot_no || log.lotNo,
+          m.materialId || m.id,
+          m.itemCode || m.stCode || m.materialCode,
+          m.name || m.materialName || m.bomItemName
+        );
+      });
+    });
+
+    (Array.isArray(elasticIssueLogs) ? elasticIssueLogs : []).forEach(el => {
+      if (!el) return;
+      addIssuedPair(
+        el.lotNo || el.lotId,
+        el.materialId || el.selectedElasticMaterialId,
+        el.itemCode || el.materialCode,
+        el.elasticMaterialName || el.tapeMaterialName || el.boneMaterialName || el.otherMaterialName || el.materialName
+      );
+    });
+
+    (Array.isArray(extraIssueLogs) ? extraIssueLogs : []).forEach(ex => {
+      if (!ex) return;
+      addIssuedPair(
+        ex.lot_no || ex.lotNo || ex.lotId || ex.lot_id,
+        ex.material_id || ex.materialId,
+        ex.item_code || ex.itemCode,
+        ex.material_name || ex.materialName
+      );
+    });
+
+    return issuedKeys;
+  }, [issueLogs, elasticIssueLogs, extraIssueLogs]);
 
   // 1. Calculate BOM allotments for all materials across all designs
   const materialAllotments = useMemo(() => {
     if (!materials || materials.length === 0) return [];
+
+    const matLookupById = new Map(materials.map(m => [String(m.id), m]));
+    const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    const normToken = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
     // Map: materialId -> array of { design, bomItem, requiredPieces }
     const materialUsageMap = new Map();
@@ -60,12 +140,28 @@ export default function BomAllotmentView({
       if (!Array.isArray(bom)) return;
 
       const lotQty = Number(design.quantity) || 100;
+      const designLotKeys = [normLot(design.id), normLot(design.lotNo2)].filter(Boolean);
 
       bom.forEach(item => {
         if (String(item.status).toLowerCase() !== 'yes') return;
         if (!item.materialId) return;
 
         const matId = String(item.materialId);
+        const matchedMat = matLookupById.get(matId);
+        const candidateMatTokens = [
+          matId,
+          matchedMat?.itemCode,
+          matchedMat?.stCode,
+          matchedMat?.name,
+          item.description,
+          item.name
+        ].map(normToken).filter(Boolean);
+
+        const isAlreadyIssued = designLotKeys.some(lk =>
+          candidateMatTokens.some(mt => issuedLotMaterialKeys.has(`${lk}||${mt}`))
+        );
+        if (isAlreadyIssued) return;
+
         const perPieceDetail = parseFloat(item.detail) || 1;
         const requiredPieces = Math.round(lotQty * perPieceDetail);
 
@@ -145,7 +241,7 @@ export default function BomAllotmentView({
 
     // Filter to prioritize materials that are in active BOMs
     return results;
-  }, [designs, materials]);
+  }, [designs, materials, issuedLotMaterialKeys]);
 
   // Unique categories for filter
   const categories = useMemo(() => {

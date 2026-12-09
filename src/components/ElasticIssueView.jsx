@@ -9988,7 +9988,6 @@ export default function ElasticIssueView({
                       DATE {historySortMode === 'date_desc' ? '▼' : historySortMode === 'date_asc' ? '▲' : '↕'}
                     </th>
                     <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>LOT NO</th>
-                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>GARMENT</th>
                     {!historyLineFilter.includes('wo') && (
                       <>
                         <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>PCS</th>
@@ -9996,7 +9995,6 @@ export default function ElasticIssueView({
                       </>
                     )}
                     <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>TOTAL ISSUE</th>
-                    <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>ISSUED BY</th>
                     <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>RECEIVED BY</th>
                     <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>REMARKS</th>
                     <th style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>ACTIONS</th>
@@ -10103,11 +10101,6 @@ export default function ElasticIssueView({
                           </div>
                         </td>
 
-                        {/* Garment */}
-                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' }}>
-                          {item.style || item.garmentType || 'LOWER'}
-                        </td>
-
                         {!historyLineFilter.includes('wo') && (
                           <>
                             <td style={{ padding: '10px 12px', fontWeight: '800', color: '#0f172a', whiteSpace: 'nowrap' }}>
@@ -10134,11 +10127,6 @@ export default function ElasticIssueView({
                               : String(item.slipNo || '').toLowerCase().includes('bone-') || item.boneRolls
                                 ? `${item.boneRolls || item.rolls || 1} Roll(s)`
                                 : (item.totalElasticMtr || item.total_elastic_mtr ? `${item.totalElasticMtr || item.total_elastic_mtr} Mtr` : `${item.rolls || 1} Roll(s)`)}
-                        </td>
-
-                        {/* Issued By */}
-                        <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '600', whiteSpace: 'nowrap' }}>
-                          {item.issuerName || 'STORE STAFF'}
                         </td>
 
                         {/* Received By */}
