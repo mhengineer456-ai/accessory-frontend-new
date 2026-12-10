@@ -2388,6 +2388,20 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   // Render Helper: Step 1 (Lot Search)
   const renderLotSearchStepCard = () => (
     <div style={styles.wizardSearchCard}>
+      <style>{`
+        @keyframes rgpSpin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
+        @keyframes rgpSpinReverse {
+          0% { transform: rotate(360deg); }
+          100% { transform: rotate(0deg); }
+        }
+        @keyframes rgpPulseSoft {
+          0%, 100% { transform: scale(0.92); opacity: 0.7; }
+          50% { transform: scale(1.06); opacity: 1; }
+        }
+      `}</style>
       <div style={{ textAlign: 'center', marginBottom: '24px' }}>
         <Emoji size={48} mr={0}>🔍</Emoji>
         <h2 style={{ fontSize: '1.8rem', fontWeight: '700', color: '#0f2b3d', marginTop: '12px', marginBottom: '8px' }}>
@@ -2408,16 +2422,42 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             value={searchLotNo}
             onChange={(e) => setSearchLotNo(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearchLot(); } }}
-            style={{ ...styles.input, fontSize: '1.1rem', padding: '14px 18px' }}
+            disabled={searchLoading}
+            style={{ ...styles.input, fontSize: '1.1rem', padding: '14px 18px', opacity: searchLoading ? 0.75 : 1 }}
           />
         </div>
         <button
           type="button"
           onClick={handleSearchLot}
           disabled={searchLoading}
-          style={{ ...styles.searchButton, padding: '0 28px', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}
+          style={{
+            ...styles.searchButton,
+            padding: '0 28px',
+            fontSize: '1.05rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            opacity: searchLoading ? 0.9 : 1,
+            cursor: searchLoading ? 'not-allowed' : 'pointer'
+          }}
         >
-          {searchLoading ? "Loading..." : (
+          {searchLoading ? (
+            <>
+              <span
+                style={{
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  border: '2.5px solid rgba(255,255,255,0.35)',
+                  borderTopColor: '#ffffff',
+                  animation: 'rgpSpin 0.75s linear infinite',
+                  display: 'inline-block',
+                  flexShrink: 0
+                }}
+              />
+              Searching...
+            </>
+          ) : (
             <>
               <Emoji size={16} mr={0}>🔍</Emoji>
               Search
@@ -2425,6 +2465,74 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           )}
         </button>
       </div>
+
+      {searchLoading && (
+        <div
+          style={{
+            marginTop: '24px',
+            padding: '24px 20px',
+            borderRadius: '14px',
+            background: 'linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%)',
+            border: '1px solid #ddd6fe',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            gap: '14px'
+          }}
+        >
+          {/* Concentric Circle Loader */}
+          <div style={{ position: 'relative', width: '64px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* Outer soft track + primary spinning arc */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                border: '4px solid #e0e7ff',
+                borderTopColor: '#6d28d9',
+                borderRightColor: '#3b82f6',
+                animation: 'rgpSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite',
+                boxShadow: '0 4px 14px rgba(109, 40, 217, 0.15)'
+              }}
+            />
+            {/* Inner counter-rotating ring */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: '10px',
+                borderRadius: '50%',
+                border: '3px solid transparent',
+                borderBottomColor: '#8b5cf6',
+                borderLeftColor: '#60a5fa',
+                animation: 'rgpSpinReverse 1.2s linear infinite'
+              }}
+            />
+            {/* Center pulsing dot */}
+            <div
+              style={{
+                width: '14px',
+                height: '14px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #7c3aed, #3b82f6)',
+                animation: 'rgpPulseSoft 1.2s ease-in-out infinite',
+                boxShadow: '0 0 10px rgba(124, 58, 237, 0.4)'
+              }}
+            />
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#1e1b4b' }}>
+              Loading Lot {searchLotNo ? `#${searchLotNo}` : 'Details'}...
+            </div>
+            <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '4px' }}>
+              {rgpMode === "without_bom"
+                ? "Fetching cutting sizes, fabric & color-size matrix..."
+                : "Fetching BOM requirements, cutting sizes & matrix..."}
+            </div>
+          </div>
+        </div>
+      )}
 
       {searchError && (
         <div style={{ ...styles.errorAlert, marginTop: '20px', marginBottom: 0 }}>
@@ -2457,45 +2565,88 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         )}
       </div>
 
-      <div style={styles.designSummaryCard}>
-        <div style={{ borderBottom: '1.5px solid #e2e8f0', paddingBottom: '12px', marginBottom: '12px' }}>
+      <div style={{
+        ...styles.designSummaryCard,
+        background: 'linear-gradient(180deg, #ffffff 0%, #f8f7ff 100%)',
+        border: '1.5px solid #e0e7ff',
+        boxShadow: '0 4px 16px rgba(79, 70, 229, 0.06)'
+      }}>
+        <div style={{ borderBottom: '1.5px solid #e2e8f0', paddingBottom: '14px', marginBottom: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ fontSize: '1.2rem', fontWeight: '700', color: '#0f2b3d' }}>
-              Lot: {searchedDesign.id}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{
+                fontSize: '0.72rem',
+                fontWeight: '800',
+                textTransform: 'uppercase',
+                letterSpacing: '0.6px',
+                color: '#4f46e5',
+                backgroundColor: '#eef2ff',
+                padding: '3px 8px',
+                borderRadius: '6px'
+              }}>
+                Lot
+              </span>
+              <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f2b3d' }}>
+                #{searchedDesign.id}
+              </span>
             </div>
             {rgpMode === "without_bom" && (
-              <span style={{ fontSize: '11px', fontWeight: '800', background: '#f5f3ff', color: '#6d28d9', padding: '4px 10px', borderRadius: '8px', border: '1px solid #ddd6fe' }}>
-                ⚡ WITHOUT BOM MODE (NO DESIGN REQUIRED)
+              <span style={{
+                fontSize: '10.5px',
+                fontWeight: '800',
+                background: 'linear-gradient(135deg, #f5f3ff 0%, #eef2ff 100%)',
+                color: '#5b21b6',
+                padding: '4px 10px',
+                borderRadius: '999px',
+                border: '1px solid #ddd6fe'
+              }}>
+                ⚡ Without BOM Mode
               </span>
             )}
           </div>
-          {searchedDesign.style && (
-            <div style={{ fontSize: '0.9rem', color: '#475569', marginTop: '4px' }}>
-              Style: <strong>{searchedDesign.style}</strong>
-            </div>
-          )}
-          {(searchedDesign.fabric || searchedDesign.category) && (
-            <div style={{ fontSize: '0.9rem', color: '#475569', marginTop: '2px' }}>
-              Fabric / Type: <strong>{searchedDesign.fabric || searchedDesign.category}</strong>
-            </div>
-          )}
-          {searchedDesign.totalPcs > 0 && (
-            <div style={{ fontSize: '0.9rem', color: '#6d28d9', fontWeight: '700', marginTop: '4px' }}>
-              Total Cutting Pieces: <strong>{Number(searchedDesign.totalPcs).toLocaleString()} Pcs</strong>
-            </div>
-          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginTop: '12px' }}>
+            {searchedDesign.style && (
+              <div style={{ backgroundColor: '#ffffff', padding: '8px 11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Style</div>
+                <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#0f172a', marginTop: '2px' }}>{searchedDesign.style}</div>
+              </div>
+            )}
+            {(searchedDesign.fabric || searchedDesign.category) && (
+              <div style={{ backgroundColor: '#ffffff', padding: '8px 11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Fabric / Type</div>
+                <div style={{ fontSize: '0.88rem', fontWeight: '700', color: '#0f172a', marginTop: '2px' }}>{searchedDesign.fabric || searchedDesign.category}</div>
+              </div>
+            )}
+            {searchedDesign.totalPcs > 0 && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: 'linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%)',
+                padding: '9px 12px',
+                borderRadius: '8px',
+                border: '1px solid #ddd6fe'
+              }}>
+                <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#4c1d95' }}>Total Cutting Pieces</span>
+                <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#6d28d9' }}>
+                  {Number(searchedDesign.totalPcs).toLocaleString()} Pcs
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
         {rgpMode === "without_bom" ? (
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: '800', color: '#581c87', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                ⚡ Select Material to Issue (Without BOM):
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#4c1d95', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                ⚡ Select Material to Issue
               </span>
             </div>
 
             {/* Quick Component Selection Chips */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', marginBottom: '14px' }}>
               {[
                 { name: 'Elastic', uom: 'MTR', dept: 'Stitching' },
                 { name: 'Twill Tape', uom: 'MTR', dept: 'Stitching' },
@@ -2530,14 +2681,14 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                     }}
                     style={{
                       padding: '6px 12px',
-                      borderRadius: '20px',
+                      borderRadius: '999px',
                       fontSize: '11.5px',
-                      fontWeight: isActive ? '800' : '600',
+                      fontWeight: isActive ? '700' : '600',
                       cursor: 'pointer',
-                      border: isActive ? '2px solid #6d28d9' : '1px solid #ddd6fe',
-                      background: isActive ? '#f5f3ff' : '#ffffff',
-                      color: isActive ? '#581c87' : '#334155',
-                      boxShadow: isActive ? '0 2px 8px rgba(109, 40, 217, 0.2)' : 'none',
+                      border: isActive ? '1.5px solid #5b21b6' : '1px solid #cbd5e1',
+                      background: isActive ? 'linear-gradient(135deg, #6d28d9 0%, #4f46e5 100%)' : '#ffffff',
+                      color: isActive ? '#ffffff' : '#334155',
+                      boxShadow: isActive ? '0 3px 10px rgba(91, 33, 182, 0.25)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
                       transition: 'all 0.15s ease'
                     }}
                   >
@@ -2548,9 +2699,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             </div>
 
             {/* Custom Item Name / Detail input */}
-            <div style={{ marginTop: '10px', background: '#ffffff', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-              <label style={{ fontSize: '11px', fontWeight: '800', color: '#475569', display: 'block', marginBottom: '4px' }}>
-                ✏️ Item Name / Specification:
+            <div style={{ marginTop: '10px', background: '#ffffff', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.03)' }}>
+              <label style={{ fontSize: '11px', fontWeight: '800', color: '#475569', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                ✏️ Item Name / Specification
               </label>
               <input
                 type="text"
@@ -2618,28 +2769,97 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   // Render Helper: Step 2 Right (Accessory Matrix Config)
   const renderAccessoryConfigAndMatrixCard = () => (
     <div style={styles.section}>
-      <div style={styles.sectionHeader}>
-        <Emoji size={18} mr={8}>⚙️</Emoji>
-        <h3 style={styles.sectionTitle}>Configure Issue: {selectedBomItem.name}</h3>
+      <div style={{
+        ...styles.sectionHeader,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '10px',
+        paddingBottom: '14px',
+        borderBottom: '1.5px solid #e2e8f0',
+        marginBottom: '16px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          <Emoji size={18} mr={8}>⚙️</Emoji>
+          <h3 style={styles.sectionTitle}>Configure Issue: {selectedBomItem.name}</h3>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{
+            fontSize: '11px',
+            fontWeight: '700',
+            color: '#4f46e5',
+            backgroundColor: '#eef2ff',
+            border: '1px solid #c7d2fe',
+            padding: '4px 10px',
+            borderRadius: '999px'
+          }}>
+            UOM: {itemUom}
+          </span>
+          {searchedMatrix?.rows?.length > 0 && (
+            <span style={{
+              fontSize: '11px',
+              fontWeight: '700',
+              color: '#5b21b6',
+              backgroundColor: '#f5f3ff',
+              border: '1px solid #ddd6fe',
+              padding: '4px 10px',
+              borderRadius: '999px'
+            }}>
+              {selectedMatrixRows.size} / {searchedMatrix.rows.length} Colors Selected
+            </span>
+          )}
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '16px', marginBottom: '16px' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.95rem', fontWeight: '600' }}>
+      {/* Mode Switcher Cards */}
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+        <label style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          cursor: (!searchedMatrix || !searchedMatrix.rows || searchedMatrix.rows.length === 0) ? 'not-allowed' : 'pointer',
+          fontSize: '0.9rem',
+          fontWeight: '700',
+          padding: '9px 16px',
+          borderRadius: '10px',
+          border: useMatrix ? '1.5px solid #6d28d9' : '1px solid #cbd5e1',
+          backgroundColor: useMatrix ? '#f5f3ff' : '#ffffff',
+          color: useMatrix ? '#4c1d95' : '#475569',
+          boxShadow: useMatrix ? '0 2px 8px rgba(109, 40, 217, 0.12)' : 'none',
+          transition: 'all 0.15s ease'
+        }}>
           <input
             type="radio"
             name="issue_mode"
             checked={useMatrix}
             onChange={() => setUseMatrix(true)}
             disabled={!searchedMatrix || !searchedMatrix.rows || searchedMatrix.rows.length === 0}
+            style={{ accentColor: '#6d28d9' }}
           />
           Per Piece (Using Cutting Matrix)
         </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.95rem', fontWeight: '600' }}>
+        <label style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          cursor: 'pointer',
+          fontSize: '0.9rem',
+          fontWeight: '700',
+          padding: '9px 16px',
+          borderRadius: '10px',
+          border: !useMatrix ? '1.5px solid #6d28d9' : '1px solid #cbd5e1',
+          backgroundColor: !useMatrix ? '#f5f3ff' : '#ffffff',
+          color: !useMatrix ? '#4c1d95' : '#475569',
+          boxShadow: !useMatrix ? '0 2px 8px rgba(109, 40, 217, 0.12)' : 'none',
+          transition: 'all 0.15s ease'
+        }}>
           <input
             type="radio"
             name="issue_mode"
             checked={!useMatrix}
             onChange={() => setUseMatrix(false)}
+            style={{ accentColor: '#6d28d9' }}
           />
           Manual / Flat Quantity
         </label>
@@ -2648,7 +2868,13 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
       {useMatrix ? (
         <div>
           {/* Matrix Row Inputs */}
-          <div style={styles.matrixFormGrid}>
+          <div style={{
+            ...styles.matrixFormGrid,
+            padding: '14px 16px',
+            backgroundColor: '#f8fafc',
+            borderRadius: '12px',
+            border: '1px solid #e2e8f0'
+          }}>
             <div style={styles.formGroupCompact}>
               <label style={styles.labelCompact}>Qty Per Piece (Default) <span style={styles.requiredStar}>*</span></label>
               <input
@@ -2757,14 +2983,15 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           {searchedMatrix && searchedMatrix.rows && searchedMatrix.rows.length > 0 && (
             <div style={{
               marginTop: '10px',
-              border: '1px solid #e2e8f0',
+              border: '1px solid #ddd6fe',
               borderRadius: '12px',
               overflowX: 'auto',
               overflowY: 'hidden',
               WebkitOverflowScrolling: 'touch',
               width: '100%',
               maxWidth: '100%',
-              boxSizing: 'border-box'
+              boxSizing: 'border-box',
+              boxShadow: '0 4px 16px rgba(91, 33, 182, 0.06)'
             }}>
               <table className="matrixTable" style={{ ...styles.matrixTable, width: '100%', minWidth: showDescriptionColumn ? '850px' : '650px' }}>
                 <thead>
@@ -2894,7 +3121,38 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             </div>
           )}
 
-          <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{
+            marginTop: '16px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            backgroundColor: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '12.5px', color: '#475569' }}>
+                Selected Rows: <strong style={{ color: '#4f46e5' }}>{selectedMatrixRows.size}</strong>
+              </div>
+              {searchedMatrix?.rows?.length > 0 && (
+                <div style={{ fontSize: '12.5px', color: '#475569' }}>
+                  Total Issue Qty:{' '}
+                  <strong style={{ color: '#5b21b6' }}>
+                    {searchedMatrix.rows
+                      .filter(r => selectedMatrixRows.has(r.color))
+                      .reduce((sum, r) => {
+                        const mult = parseFloat(rowPerPiece[r.color] !== undefined ? rowPerPiece[r.color] : qtyPerPiece) || 0;
+                        return sum + ((r.totalPcs || 0) * mult);
+                      }, 0)
+                      .toLocaleString(undefined, { maximumFractionDigits: 2 })}{' '}
+                    {itemUom}
+                  </strong>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={handleAddMatrixRowsToRgp}
@@ -4614,30 +4872,182 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     <div style={styles.container}>
       {/* Professional Header */}
       <div style={styles.headerWrapper}>
-        <div style={styles.header}>
-          <div style={styles.headerLeft}>
-            <button type="button" onClick={handleBack} style={styles.backButton}>
-              <Emoji size={18} mr={8}>←</Emoji>
-              Back
-            </button>
-            <div style={styles.logoContainer}>
-              <div style={styles.logoIcon}>🏭</div>
-              <div style={styles.logoText}>Textile ERP</div>
+        <style>{`
+          @keyframes rgpTruckGo {
+            0% { left: 95px; opacity: 0; }
+            5% { opacity: 1; }
+            44% { opacity: 1; }
+            48% { left: calc(100% - 195px); opacity: 0; }
+            100% { left: calc(100% - 195px); opacity: 0; }
+          }
+          @keyframes rgpTruckBack {
+            0%, 49% { left: calc(100% - 195px); opacity: 0; transform: scaleX(-1); }
+            54% { opacity: 1; }
+            93% { opacity: 1; }
+            98% { left: 95px; opacity: 0; transform: scaleX(-1); }
+            100% { left: 95px; opacity: 0; transform: scaleX(-1); }
+          }
+          @keyframes rgpRoadDash {
+            0% { background-position: 0 0; }
+            100% { background-position: 40px 0; }
+          }
+        `}</style>
+        <div style={{
+          borderRadius: '16px',
+          overflow: 'hidden',
+          boxShadow: '0 10px 30px rgba(88, 28, 135, 0.22)',
+          border: '1px solid rgba(124, 58, 237, 0.25)'
+        }}>
+          <div style={styles.header}>
+            <div style={styles.headerLeft}>
+              <button type="button" onClick={handleBack} style={styles.backButton}>
+                <Emoji size={18} mr={8}>←</Emoji>
+                Back
+              </button>
+              <div style={styles.logoContainer}>
+                <div style={styles.logoIcon}>🏭</div>
+                <div style={styles.logoText}>Textile ERP</div>
+              </div>
+            </div>
+            <div style={styles.headerCenter}>
+              <h1 style={styles.headerTitle}>
+                <Emoji size={28} mr={12}>📋</Emoji>
+                {rgpMode === "without_bom" ? "Returnable Gate Pass (Without BOM)" : "Returnable Gate Pass"}
+              </h1>
+              <p style={styles.headerSubtitle}>
+                <Emoji size={14} mr={6}>🏭</Emoji>
+                Material Issue &amp; Return Tracking System
+              </p>
+            </div>
+            <div style={styles.rgpBadge}>
+              <div style={styles.badgeLabel}>RGP Number</div>
+              <div style={styles.badgeValue}>{form.rgpNo}</div>
             </div>
           </div>
-          <div style={styles.headerCenter}>
-            <h1 style={styles.headerTitle}>
-              <Emoji size={28} mr={12}>📋</Emoji>
-              {rgpMode === "without_bom" ? "Returnable Gate Pass (Without BOM)" : "Returnable Gate Pass"}
-            </h1>
-            <p style={styles.headerSubtitle}>
-              <Emoji size={14} mr={6}>🏭</Emoji>
-              Material Issue &amp; Return Tracking System
-            </p>
-          </div>
-          <div style={styles.rgpBadge}>
-            <div style={styles.badgeLabel}>RGP Number</div>
-            <div style={styles.badgeValue}>{form.rgpNo}</div>
+
+          {/* Animated Outward & Return Truck Track Under Header Box */}
+          <div style={{
+            position: 'relative',
+            height: '38px',
+            background: 'linear-gradient(90deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%)',
+            borderTop: '1px solid rgba(255, 255, 255, 0.16)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0 18px',
+            overflow: 'hidden'
+          }}>
+            {/* Dashed road line */}
+            <div style={{
+              position: 'absolute',
+              left: '80px',
+              right: '80px',
+              top: '50%',
+              height: '2px',
+              transform: 'translateY(-50%)',
+              backgroundImage: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.28) 0px, rgba(255,255,255,0.28) 12px, transparent 12px, transparent 24px)',
+              animation: 'rgpRoadDash 1.4s linear infinite',
+              pointerEvents: 'none'
+            }} />
+
+            {/* Left Station Badge */}
+            <span style={{
+              position: 'relative',
+              zIndex: 2,
+              fontSize: '10.5px',
+              fontWeight: 700,
+              color: '#fde68a',
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              padding: '2px 9px',
+              borderRadius: '999px',
+              letterSpacing: '0.3px'
+            }}>
+              🏭 Store Out
+            </span>
+
+            {/* Going Truck (Amber/Gold) */}
+            <div style={{
+              position: 'absolute',
+              top: '50%',
+              marginTop: '-13px',
+              zIndex: 3,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              animation: 'rgpTruckGo 16s linear infinite',
+              pointerEvents: 'none'
+            }}>
+              <span style={{
+                fontSize: '9.5px',
+                fontWeight: 800,
+                color: '#fef3c7',
+                backgroundColor: 'rgba(245, 158, 11, 0.25)',
+                border: '1px solid rgba(251, 191, 36, 0.45)',
+                padding: '1px 6px',
+                borderRadius: '999px',
+                whiteSpace: 'nowrap'
+              }}>
+                Issue ➔
+              </span>
+              <svg width="36" height="24" viewBox="0 0 36 24" fill="none">
+                <rect x="2" y="4" width="21" height="13" rx="2.5" fill="#f59e0b" />
+                <path d="M23 8H29.5L33.5 12.5V17H23V8Z" fill="#fbbf24" />
+                <path d="M25 9.5H28.8L31.5 12.5H25V9.5Z" fill="#1e293b" />
+                <circle cx="9" cy="18.5" r="3" fill="#0f172a" stroke="#e2e8f0" strokeWidth="1.4" />
+                <circle cx="27" cy="18.5" r="3" fill="#0f172a" stroke="#e2e8f0" strokeWidth="1.4" />
+              </svg>
+            </div>
+
+            {/* Returning Truck (Emerald/Cyan - Different Colour) */}
+            <div style={{
+              position: 'absolute',
+              top: '50%',
+              marginTop: '-13px',
+              zIndex: 3,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              animation: 'rgpTruckBack 16s linear infinite',
+              pointerEvents: 'none'
+            }}>
+              <span style={{
+                fontSize: '9.5px',
+                fontWeight: 800,
+                color: '#ccfbf1',
+                backgroundColor: 'rgba(20, 184, 166, 0.28)',
+                border: '1px solid rgba(45, 212, 191, 0.5)',
+                padding: '1px 6px',
+                borderRadius: '999px',
+                whiteSpace: 'nowrap',
+                transform: 'scaleX(-1)'
+              }}>
+                ◀ Return
+              </span>
+              <svg width="36" height="24" viewBox="0 0 36 24" fill="none">
+                <rect x="2" y="4" width="21" height="13" rx="2.5" fill="#10b981" />
+                <path d="M23 8H29.5L33.5 12.5V17H23V8Z" fill="#34d399" />
+                <path d="M25 9.5H28.8L31.5 12.5H25V9.5Z" fill="#1e293b" />
+                <circle cx="9" cy="18.5" r="3" fill="#0f172a" stroke="#e2e8f0" strokeWidth="1.4" />
+                <circle cx="27" cy="18.5" r="3" fill="#0f172a" stroke="#e2e8f0" strokeWidth="1.4" />
+              </svg>
+            </div>
+
+            {/* Right Station Badge */}
+            <span style={{
+              position: 'relative',
+              zIndex: 2,
+              fontSize: '10.5px',
+              fontWeight: 700,
+              color: '#99f6e4',
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              border: '1px solid rgba(45, 212, 191, 0.35)',
+              padding: '2px 9px',
+              borderRadius: '999px',
+              letterSpacing: '0.3px'
+            }}>
+              Floor / Return 🔄
+            </span>
           </div>
         </div>
       </div>
@@ -4890,26 +5300,25 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
 // Professional Modern Styles - Navy & White Theme with Enhanced Typography
 const styles = {
   container: {
-    maxWidth: "2200px",
+    maxWidth: "100%",
     margin: "0 auto",
-    padding: "24px",
+    padding: "10px 14px 24px",
     fontFamily: "'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
     backgroundColor: "#ffffff",
     minHeight: "100vh",
   },
   headerWrapper: {
-    marginBottom: "28px",
+    marginBottom: "16px",
   },
   header: {
     background: "linear-gradient(135deg, #581c87 0%, #7c3aed 100%)",
-    borderRadius: "20px",
-    padding: "20px 26px",
+    borderRadius: "0px",
+    padding: "18px 26px",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "nowrap",
     gap: "16px",
-    boxShadow: "0 10px 30px rgba(88, 28, 135, 0.22)",
   },
   headerLeft: {
     display: "flex",

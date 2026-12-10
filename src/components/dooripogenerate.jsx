@@ -3931,11 +3931,81 @@ export default function DoriOrder({
                             className="BaseBtn PrimaryBtn"
                             type="submit"
                             disabled={!norm(lotInput) || loading}
-                            style={{ padding: '14px 28px' }}
+                            style={{ padding: '14px 28px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                         >
-                            {loading ? <div className="Spinner"></div> : 'Search'}
+                            {loading ? (
+                                <>
+                                    <div className="Spinner" style={{ width: '16px', height: '16px' }}></div>
+                                    <span>Searching...</span>
+                                </>
+                            ) : 'Search'}
                         </button>
                     </form>
+
+                    {loading && (
+                        <div style={{
+                            width: '100%',
+                            position: 'relative',
+                            overflow: 'hidden',
+                            padding: '22px 20px',
+                            marginBottom: '20px',
+                            borderRadius: '14px',
+                            background: 'linear-gradient(135deg, #fffbeb 0%, #f5f3ff 100%)',
+                            border: '1px solid #fde68a',
+                            boxShadow: '0 8px 24px rgba(217, 119, 6, 0.10)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            textAlign: 'center',
+                            gap: '12px'
+                        }}>
+                            <style>{`
+                                @keyframes doriSearchSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                                @keyframes doriSearchSpinRev { 0% { transform: rotate(360deg); } 100% { transform: rotate(0deg); } }
+                                @keyframes doriSearchPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
+                                @keyframes doriSearchBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(60%); } 100% { transform: translateX(220%); } }
+                            `}</style>
+                            <div style={{ position: 'relative', width: '58px', height: '58px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <div style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    borderRadius: '50%',
+                                    border: '4px solid #fef3c7',
+                                    borderTopColor: '#d97706',
+                                    borderRightColor: '#6d28d9',
+                                    animation: 'doriSearchSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
+                                }} />
+                                <div style={{
+                                    position: 'absolute',
+                                    inset: '10px',
+                                    borderRadius: '50%',
+                                    border: '3px solid transparent',
+                                    borderBottomColor: '#f59e0b',
+                                    borderLeftColor: '#8b5cf6',
+                                    animation: 'doriSearchSpinRev 1.2s linear infinite'
+                                }} />
+                                <div style={{
+                                    width: '12px',
+                                    height: '12px',
+                                    borderRadius: '50%',
+                                    background: 'linear-gradient(135deg, #f59e0b, #7c3aed)',
+                                    animation: 'doriSearchPulse 1.2s ease-in-out infinite',
+                                    boxShadow: '0 0 10px rgba(217, 119, 6, 0.4)'
+                                }} />
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#1e293b' }}>
+                                    Searching Lot {norm(lotInput) ? `#${norm(lotInput)}` : ''} for Dori PO...
+                                </div>
+                                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '3px' }}>
+                                    Querying cutting sheets, Dori purchase logs &amp; matching shades
+                                </div>
+                            </div>
+                            <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#fef3c7' }}>
+                                <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #d97706, #7c3aed, transparent)', animation: 'doriSearchBar 1.4s infinite ease-in-out' }} />
+                            </div>
+                        </div>
+                    )}
 
                     {/* Quick suggestion chips */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px', alignItems: 'center', marginBottom: '16px' }}>
@@ -5772,9 +5842,76 @@ export function DoriDashboard({
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '100px 20px', background: '#f8fafc', minHeight: '60vh' }}>
-                <div className="Spinner" style={{ width: '40px', height: '40px', border: '4px solid #f3f3f3', borderTop: '4px solid #d97706', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-                <p style={{ marginTop: '16px', color: '#64748b', fontSize: '15px', fontWeight: '500' }}>Loading Dori Purcharge Orders Dashboard data...</p>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '60px 20px',
+                background: 'linear-gradient(180deg, #f8fafc 0%, #fffbeb 100%)',
+                minHeight: '65vh'
+            }}>
+                <style>{`
+                    @keyframes doriLoadSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                    @keyframes doriLoadSpinRev { 0% { transform: rotate(360deg); } 100% { transform: rotate(0deg); } }
+                    @keyframes doriLoadPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
+                    @keyframes doriLoadBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(60%); } 100% { transform: translateX(220%); } }
+                `}</style>
+                <div style={{
+                    position: 'relative',
+                    overflow: 'hidden',
+                    width: '100%',
+                    maxWidth: '420px',
+                    padding: '34px 28px',
+                    borderRadius: '18px',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #fde68a',
+                    boxShadow: '0 14px 36px rgba(217, 119, 6, 0.12)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    gap: '16px'
+                }}>
+                    <div style={{ position: 'relative', width: '68px', height: '68px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{
+                            position: 'absolute',
+                            inset: 0,
+                            borderRadius: '50%',
+                            border: '4px solid #fef3c7',
+                            borderTopColor: '#d97706',
+                            borderRightColor: '#f59e0b',
+                            animation: 'doriLoadSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
+                        }} />
+                        <div style={{
+                            position: 'absolute',
+                            inset: '11px',
+                            borderRadius: '50%',
+                            border: '3px solid transparent',
+                            borderBottomColor: '#b45309',
+                            borderLeftColor: '#fbbf24',
+                            animation: 'doriLoadSpinRev 1.2s linear infinite'
+                        }} />
+                        <div style={{
+                            width: '14px',
+                            height: '14px',
+                            borderRadius: '50%',
+                            background: 'linear-gradient(135deg, #f59e0b, #b45309)',
+                            animation: 'doriLoadPulse 1.2s ease-in-out infinite',
+                            boxShadow: '0 0 10px rgba(217, 119, 6, 0.4)'
+                        }} />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b' }}>
+                            Loading Dori Purchase Orders...
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                            Syncing orders, gate entries &amp; material status
+                        </div>
+                    </div>
+                    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#fef3c7' }}>
+                        <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #d97706, #f59e0b, transparent)', animation: 'doriLoadBar 1.4s infinite ease-in-out' }} />
+                    </div>
+                </div>
             </div>
         );
     }

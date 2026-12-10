@@ -2937,15 +2937,15 @@ export default function MaterialDetailsView({
           <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", fontSize: '12.5px' }}>
             <thead>
               <tr style={{ background: 'linear-gradient(180deg, #fef9c3 0%, #fef3c7 100%)', borderBottom: '2px solid #f59e0b' }}>
-                <th style={{ width: '130px', minWidth: '110px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Item Code</th>
-                <th style={{ width: '65px', minWidth: '55px', padding: '12px 10px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Photo</th>
-                <th style={{ minWidth: '160px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Material Details</th>
-                <th style={{ minWidth: '115px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Brand Name</th>
-                <th style={{ minWidth: '100px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Category</th>
-                <th style={{ minWidth: '160px', padding: '12px 14px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Storage Rack</th>
-                <th style={{ minWidth: '115px', padding: '12px 14px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Stock Quantity</th>
-                <th style={{ minWidth: '100px', padding: '12px 14px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
-                <th className="print-hide" style={{ textAlign: 'right', width: '90px', minWidth: '90px', padding: '12px 14px', color: '#78350f', background: 'transparent', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Actions</th>
+                <th style={{ width: '118px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Item Code</th>
+                <th style={{ width: '58px', padding: '11px 8px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Photo</th>
+                <th style={{ minWidth: '175px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Material Details</th>
+                <th style={{ minWidth: '110px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Brand Name</th>
+                <th style={{ minWidth: '95px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Category</th>
+                <th style={{ minWidth: '150px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Storage Rack</th>
+                <th style={{ width: '115px', padding: '11px 12px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Stock Quantity</th>
+                <th style={{ width: '100px', padding: '11px 10px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Status</th>
+                <th className="print-hide" style={{ textAlign: 'right', width: '92px', padding: '11px 12px', color: '#78350f', background: 'transparent', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -2958,7 +2958,7 @@ export default function MaterialDetailsView({
                   </td>
                 </tr>
               ) : (
-                paginatedMaterials.map((m) => {
+                paginatedMaterials.map((m, rowIdx) => {
                   const numStock = Number(m.stock) || 0;
                   const numThresh = Number(m.threshold) || 50;
                   const isLow = numStock <= numThresh && numStock > 0;
@@ -2969,9 +2969,9 @@ export default function MaterialDetailsView({
 
                   return (
                     <React.Fragment key={m.id}>
-                      <tr style={{ transition: 'background-color 0.15s ease' }}>
+                      <tr style={{ backgroundColor: rowIdx % 2 === 1 ? '#fafbfc' : '#ffffff', borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}>
                         <td
-                          style={{ fontWeight: 'bold', cursor: 'pointer' }}
+                          style={{ padding: '10px 12px', verticalAlign: 'middle', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap' }}
                           onClick={() => setExpandedMaterialId(expandedMaterialId === m.id ? null : m.id)}
                           title="Click to view/print item barcodes"
                         >
@@ -3069,15 +3069,13 @@ export default function MaterialDetailsView({
                             </div>
                           )}
                         </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <strong style={{ display: 'block', fontSize: '12.5px', color: 'var(--text-main)', fontWeight: '700' }}>{m.name}</strong>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '500' }}>Threshold: {m.threshold} {m.unit}</span>
-                            </div>
+                        <td style={{ padding: '10px 12px', verticalAlign: 'middle' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            <strong style={{ display: 'block', fontSize: '12.5px', color: 'var(--text-main)', fontWeight: '700', lineHeight: '1.3' }}>{m.name}</strong>
+                            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '500' }}>Threshold: {m.threshold} {m.unit}</span>
                           </div>
                         </td>
-                        <td style={{ minWidth: '115px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 12px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           {(() => {
                             const brand = getMaterialBrand(m);
                             if (!brand || brand === '—') {
@@ -3105,12 +3103,12 @@ export default function MaterialDetailsView({
                             );
                           })()}
                         </td>
-                        <td>
+                        <td style={{ padding: '10px 12px', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                           <span className="status-badge" style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-main)', border: '1px solid var(--border-color)', fontSize: '11px', fontWeight: '600', padding: '3px 8px', borderRadius: '6px' }}>
                             {m.category || 'Accessory'}
                           </span>
                         </td>
-                        <td style={{ minWidth: '160px', fontSize: '12.5px' }}>
+                        <td style={{ padding: '10px 12px', verticalAlign: 'middle', fontSize: '12.5px' }}>
                           {(() => {
                             const raw = (m.location || 'Main Store').trim().replace(/^[\s,]+|[\s,]+$/g, '');
                             const parts = raw.split(',').map(s => s.trim().replace(/^[\s,]+|[\s,]+$/g, '')).filter(Boolean);
@@ -3143,11 +3141,11 @@ export default function MaterialDetailsView({
                             );
                           })()}
                         </td>
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 12px', verticalAlign: 'middle', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <strong style={{ fontSize: '12.5px', fontWeight: '800', color: isZero ? '#ef4444' : isLow ? '#f59e0b' : 'var(--text-main)' }}>
                             {numStock.toLocaleString()}
                           </strong> <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>{m.unit}</span>
-                          <div className="stock-progress-bar" style={{ width: '84px', height: '5px', borderRadius: '3px', margin: '4px auto 0 auto', backgroundColor: 'var(--bg-secondary)' }}>
+                          <div className="stock-progress-bar" style={{ width: '76px', height: '5px', borderRadius: '3px', margin: '5px auto 0 auto', backgroundColor: 'var(--bg-secondary)' }}>
                             <div
                               className="stock-progress-fill"
                               style={{ width: `${Math.max(5, percentage)}%`, backgroundColor: barColor, borderRadius: '3px', height: '100%' }}
@@ -3155,7 +3153,7 @@ export default function MaterialDetailsView({
                           </div>
                         </td>
 
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 10px', verticalAlign: 'middle', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           {isZero ? (
                             <span className="status-badge" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '11px', fontWeight: '700', padding: '3px 9px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
                               Zero Stock
@@ -3170,7 +3168,7 @@ export default function MaterialDetailsView({
                             </span>
                           )}
                         </td>
-                        <td className="print-hide" style={{ textAlign: 'right' }}>
+                        <td className="print-hide" style={{ padding: '10px 12px', verticalAlign: 'middle', textAlign: 'right' }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
                             <button
                               type="button"

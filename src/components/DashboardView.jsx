@@ -249,7 +249,80 @@ export default function DashboardView({
   };
 
   return (
-    <div className="animate-fade">
+    <div className="animate-fade dash-anim-root">
+      <style>{`
+        @keyframes dashFadeUp {
+          0% { opacity: 0; transform: translateY(14px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes dashArrowFlow {
+          0%, 100% { transform: translateX(0); opacity: 0.65; }
+          50% { transform: translateX(4px); opacity: 1; }
+        }
+        @keyframes dashDonutReveal {
+          0% { opacity: 0; transform: rotate(-120deg) scale(0.86); }
+          100% { opacity: 1; transform: rotate(-90deg) scale(1); }
+        }
+        @keyframes dashPulseNumber {
+          0%, 100% { transform: scale(1); }
+          50% { transform: scale(1.03); }
+        }
+        .dash-anim-root .panel {
+          animation: dashFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+          transition: box-shadow 0.25s ease, transform 0.25s ease;
+        }
+        .dash-anim-root .split-view .panel:nth-child(1) { animation-delay: 0.08s; }
+        .dash-anim-root .split-view .panel:nth-child(2) { animation-delay: 0.16s; }
+        .dash-anim-root .flowchart-step {
+          animation: dashFadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+          transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+        }
+        .dash-anim-root .flowchart-step:nth-of-type(1) { animation-delay: 0.05s; }
+        .dash-anim-root .flowchart-step:nth-of-type(3) { animation-delay: 0.12s; }
+        .dash-anim-root .flowchart-step:nth-of-type(5) { animation-delay: 0.19s; }
+        .dash-anim-root .flowchart-step:nth-of-type(7) { animation-delay: 0.26s; }
+        .dash-anim-root .flowchart-step:nth-of-type(9) { animation-delay: 0.33s; }
+        .dash-anim-root .flowchart-step:hover {
+          transform: translateY(-4px) scale(1.02);
+          box-shadow: 0 10px 24px rgba(2, 132, 199, 0.16);
+        }
+        .dash-anim-root .flowchart-step svg {
+          transition: transform 0.22s ease;
+        }
+        .dash-anim-root .flowchart-step:hover svg {
+          transform: scale(1.14) translateY(-1px);
+        }
+        .dash-anim-root .flowchart-arrow {
+          animation: dashArrowFlow 1.8s ease-in-out infinite;
+        }
+        .dash-anim-root .custom-table tbody tr {
+          transition: background-color 0.18s ease, transform 0.18s ease;
+        }
+        .dash-anim-root .custom-table tbody tr:hover {
+          background-color: rgba(59, 130, 246, 0.05);
+        }
+        .dash-anim-root .dash-donut-svg {
+          animation: dashDonutReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .dash-anim-root .dash-donut-slice {
+          transition: transform 0.22s ease, opacity 0.22s ease;
+          transform-origin: 0 0;
+          cursor: pointer;
+        }
+        .dash-anim-root .dash-donut-slice:hover {
+          transform: scale(1.05);
+          opacity: 0.92;
+        }
+        .dash-anim-root .chart-legend-item {
+          transition: transform 0.18s ease, background-color 0.18s ease;
+          padding: 3px 6px;
+          border-radius: 6px;
+        }
+        .dash-anim-root .chart-legend-item:hover {
+          transform: translateX(3px);
+          background-color: rgba(59, 130, 246, 0.06);
+        }
+      `}</style>
 
 
       {/* Procurement Process Flow */}
@@ -390,7 +463,7 @@ export default function DashboardView({
           </div>
 
           <div className="chart-container-svg">
-            <svg width="220" height="220" viewBox="-1 -1 2 2" style={{ transform: 'rotate(-90deg)' }}>
+            <svg className="dash-donut-svg" width="220" height="220" viewBox="-1 -1 2 2" style={{ transform: 'rotate(-90deg)' }}>
               {categories.map((cat, idx) => {
                 const percent = cat.value / 100;
                 const [startX, startY] = getCoordinatesForPercent(cumulativePercent);
@@ -408,6 +481,7 @@ export default function DashboardView({
                 return (
                   <path
                     key={idx}
+                    className="dash-donut-slice"
                     d={pathData}
                     fill={cat.color}
                     stroke="var(--bg-secondary)"

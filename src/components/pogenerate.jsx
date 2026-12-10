@@ -3878,11 +3878,81 @@ export function PuneetZipForm({ prefilledLotNo = '', setPrefilledLotNo = () => {
                             className="BaseBtn PrimaryBtn"
                             type="submit"
                             disabled={!norm(lotInput) || loading}
-                            style={{ padding: '14px 28px' }}
+                            style={{ padding: '14px 28px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                         >
-                            {loading ? <div className="Spinner"></div> : 'Search'}
+                            {loading ? (
+                                <>
+                                    <div className="Spinner" style={{ width: '16px', height: '16px' }}></div>
+                                    <span>Searching...</span>
+                                </>
+                            ) : 'Search'}
                         </button>
                     </form>
+
+                    {loading && (
+                        <div style={{
+                            width: '100%',
+                            position: 'relative',
+                            overflow: 'hidden',
+                            padding: '22px 20px',
+                            marginBottom: '20px',
+                            borderRadius: '14px',
+                            background: 'linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%)',
+                            border: '1px solid #ddd6fe',
+                            boxShadow: '0 8px 24px rgba(109, 40, 217, 0.10)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            textAlign: 'center',
+                            gap: '12px'
+                        }}>
+                            <style>{`
+                                @keyframes zipSearchSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                                @keyframes zipSearchSpinRev { 0% { transform: rotate(360deg); } 100% { transform: rotate(0deg); } }
+                                @keyframes zipSearchPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
+                                @keyframes zipSearchBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(60%); } 100% { transform: translateX(220%); } }
+                            `}</style>
+                            <div style={{ position: 'relative', width: '58px', height: '58px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <div style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    borderRadius: '50%',
+                                    border: '4px solid #e0e7ff',
+                                    borderTopColor: '#6d28d9',
+                                    borderRightColor: '#3b82f6',
+                                    animation: 'zipSearchSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
+                                }} />
+                                <div style={{
+                                    position: 'absolute',
+                                    inset: '10px',
+                                    borderRadius: '50%',
+                                    border: '3px solid transparent',
+                                    borderBottomColor: '#7c3aed',
+                                    borderLeftColor: '#60a5fa',
+                                    animation: 'zipSearchSpinRev 1.2s linear infinite'
+                                }} />
+                                <div style={{
+                                    width: '12px',
+                                    height: '12px',
+                                    borderRadius: '50%',
+                                    background: 'linear-gradient(135deg, #7c3aed, #3b82f6)',
+                                    animation: 'zipSearchPulse 1.2s ease-in-out infinite',
+                                    boxShadow: '0 0 10px rgba(109, 40, 217, 0.4)'
+                                }} />
+                            </div>
+                            <div>
+                                <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#1e1b4b' }}>
+                                    Searching Lot {norm(lotInput) ? `#${norm(lotInput)}` : ''} for Zip PO...
+                                </div>
+                                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '3px' }}>
+                                    Querying cutting sheets, Zip purchase logs &amp; matching shades
+                                </div>
+                            </div>
+                            <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#ede9fe' }}>
+                                <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #6d28d9, #3b82f6, transparent)', animation: 'zipSearchBar 1.4s infinite ease-in-out' }} />
+                            </div>
+                        </div>
+                    )}
 
                     {/* Quick suggestion chips */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px', alignItems: 'center', marginBottom: '16px' }}>
@@ -5820,9 +5890,76 @@ export function ZipDashboard({
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '100px 20px', background: '#f8fafc', minHeight: '60vh' }}>
-                <div className="Spinner" style={{ width: '40px', height: '40px', border: '4px solid #f3f3f3', borderTop: '4px solid #7c3aed', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-                <p style={{ marginTop: '16px', color: '#64748b', fontSize: '15px', fontWeight: '500' }}>Loading Zip Purcharge Orders Dashboard data...</p>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '60px 20px',
+                background: 'linear-gradient(180deg, #f8fafc 0%, #f5f3ff 100%)',
+                minHeight: '65vh'
+            }}>
+                <style>{`
+                    @keyframes zipLoadSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                    @keyframes zipLoadSpinRev { 0% { transform: rotate(360deg); } 100% { transform: rotate(0deg); } }
+                    @keyframes zipLoadPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
+                    @keyframes zipLoadBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(60%); } 100% { transform: translateX(220%); } }
+                `}</style>
+                <div style={{
+                    position: 'relative',
+                    overflow: 'hidden',
+                    width: '100%',
+                    maxWidth: '420px',
+                    padding: '34px 28px',
+                    borderRadius: '18px',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #ddd6fe',
+                    boxShadow: '0 14px 36px rgba(109, 40, 217, 0.12)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    gap: '16px'
+                }}>
+                    <div style={{ position: 'relative', width: '68px', height: '68px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{
+                            position: 'absolute',
+                            inset: 0,
+                            borderRadius: '50%',
+                            border: '4px solid #ede9fe',
+                            borderTopColor: '#6d28d9',
+                            borderRightColor: '#4f46e5',
+                            animation: 'zipLoadSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
+                        }} />
+                        <div style={{
+                            position: 'absolute',
+                            inset: '11px',
+                            borderRadius: '50%',
+                            border: '3px solid transparent',
+                            borderBottomColor: '#7c3aed',
+                            borderLeftColor: '#60a5fa',
+                            animation: 'zipLoadSpinRev 1.2s linear infinite'
+                        }} />
+                        <div style={{
+                            width: '14px',
+                            height: '14px',
+                            borderRadius: '50%',
+                            background: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
+                            animation: 'zipLoadPulse 1.2s ease-in-out infinite',
+                            boxShadow: '0 0 10px rgba(109, 40, 217, 0.4)'
+                        }} />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e1b4b' }}>
+                            Loading Zip Purchase Orders...
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                            Syncing orders, gate entries &amp; material status
+                        </div>
+                    </div>
+                    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#ede9fe' }}>
+                        <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #6d28d9, #4f46e5, transparent)', animation: 'zipLoadBar 1.4s infinite ease-in-out' }} />
+                    </div>
+                </div>
             </div>
         );
     }
@@ -6002,8 +6139,39 @@ export function ZipDashboard({
                     right: 0,
                     height: '4px',
                     background: 'linear-gradient(90deg, #4c1d95, #6b21a8, #7c3aed, #4c1d95)',
-                    backgroundSize: '200% 100%'
+                    backgroundSize: '200% 100%',
+                    animation: 'zipGradientShift 4s linear infinite'
                 }} />
+                <style>{`
+                    @keyframes zipGradientShift {
+                        0% { background-position: 0% 50%; }
+                        100% { background-position: 200% 50%; }
+                    }
+                    @keyframes zipSliderSweep {
+                        0%, 100% { left: 18%; }
+                        50% { left: 78%; }
+                    }
+                    @keyframes zipClosedWidth {
+                        0%, 100% { width: 18%; }
+                        50% { width: 78%; }
+                    }
+                    @keyframes zipPullTilt {
+                        0%, 100% { transform: translate(-50%, -50%) rotate(-8deg); }
+                        50% { transform: translate(-50%, -50%) rotate(8deg); }
+                    }
+                    @keyframes zipCardIn {
+                        0% { opacity: 0; transform: translateY(10px); }
+                        100% { opacity: 1; transform: translateY(0); }
+                    }
+                    .zip-stat-card-anim {
+                        animation: zipCardIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+                        transition: transform 0.2s ease, box-shadow 0.2s ease;
+                    }
+                    .zip-stat-card-anim:hover {
+                        transform: translateY(-3px);
+                        box-shadow: 0 10px 24px rgba(88, 28, 135, 0.12) !important;
+                    }
+                `}</style>
 
                 {/* Top Row: Title, Icon, Subtitle & Tab Switcher */}
                 <div style={{
@@ -6095,8 +6263,86 @@ export function ZipDashboard({
                     </div>
                 </div>
 
-                {/* Soft Divider */}
-                <div style={{ height: '1px', background: '#ede9fe', width: '100%' }} />
+                {/* Animated Jacket Zipper Divider Track */}
+                <div style={{
+                    position: 'relative',
+                    height: '26px',
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    overflow: 'hidden',
+                    borderRadius: '8px',
+                    background: 'linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%)',
+                    border: '1px solid #e2e8f0'
+                }}>
+                    {/* Open Zipper Teeth (Right / Unzipped Side - Top & Bottom separated teeth) */}
+                    <div style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        padding: '3px 12px',
+                        pointerEvents: 'none'
+                    }}>
+                        <div style={{
+                            height: '5px',
+                            width: '100%',
+                            backgroundImage: 'repeating-linear-gradient(90deg, #94a3b8 0px, #94a3b8 5px, transparent 5px, transparent 10px)',
+                            opacity: 0.75
+                        }} />
+                        <div style={{
+                            height: '5px',
+                            width: '100%',
+                            backgroundImage: 'repeating-linear-gradient(90deg, transparent 0px, transparent 5px, #94a3b8 5px, #94a3b8 10px)',
+                            opacity: 0.75
+                        }} />
+                    </div>
+
+                    {/* Closed Zipper Seam (Left / Zipped Side - Interlocking purple-indigo track) */}
+                    <div style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        background: 'linear-gradient(90deg, #ede9fe 0%, #f5f3ff 100%)',
+                        borderRight: '2px solid #7c3aed',
+                        animation: 'zipClosedWidth 5.5s ease-in-out infinite',
+                        display: 'flex',
+                        alignItems: 'center',
+                        overflow: 'hidden',
+                        pointerEvents: 'none'
+                    }}>
+                        <div style={{
+                            width: '100%',
+                            height: '8px',
+                            margin: '0 8px',
+                            backgroundImage: 'repeating-linear-gradient(90deg, #6d28d9 0px, #6d28d9 4px, #c4b5fd 4px, #c4b5fd 8px)',
+                            borderRadius: '3px',
+                            opacity: 0.9
+                        }} />
+                    </div>
+
+                    {/* Moving Jacket Zipper Slider & Pull Tab */}
+                    <div style={{
+                        position: 'absolute',
+                        top: '50%',
+                        animation: 'zipSliderSweep 5.5s ease-in-out infinite, zipPullTilt 5.5s ease-in-out infinite',
+                        zIndex: 3,
+                        pointerEvents: 'none',
+                        display: 'flex',
+                        alignItems: 'center'
+                    }}>
+                        <svg width="34" height="22" viewBox="0 0 34 22" fill="none">
+                            {/* Zipper Slider Body */}
+                            <rect x="2" y="4" width="14" height="14" rx="3.5" fill="#4c1d95" stroke="#ddd6fe" strokeWidth="1.2" />
+                            <circle cx="9" cy="11" r="2.2" fill="#fbbf24" />
+                            {/* Pull Tab */}
+                            <path d="M14 8.5H28.5C30.4 8.5 32 9.8 32 11C32 12.2 30.4 13.5 28.5 13.5H14V8.5Z" fill="#f59e0b" stroke="#fef3c7" strokeWidth="1" />
+                            <rect x="24" y="10" width="4.5" height="2" rx="1" fill="#78350f" />
+                        </svg>
+                    </div>
+                </div>
 
                 {/* Bottom Row: Actions Bar */}
                 <div style={{

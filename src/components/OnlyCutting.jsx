@@ -634,9 +634,148 @@ export default function OnlyCutting({
         </div>
 
         {loading ? (
-          <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 12px auto' }} />
-            <p>Loading cutting schedule grid...</p>
+          <div style={{ padding: '18px 20px' }}>
+            <style>{`
+              @keyframes ocShimmer {
+                0% { background-position: -400px 0; }
+                100% { background-position: 400px 0; }
+              }
+              @keyframes ocProgress {
+                0% { transform: translateX(-100%); }
+                50% { transform: translateX(60%); }
+                100% { transform: translateX(220%); }
+              }
+              .oc-skel {
+                background: linear-gradient(90deg, rgba(148, 163, 184, 0.14) 25%, rgba(59, 130, 246, 0.16) 50%, rgba(148, 163, 184, 0.14) 75%);
+                background-size: 800px 100%;
+                animation: ocShimmer 1.5s infinite linear;
+                border-radius: 6px;
+              }
+            `}</style>
+
+            {/* Professional Sync Status Banner */}
+            <div style={{
+              position: 'relative',
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px',
+              padding: '14px 18px',
+              marginBottom: '16px',
+              borderRadius: '10px',
+              border: '1px solid rgba(59, 130, 246, 0.22)',
+              background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(14, 165, 233, 0.04))'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '9px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                  color: '#2563eb',
+                  flexShrink: 0
+                }}>
+                  <RefreshCw size={18} className="animate-spin" />
+                </div>
+                <div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.3 }}>
+                    Loading Cutting Schedule Grid...
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Syncing un-designed cutting lots and batch metrics from MySQL index
+                  </div>
+                </div>
+              </div>
+
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 11px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: '#2563eb',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                border: '1px solid rgba(59, 130, 246, 0.2)'
+              }}>
+                <Database size={12} />
+                Fetching Live Records
+              </div>
+
+              {/* Indeterminate bottom progress bar */}
+              <div style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: '3px',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)'
+              }}>
+                <div style={{
+                  width: '40%',
+                  height: '100%',
+                  background: 'linear-gradient(90deg, transparent, #3b82f6, #0ea5e9, transparent)',
+                  animation: 'ocProgress 1.4s infinite ease-in-out'
+                }} />
+              </div>
+            </div>
+
+            {/* Skeleton Table Matching Cutting Data Grid Columns */}
+            <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-secondary)' }}>
+                    <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-color)', width: '40px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase' }}>#</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '110px' }}>Lot Number</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '135px' }}>Date of Issue / Saved At</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '140px' }}>Party / Client</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '150px' }}>Fabric</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '140px' }}>Garment Type</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '170px' }}>Style</th>
+                    <th style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', textTransform: 'uppercase', minWidth: '150px' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[0, 1, 2, 3, 4, 5, 6].map((rowIdx) => (
+                    <tr key={rowIdx} style={{ borderBottom: rowIdx < 6 ? '1px solid var(--border-color)' : 'none' }}>
+                      <td style={{ padding: '13px 12px', textAlign: 'center' }}>
+                        <div className="oc-skel" style={{ width: '20px', height: '12px', margin: '0 auto' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: rowIdx % 2 === 0 ? '86px' : '74px', height: '22px', borderRadius: '999px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: '105px', height: '13px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: rowIdx % 2 === 0 ? '115px' : '95px', height: '13px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: rowIdx % 3 === 0 ? '130px' : '105px', height: '13px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: '92px', height: '20px', borderRadius: '999px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div className="oc-skel" style={{ width: rowIdx % 2 === 0 ? '145px' : '120px', height: '13px' }} />
+                      </td>
+                      <td style={{ padding: '13px 14px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '6px' }}>
+                          <div className="oc-skel" style={{ width: '68px', height: '26px', borderRadius: '6px' }} />
+                          <div className="oc-skel" style={{ width: '58px', height: '26px', borderRadius: '6px' }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : error ? (
           <div style={{ padding: '30px', textAlign: 'center', color: 'var(--danger)' }}>
