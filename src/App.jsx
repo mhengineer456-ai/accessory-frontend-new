@@ -59,6 +59,7 @@ const POVerificationView = lazy(() => import('./components/POVerificationView'))
 const WarehouseLocationView = lazy(() => import('./components/WarehouseLocationView'));
 const OnlyCutting = lazy(() => import('./components/OnlyCutting'));
 const ElasticIssueView = lazy(() => import('./components/ElasticIssueView'));
+const ZipDoriIssueView = lazy(() => import('./components/ZipDoriIssueView'));
 const ElasticTapeIssueView = lazy(() => import('./components/ElasticTapeIssueView'));
 const ChallanView = lazy(() => import('./components/ChallanView'));
 const WithoutBomMaterialIssueView = lazy(() => import('./components/WithoutBomMaterialIssueView'));
@@ -92,6 +93,7 @@ const hasTabAccess = (tabName, role) => {
       'rgp_without_bom',
       'zip_po',
       'dori_po',
+      'zip_dori_issue',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -141,6 +143,7 @@ const hasTabAccess = (tabName, role) => {
       'rgp_without_bom',
       'zip_po',
       'dori_po',
+      'zip_dori_issue',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -192,6 +195,7 @@ const hasTabAccess = (tabName, role) => {
       'generate_po',
       're_download',
       'combine_hub',
+      'zip_dori_issue',
       'elastic_issue',
       'elastic_po',
       'elastic_tape_issue',
@@ -235,6 +239,7 @@ const TAB_ROUTES = {
   combine_hub: '/combine-hub',
   zip_po: '/zip-po',
   dori_po: '/dori-po',
+  zip_dori_issue: '/zip-dori-issue',
   bone_issue: '/material-issue',
   bone_po: '/material-issue',
   elastic_issue: '/elastic-issue',
@@ -670,6 +675,7 @@ export default function App() {
       rgp_without_bom: 'Create RGP (Without BOM)',
       zip_po: 'Zip Purcharge Orders',
       dori_po: 'Dori Purcharge Orders',
+      zip_dori_issue: 'Zip & Dori Issue',
       bone_issue: 'Material Issue',
       bone_po: 'Material Issue',
       elastic_issue: 'Elastic Issue',
@@ -1090,8 +1096,8 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
 
-    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'lot_costing', 'zip_po', 'dori_po', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
-    const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue']);
+    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'lot_costing', 'zip_po', 'dori_po', 'zip_dori_issue', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
+    const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue', 'zip_dori_issue']);
     const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
     const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
     const ISSUE_TABS = new Set(['dashboard', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
@@ -2458,7 +2464,7 @@ export default function App() {
             {currentUser?.role === 'Admin' && (
               <>
                 <li
-                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'generate_po', 'history', 'scanner_logs', 'scanner_details', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
+                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'zip_dori_issue', 'generate_po', 'history', 'scanner_logs', 'scanner_details', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
                   onClick={() => {
                     if (isSidebarCollapsed) {
                       setIsSidebarCollapsed(false);
@@ -2503,6 +2509,9 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'dori_po' ? 'active' : ''}`} onClick={() => { handleTabClick('dori_po'); setPrefilledPoType('dori'); }} title="Dori Purcharge Orders">
                       <span className="sidebar-text">Dori Purcharge Orders</span>
+                    </li>
+                    <li className={`sidebar-subitem ${activeTab === 'zip_dori_issue' ? 'active' : ''}`} onClick={() => handleTabClick('zip_dori_issue')} title="Zip & Dori Issue">
+                      <span className="sidebar-text">Zip &amp; Dori Issue</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => { handleTabClick('elastic_issue'); }} title="Elastic Issue">
                       <span className="sidebar-text">Elastic Issue</span>
@@ -2730,6 +2739,10 @@ export default function App() {
                   <FileText size={18} />
                   <span className="sidebar-text">Dori Purcharge Orders</span>
                 </li>
+                <li className={`sidebar-item ${activeTab === 'zip_dori_issue' ? 'active' : ''}`} onClick={() => handleTabClick('zip_dori_issue')} title="Zip & Dori Issue">
+                  <Package size={18} />
+                  <span className="sidebar-text">Zip &amp; Dori Issue</span>
+                </li>
                 <li className={`sidebar-item ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => { handleTabClick('elastic_issue'); }} title="Elastic Issue">
                   <Sliders size={18} />
                   <span className="sidebar-text">Elastic Issue</span>
@@ -2809,6 +2822,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => handleTabClick('elastic_issue')} title="Elastic Issue">
                   <Sliders size={18} />
                   <span className="sidebar-text">Elastic Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'zip_dori_issue' ? 'active' : ''}`} onClick={() => handleTabClick('zip_dori_issue')} title="Zip & Dori Issue">
+                  <Package size={18} />
+                  <span className="sidebar-text">Zip &amp; Dori Issue</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'challan' ? 'active' : ''}`} onClick={() => handleTabClick('challan')} title="Component Challan">
                   <FileSpreadsheet size={18} />
@@ -3024,6 +3041,7 @@ export default function App() {
                 {activeTab === 'rgp' && 'Returnable Gate Pass'}
                 {activeTab === 'zip_po' && 'Zip Purcharge Orders'}
                 {activeTab === 'dori_po' && 'Dori Purcharge Orders'}
+                {activeTab === 'zip_dori_issue' && 'Zip & Dori Issue'}
                 {(activeTab === 'elastic_issue' || activeTab === 'elastic_po') && 'Elastic Issue'}
                 {activeTab === 'elastic_tape_issue' && 'Elastic & Tape Issue'}
                 {activeTab === 'challan' && 'Component Issue Challan'}
@@ -3624,6 +3642,10 @@ export default function App() {
 
               {activeTab === 'dori_po' && (
                 <PuneetZip prefilledLotNo={prefilledLotNo} setPrefilledLotNo={setPrefilledLotNo} initialTab="dori" />
+              )}
+
+              {activeTab === 'zip_dori_issue' && (
+                <ZipDoriIssueView currentUser={currentUser} />
               )}
 
               {(activeTab === 'elastic_issue' || activeTab === 'elastic_po' || activeTab === 'elastic_tape_issue') && (

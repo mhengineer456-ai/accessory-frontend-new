@@ -1,5 +1,6 @@
 import { getBackendUrl } from '../utils/api';
 import { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Database, Search, Clock, ArrowLeftRight,
@@ -832,7 +833,7 @@ export default function WarehouseLocationView({
     const compatibleLocs = locations.filter(l => isYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
     const otherLoc = compatibleLocs.find(l => l.code !== srcCode) || locations.find(l => l.code !== srcCode);
     setTransferTargetLoc(otherLoc ? otherLoc.code : '');
-
+    setIsDrawerOpen(false);
     setIsTransferModalOpen(true);
   };
 
@@ -2656,8 +2657,7 @@ export default function WarehouseLocationView({
       </AnimatePresence>
 
       {/* ── Quick Stock Transfer Modal (High z-index 20000) ────────────────── */}
-      <AnimatePresence>
-        {isTransferModalOpen && (() => {
+      {isTransferModalOpen && (() => {
           const currentSourceObj = locations.find(l => l.code === transferSourceLoc) ||
             locations.find(l => l.code.toLowerCase().trim() === (transferSourceLoc || '').toLowerCase().trim()) ||
             locations.find(l => isLocMatch(l.code, transferSourceLoc));
@@ -2685,50 +2685,53 @@ export default function WarehouseLocationView({
           // Strictly separate Yarn Store destinations from Main Store / Hall destinations
           const destinationSlots = locations.filter(l => isYarn ? l.warehouse === 'Yarn Store' : l.warehouse !== 'Yarn Store');
 
-          return (
+          return createPortal(
             <div
-              className="modal-overlay"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsTransferModalOpen(false);
+              }}
               style={{
-                zIndex: 20000,
-                backgroundColor: 'rgba(15, 23, 42, 0.75)',
+                zIndex: 999999,
+                backgroundColor: 'rgba(15, 23, 42, 0.72)',
                 backdropFilter: 'blur(6px)',
                 WebkitBackdropFilter: 'blur(6px)',
                 position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                overflowY: 'auto',
+                inset: 0,
                 display: 'flex',
-                alignItems: 'flex-start',
+                alignItems: 'center',
                 justifyContent: 'center',
-                padding: '20px 14px'
+                padding: '16px'
               }}
             >
               <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                className="modal-content"
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
                 style={{
                   maxWidth: '560px',
                   width: '100%',
-                  margin: 'auto',
-                  marginTop: '10px',
-                  marginBottom: '30px',
+                  maxHeight: 'calc(100vh - 32px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
                   borderRadius: '18px',
-                  padding: '18px 22px',
                   backgroundColor: '#ffffff',
                   color: '#0f172a',
                   boxShadow: '0 25px 60px -10px rgba(0,0,0,0.5)',
                   border: '1px solid #e2e8f0',
-                  position: 'relative',
-                  zIndex: 20001,
-                  overflow: 'visible'
+                  position: 'relative'
                 }}
               >
-                {/* Modal Header */}
-                <div className="modal-header" style={{ paddingBottom: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                {/* Sticky Modal Header */}
+                <div style={{
+                  flexShrink: 0,
+                  padding: '16px 22px',
+                  borderBottom: '1px solid #e2e8f0',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  backgroundColor: '#ffffff'
+                }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div style={{
                       width: '36px',
@@ -2744,7 +2747,7 @@ export default function WarehouseLocationView({
                       <ArrowLeftRight size={18} color="#ffffff" />
                     </div>
                     <div>
-                      <h3 className="modal-title" style={{ fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+                      <h3 style={{ fontSize: '17px', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
                         Transfer Material Stock
                       </h3>
                       <div style={{ fontSize: '11px', color: '#64748b', marginTop: '1px' }}>
@@ -2762,7 +2765,22 @@ export default function WarehouseLocationView({
                   </button>
                 </div>
 
-                <form onSubmit={handleQuickTransferSubmit} style={{ marginTop: '10px' }}>
+                <form
+                  onSubmit={handleQuickTransferSubmit}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: '1 1 auto',
+                    minHeight: 0,
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div style={{
+                    flex: '1 1 auto',
+                    overflowY: 'auto',
+                    padding: '16px 22px',
+                    WebkitOverflowScrolling: 'touch'
+                  }}>
                   {transferError && (
                     <div style={{
                       padding: '8px 12px',
@@ -3222,9 +3240,18 @@ export default function WarehouseLocationView({
                       required
                     />
                   </div>
+                  </div>
 
-                  {/* Action Buttons */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
+                  {/* Pinned Modal Footer */}
+                  <div style={{
+                    flexShrink: 0,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderTop: '1px solid #e2e8f0',
+                    padding: '12px 22px',
+                    backgroundColor: '#f8fafc'
+                  }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -3281,10 +3308,10 @@ export default function WarehouseLocationView({
                   </div>
                 </form>
               </motion.div>
-            </div>
+            </div>,
+            document.body
           );
         })()}
-      </AnimatePresence>
 
       {/* ── High-Tech Side Action Drawer ─────────────────────────────────── */}
       <AnimatePresence>
@@ -3727,6 +3754,7 @@ export default function WarehouseLocationView({
 
                   {/* Transfer Stock */}
                   <button
+                    type="button"
                     onClick={() => handleOpenTransferModal(selectedLocation)}
                     style={{
                       display: 'flex',

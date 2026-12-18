@@ -14,7 +14,10 @@ import {
   RefreshCw,
   Boxes,
   TrendingDown,
-  Info
+  Info,
+  Plus,
+  Trash2,
+  Sparkles
 } from 'lucide-react';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import { getBackendUrl } from '../utils/api';
@@ -46,6 +49,24 @@ export default function BomAllotmentView({
   const [selectedMaterialId, setSelectedMaterialId] = useState(null);
   const [elasticIssueLogs, setElasticIssueLogs] = useState([]);
   const [extraIssueLogs, setExtraIssueLogs] = useState([]);
+  const [viewMode, setViewMode] = useState('materials'); // 'materials' | 'special_lot'
+  const [specialLotName, setSpecialLotName] = useState('Special Lot #01');
+  const [specialLotPieces, setSpecialLotPieces] = useState('500');
+  const [specialLotItems, setSpecialLotItems] = useState([]);
+  const [addMatId, setAddMatId] = useState('');
+  const [addQtyPerPc, setAddQtyPerPc] = useState('1');
+  const [lotSearchInput, setLotSearchInput] = useState('');
+  const [selectedSourceDesignId, setSelectedSourceDesignId] = useState('');
+  const [expandedOtherLots, setExpandedOtherLots] = useState({});
+  const [savedSpecialLots, setSavedSpecialLots] = useState(() => {
+    try {
+      const raw = localStorage.getItem('bom_special_lot_plans');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const isDarkMode = false;
 
   const fetchAuxiliaryIssues = useCallback(() => {
@@ -246,31 +267,33 @@ export default function BomAllotmentView({
     return results;
   }, [designs, materials, issuedLotMaterialKeys]);
 
-  // Unique categories for filter
+  // Unique categories for filter (case-insensitive deduplication)
   const categories = useMemo(() => {
-    const set = new Set();
+    const map = new Map();
     materialAllotments.forEach(m => {
-      if (m.isInActiveBoms && m.category) set.add(m.category);
+      if (m.isInActiveBoms && m.category) {
+        const raw = String(m.category).trim();
+        if (!raw) return;
+        const key = raw.toLowerCase();
+        if (!map.has(key)) {
+          const formatted = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+          map.set(key, formatted);
+        }
+      }
     });
-    return ['All', ...Array.from(set).sort()];
+    return ['All', ...Array.from(map.values()).sort()];
   }, [materialAllotments]);
 
-  // Filtered list of materials
-  const filteredMaterials = useMemo(() => {
+  // Materials matching active BOMs + Category + Search (used for accurate status pill counts)
+  const baseFilteredMaterials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const selCatLower = selectedCategory.toLowerCase();
 
     return materialAllotments.filter(item => {
-      // Must be used in at least one BOM
       if (!item.isInActiveBoms) return false;
-
-      // Category filter
-      if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
-
-      // Status filter
-      if (filterStatus === 'shortage' && !item.hasShortage) return false;
-      if (filterStatus === 'sufficient' && item.hasShortage) return false;
-
-      // Search query
+      if (selectedCategory !== 'All' && String(item.category || '').trim().toLowerCase() !== selCatLower) {
+        return false;
+      }
       if (!q) return true;
       const matchName = (item.name || '').toLowerCase().includes(q);
       const matchCode = (item.itemCode || '').toLowerCase().includes(q);
@@ -279,22 +302,29 @@ export default function BomAllotmentView({
         b.designId.toLowerCase().includes(q) ||
         b.componentName.toLowerCase().includes(q)
       );
-
       return matchName || matchCode || matchCat || matchBoms;
     });
-  }, [materialAllotments, searchQuery, selectedCategory, filterStatus]);
+  }, [materialAllotments, searchQuery, selectedCategory]);
 
-  // Current active material for detailed display
+  // Filtered list of materials (Category + Search + Status)
+  const filteredMaterials = useMemo(() => {
+    return baseFilteredMaterials.filter(item => {
+      if (filterStatus === 'shortage' && !item.hasShortage) return false;
+      if (filterStatus === 'sufficient' && item.hasShortage) return false;
+      return true;
+    });
+  }, [baseFilteredMaterials, filterStatus]);
+
+  // Current active material for detailed display (always stays within filteredMaterials)
   const activeItem = useMemo(() => {
     if (selectedMaterialId) {
-      const found = materialAllotments.find(m => String(m.materialId) === String(selectedMaterialId));
+      const found = filteredMaterials.find(m => String(m.materialId) === String(selectedMaterialId));
       if (found) return found;
     }
-    // Default to first filtered item with shortage, or first filtered item
     const shortageItem = filteredMaterials.find(m => m.hasShortage);
     if (shortageItem) return shortageItem;
     return filteredMaterials[0] || null;
-  }, [materialAllotments, selectedMaterialId, filteredMaterials]);
+  }, [selectedMaterialId, filteredMaterials]);
 
   // KPI Summary Statistics
   const kpiStats = useMemo(() => {
@@ -332,6 +362,221 @@ export default function BomAllotmentView({
     }
   };
 
+  // Helper: safely extract active BOM components from design.bom (or fallback to design.components)
+  const getDesignBomComponents = useCallback((design) => {
+    if (!design) return [];
+    let bom = design.bom;
+    if (typeof bom === 'string') {
+      try { bom = JSON.parse(bom); } catch (_) { bom = []; }
+    }
+    if (Array.isArray(bom) && bom.length > 0) {
+      return bom.filter(item => item && String(item.status || 'yes').trim().toLowerCase() === 'yes');
+    }
+    if (Array.isArray(design.components) && design.components.length > 0) {
+      return design.components;
+    }
+    return [];
+  }, []);
+
+  const filteredDesignLots = useMemo(() => {
+    const q = lotSearchInput.trim().toLowerCase();
+    const list = Array.isArray(designs) ? designs : [];
+    if (!q) return list;
+    return list.filter(d => {
+      const idStr = String(d.id || '').toLowerCase();
+      const lot2Str = String(d.lotNo2 || '').toLowerCase();
+      const styleStr = String(d.style || '').toLowerCase();
+      const catStr = String(d.category || '').toLowerCase();
+      const brandStr = String(d.brand || '').toLowerCase();
+      return idStr.includes(q) || lot2Str.includes(q) || styleStr.includes(q) || catStr.includes(q) || brandStr.includes(q);
+    });
+  }, [designs, lotSearchInput]);
+
+  const selectedSourceDesign = useMemo(() => {
+    if (!selectedSourceDesignId) return null;
+    return (designs || []).find(d => String(d.id) === String(selectedSourceDesignId)) || null;
+  }, [designs, selectedSourceDesignId]);
+
+  // Load ALL BOM components from a searched/selected design lot into Special Lot Planner
+  const handleCopyBomFromDesign = async (designId) => {
+    if (!designId) {
+      setSelectedSourceDesignId('');
+      return;
+    }
+    const d = (designs || []).find(item => String(item.id) === String(designId));
+    if (!d) return;
+
+    setSelectedSourceDesignId(String(d.id));
+    setSpecialLotName(`Lot #${d.id}${d.style ? ` — ${d.style}` : (d.category ? ` — ${d.category}` : '')}`);
+    const comps = getDesignBomComponents(d);
+    const mapped = [];
+
+    comps.forEach((comp, cIdx) => {
+      let mat = null;
+      if (comp.materialId) {
+        mat = materials.find(m => String(m.id) === String(comp.materialId));
+      }
+      if (!mat && comp.materialCode) {
+        mat = materials.find(m => String(m.itemCode || m.stCode || '').toLowerCase() === String(comp.materialCode).toLowerCase());
+      }
+      if (!mat && (comp.materialName || comp.description || comp.name)) {
+        const targetN = String(comp.materialName || comp.description || comp.name).trim().toLowerCase();
+        mat = materials.find(m => String(m.name || '').trim().toLowerCase() === targetN);
+      }
+
+      const qtyVal = parseFloat(comp.detail ?? comp.quantity ?? comp.qtyPerPiece ?? 1) || 1;
+      const compLabel = comp.name || comp.componentName || `Component ${cIdx + 1}`;
+      if (mat) {
+        mapped.push({
+          rowKey: `${d.id}-${cIdx}-${mat.id}`,
+          materialId: String(mat.id),
+          componentName: compLabel,
+          qtyPerPc: qtyVal,
+          isUnmapped: false
+        });
+      } else {
+        mapped.push({
+          rowKey: `unmapped-${d.id}-${cIdx}`,
+          materialId: `unmapped-${d.id}-${cIdx}`,
+          componentName: compLabel,
+          materialName: comp.description || comp.materialName || compLabel || 'Unmapped Material',
+          unit: comp.unit || 'pcs',
+          qtyPerPc: qtyVal,
+          isUnmapped: true
+        });
+      }
+    });
+
+    setSpecialLotItems(mapped);
+
+    let pcs = Number(d.quantity || d.targetPieces || d.cuttingQty || 0);
+    if (!pcs || pcs <= 0) {
+      try {
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(d.id)}`);
+        if (res.ok) {
+          const cData = await res.json();
+          const cQty = Number(cData?.header?.Cutting_Qty || cData?.totalPcs || 0);
+          if (cQty > 0) pcs = cQty;
+        }
+      } catch { /* ignore */ }
+    }
+    if (pcs > 0) {
+      setSpecialLotPieces(String(pcs));
+    }
+  };
+
+  const handleAddMaterialToSpecialLot = () => {
+    if (!addMatId) return;
+    const qty = Math.max(0.01, Number(addQtyPerPc) || 1);
+    setSpecialLotItems(prev => {
+      if (prev.some(x => String(x.materialId) === String(addMatId) && !x.componentName)) {
+        return prev.map(x => (String(x.materialId) === String(addMatId) && !x.componentName) ? { ...x, qtyPerPc: qty } : x);
+      }
+      return [...prev, { rowKey: `manual-${addMatId}-${Date.now()}`, materialId: String(addMatId), qtyPerPc: qty }];
+    });
+    setAddMatId('');
+    setAddQtyPerPc('1');
+  };
+
+  const handleSaveSpecialLotPlan = () => {
+    if (!specialLotName.trim() || specialLotItems.length === 0) return;
+    const plan = {
+      id: Date.now(),
+      name: specialLotName.trim(),
+      pieces: Number(specialLotPieces) || 0,
+      items: specialLotItems,
+      savedAt: new Date().toLocaleDateString('en-GB')
+    };
+    const updated = [plan, ...savedSpecialLots.filter(p => p.name.toLowerCase() !== plan.name.toLowerCase())].slice(0, 15);
+    setSavedSpecialLots(updated);
+    try {
+      localStorage.setItem('bom_special_lot_plans', JSON.stringify(updated));
+    } catch { /* ignore */ }
+  };
+
+  // Live Cross-Lot & Future Readiness Calculation for Special Lot
+  const specialLotAnalysis = useMemo(() => {
+    const targetPcs = Math.max(0, Number(specialLotPieces) || 0);
+    return specialLotItems.map((entry, idx) => {
+      const rowKey = entry.rowKey || `${entry.materialId}-${idx}`;
+      if (entry.isUnmapped) {
+        const specialNeed = Math.ceil(targetPcs * (Number(entry.qtyPerPc) || 1));
+        return {
+          rowKey,
+          materialId: entry.materialId,
+          qtyPerPc: entry.qtyPerPc,
+          name: entry.materialName || entry.componentName || 'Unmapped Material',
+          componentName: entry.componentName || '',
+          itemCode: 'UNMAPPED',
+          category: 'Not in Stock',
+          unit: entry.unit || 'pcs',
+          physicalStock: 0,
+          existingBomDemand: 0,
+          otherLots: [],
+          freeStockAfterExisting: 0,
+          specialNeed,
+          futureShortage: specialNeed,
+          futureSurplus: 0,
+          isReady: false,
+          isUnmapped: true,
+          allotObj: {
+            materialId: entry.materialId,
+            name: entry.materialName || entry.componentName,
+            itemCode: 'UNMAPPED',
+            category: 'Unmapped',
+            unit: entry.unit || 'pcs',
+            totalShortage: specialNeed
+          }
+        };
+      }
+
+      const allot = materialAllotments.find(m => String(m.materialId) === String(entry.materialId));
+      const rawMat = materials.find(m => String(m.id) === String(entry.materialId));
+      const name = allot?.name || rawMat?.name || 'Material';
+      const itemCode = allot?.itemCode || rawMat?.itemCode || '-';
+      const category = allot?.category || rawMat?.category || '-';
+      const unit = allot?.unit || rawMat?.unit || 'pcs';
+      const physicalStock = allot ? allot.physicalStock : (Number(rawMat?.stock) || 0);
+      const rawOtherLots = allot ? allot.bomBreakdown : [];
+      const otherLots = selectedSourceDesignId
+        ? rawOtherLots.filter(ol => String(ol.designId) !== String(selectedSourceDesignId))
+        : rawOtherLots;
+      const otherLotsDemand = otherLots.reduce((sum, ol) => sum + (Number(ol.requiredPieces) || 0), 0);
+      const freeStockAfterExisting = Math.max(0, physicalStock - otherLotsDemand);
+      const specialNeed = Math.ceil(targetPcs * (Number(entry.qtyPerPc) || 1));
+      const futureShortage = Math.max(0, specialNeed - freeStockAfterExisting);
+      const futureSurplus = Math.max(0, freeStockAfterExisting - specialNeed);
+
+      return {
+        rowKey,
+        materialId: entry.materialId,
+        qtyPerPc: entry.qtyPerPc,
+        name,
+        componentName: entry.componentName || '',
+        itemCode,
+        category,
+        unit,
+        physicalStock,
+        existingBomDemand: otherLotsDemand,
+        otherLots,
+        freeStockAfterExisting,
+        specialNeed,
+        futureShortage,
+        futureSurplus,
+        isReady: futureShortage <= 0,
+        isUnmapped: false,
+        allotObj: allot || {
+          materialId: entry.materialId,
+          name,
+          itemCode,
+          category,
+          unit,
+          totalShortage: futureShortage
+        }
+      };
+    });
+  }, [specialLotItems, specialLotPieces, materialAllotments, materials, selectedSourceDesignId]);
+
   // Export CSV of Allotment Report
   const handleExportCsv = () => {
     const headers = ['Material Code', 'Material Name', 'Category', 'Physical Stock', 'Total Required', 'Total Allotted', 'Shortage', 'BOM Lots Included'];
@@ -358,14 +603,14 @@ export default function BomAllotmentView({
 
   // Styles based on Dark / Light Mode
   const theme = {
-    bg: isDarkMode ? '#090d16' : '#f8fafc',
+    bg: isDarkMode ? '#090d16' : '#f4f9ff',
     cardBg: isDarkMode ? '#0f172a' : '#ffffff',
-    cardBorder: isDarkMode ? '#1e293b' : '#e2e8f0',
-    tableBg: isDarkMode ? '#0a0f1d' : '#f1f5f9',
-    textMain: isDarkMode ? '#f8fafc' : '#0f172a',
-    textMuted: isDarkMode ? '#94a3b8' : '#64748b',
-    border: isDarkMode ? '#334155' : '#cbd5e1',
-    headerBg: isDarkMode ? '#1e293b' : '#e2e8f0'
+    cardBorder: isDarkMode ? '#1e293b' : '#BDDDFC',
+    tableBg: isDarkMode ? '#0a0f1d' : '#f4f9ff',
+    textMain: isDarkMode ? '#f8fafc' : '#0f2942',
+    textMuted: isDarkMode ? '#94a3b8' : '#3b5978',
+    border: isDarkMode ? '#334155' : '#88BDF2',
+    headerBg: isDarkMode ? '#1e293b' : '#BDDDFC'
   };
 
   return (
@@ -387,33 +632,120 @@ export default function BomAllotmentView({
         flexWrap: 'wrap',
         gap: '16px',
         marginBottom: '20px',
-        paddingBottom: '16px',
-        borderBottom: `1px solid ${theme.cardBorder}`
+        padding: '18px 22px',
+        borderRadius: '16px',
+        background: isDarkMode ? '#0f172a' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+        border: `1.5px solid ${theme.border}`,
+        boxShadow: isDarkMode ? '0 4px 16px rgba(0,0,0,0.3)' : '0 6px 20px rgba(136, 189, 242, 0.28)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <style>{`
+            @keyframes bomCubeSpin3d {
+              0%   { transform: rotateX(-24deg) rotateY(0deg); }
+              50%  { transform: rotateX(24deg) rotateY(180deg); }
+              100% { transform: rotateX(-24deg) rotateY(360deg); }
+            }
+            .bom-cube-scene {
+              width: 22px;
+              height: 22px;
+              perspective: 120px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+            }
+            .bom-cube-3d {
+              width: 18px;
+              height: 18px;
+              position: relative;
+              transform-style: preserve-3d;
+              animation: bomCubeSpin3d 6s linear infinite;
+            }
+            .bom-cube-face {
+              position: absolute;
+              width: 18px;
+              height: 18px;
+              border: 1.5px solid #0f2942;
+              border-radius: 2px;
+              backface-visibility: visible;
+            }
+          `}</style>
           <div style={{
-            width: '44px',
-            height: '44px',
+            width: '48px',
+            height: '48px',
             borderRadius: '12px',
-            backgroundColor: '#0284c7',
+            backgroundColor: isDarkMode ? '#1e293b' : '#ffffff',
+            border: `1.5px solid ${theme.border}`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#ffffff',
-            boxShadow: '0 4px 12px rgba(2, 132, 199, 0.35)'
+            boxShadow: '0 4px 12px rgba(15, 41, 66, 0.10)'
           }}>
-            <Boxes size={24} />
+            <div className="bom-cube-scene">
+              <div className="bom-cube-3d">
+                <div className="bom-cube-face" style={{ transform: 'translateZ(9px)', backgroundColor: 'rgba(189, 221, 252, 0.92)' }} />
+                <div className="bom-cube-face" style={{ transform: 'rotateY(180deg) translateZ(9px)', backgroundColor: 'rgba(136, 189, 242, 0.92)' }} />
+                <div className="bom-cube-face" style={{ transform: 'rotateY(90deg) translateZ(9px)', backgroundColor: 'rgba(136, 189, 242, 0.88)' }} />
+                <div className="bom-cube-face" style={{ transform: 'rotateY(-90deg) translateZ(9px)', backgroundColor: 'rgba(189, 221, 252, 0.88)' }} />
+                <div className="bom-cube-face" style={{ transform: 'rotateX(90deg) translateZ(9px)', backgroundColor: '#BDDDFC' }} />
+                <div className="bom-cube-face" style={{ transform: 'rotateX(-90deg) translateZ(9px)', backgroundColor: '#88BDF2' }} />
+              </div>
+            </div>
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '800', letterSpacing: '-0.02em', color: theme.textMain }}>
-              BOM Stock Allotment &amp; Requirement Engine
-            </h1>
+              <h1 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '-0.02em', color: theme.textMain }}>
+                BOM Stock Allotment &amp; Requirement Engine
+              </h1>
 
           </div>
         </div>
 
         {/* Action Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{
+            display: 'inline-flex',
+            backgroundColor: isDarkMode ? '#1e293b' : '#ffffff',
+            borderRadius: '10px',
+            padding: '3px',
+            border: `1px solid ${theme.border}`
+          }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('materials')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: '700',
+                background: viewMode === 'materials' ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)' : 'transparent',
+                color: viewMode === 'materials' ? '#0f2942' : theme.textMuted
+              }}
+            >
+              Material Allotment
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('special_lot')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: '700',
+                background: viewMode === 'special_lot' ? '#0f2942' : 'transparent',
+                color: viewMode === 'special_lot' ? '#ffffff' : theme.textMuted
+              }}
+            >
+              <Sparkles size={13} />
+              Plan Special / Future Lot
+            </button>
+          </div>
+
           {onRefreshData && (
             <button
               type="button"
@@ -483,7 +815,545 @@ export default function BomAllotmentView({
       </div>
 
       {/* ───────────────────────────────────────────────────────────── */}
-      {/* KPI METRIC CARDS                                              */}
+      {/* SPECIAL / FUTURE LOT PLANNER MODE                             */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {viewMode === 'special_lot' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {/* Plan Setup Card */}
+          <div style={{
+            backgroundColor: theme.cardBg,
+            border: `1.5px solid ${theme.border}`,
+            borderRadius: '16px',
+            padding: '20px 22px',
+            boxShadow: '0 6px 20px rgba(136, 189, 242, 0.16)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: theme.textMain }}>
+                  Search &amp; Check Lot BOM Detail &amp; Stock Availability
+                </h2>
+                <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '2px' }}>
+                  Search and select any lot to inspect all mapped BOM components, required pieces, current stock, and other lots covering that stock
+                </div>
+              </div>
+              {specialLotItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSaveSpecialLotPlan}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '9px',
+                    border: '1px solid #88BDF2',
+                    background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+                    color: '#0f2942',
+                    fontSize: '12.5px',
+                    fontWeight: '800',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Save Future Plan
+                </button>
+              )}
+            </div>
+
+            {/* Step 1: Single Search Bar + Selective Lot */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1.4fr) minmax(240px, 1fr) 160px', gap: '12px', marginBottom: '12px', alignItems: 'end' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, marginBottom: '5px' }}>
+                  1. Search Lot No., Style, or Category
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: theme.textMuted }} />
+                  <input
+                    type="text"
+                    value={lotSearchInput}
+                    onChange={(e) => setLotSearchInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && filteredDesignLots.length > 0) {
+                        e.preventDefault();
+                        handleCopyBomFromDesign(filteredDesignLots[0].id);
+                      }
+                    }}
+                    placeholder="Type Lot No (e.g. 62115, 61353), Style, or Category..."
+                    style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '10px', border: `1.5px solid ${theme.border}`, backgroundColor: '#f4f9ff', color: theme.textMain, fontSize: '13px', fontWeight: '700', boxSizing: 'border-box', outline: 'none' }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, marginBottom: '5px' }}>
+                  2. Select Lot from List ({filteredDesignLots.length})
+                </label>
+                <select
+                  value={selectedSourceDesignId}
+                  onChange={(e) => handleCopyBomFromDesign(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', border: `1.5px solid ${theme.border}`, backgroundColor: '#ffffff', color: theme.textMain, fontSize: '13px', fontWeight: '600', boxSizing: 'border-box', outline: 'none' }}
+                >
+                  <option value="">
+                    {lotSearchInput.trim()
+                      ? `-- Select from ${filteredDesignLots.length} matching lot(s) --`
+                      : '-- Choose Any Lot to Check Detail --'}
+                  </option>
+                  {filteredDesignLots.map(d => {
+                    const compCount = getDesignBomComponents(d).length;
+                    const pcsCount = Number(d.quantity || 0);
+                    return (
+                      <option key={d.id} value={d.id}>
+                        Lot #{d.id} — {d.style || d.category || d.name} ({compCount} comps{pcsCount > 0 ? ` • ${pcsCount} pcs` : ''})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, marginBottom: '5px' }}>
+                  Lot Pieces (Qty)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={specialLotPieces}
+                  onChange={(e) => setSpecialLotPieces(e.target.value)}
+                  placeholder="e.g. 500"
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', border: `1.5px solid ${theme.border}`, backgroundColor: '#f4f9ff', color: theme.textMain, fontSize: '13px', fontWeight: '800', boxSizing: 'border-box', outline: 'none' }}
+                />
+              </div>
+            </div>
+
+            {/* Matching Lot Clickable Pills when searching */}
+            {lotSearchInput.trim() && (
+              <div style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                backgroundColor: '#f4f9ff',
+                border: '1px solid #BDDDFC',
+                marginBottom: '12px'
+              }}>
+                {filteredDesignLots.length === 0 ? (
+                  <div style={{ fontSize: '12px', fontWeight: '700', color: '#dc2626' }}>
+                    No lot found matching &ldquo;{lotSearchInput.trim()}&rdquo;.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                    <span style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, marginRight: '4px' }}>
+                      Click lot to view detail:
+                    </span>
+                    {filteredDesignLots.slice(0, 12).map(d => {
+                      const compCount = getDesignBomComponents(d).length;
+                      const pcsCount = Number(d.quantity || 0);
+                      const isSelected = String(selectedSourceDesignId) === String(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => handleCopyBomFromDesign(d.id)}
+                          style={{
+                            padding: '5px 11px',
+                            borderRadius: '999px',
+                            border: isSelected ? '1.5px solid #0f2942' : '1px solid #88BDF2',
+                            backgroundColor: isSelected ? '#0f2942' : '#ffffff',
+                            color: isSelected ? '#ffffff' : '#0f2942',
+                            fontSize: '11.5px',
+                            fontWeight: '700',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Lot #{d.id} • {d.style || d.category || 'Design'} ({compCount} comps{pcsCount > 0 ? ` • ${pcsCount} pcs` : ''})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Add Individual Material Row */}
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '10px',
+              alignItems: 'flex-end',
+              padding: '12px 14px',
+              borderRadius: '12px',
+              backgroundColor: '#f4f9ff',
+              border: '1px solid #BDDDFC'
+            }}>
+              <div style={{ flex: '1 1 280px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: theme.textMuted, marginBottom: '4px' }}>
+                  Add Material to Check
+                </label>
+                <select
+                  value={addMatId}
+                  onChange={(e) => setAddMatId(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#ffffff', color: theme.textMain, fontSize: '13px', fontWeight: '600' }}
+                >
+                  <option value="">-- Select Material from Inventory --</option>
+                  {(materials || []).map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} [{m.itemCode || m.id}] ({m.category || 'Material'}) — Stock: {Number(m.stock || 0).toLocaleString()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ width: '130px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: theme.textMuted, marginBottom: '4px' }}>
+                  Qty Per Piece
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  value={addQtyPerPc}
+                  onChange={(e) => setAddQtyPerPc(e.target.value)}
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: '#ffffff', color: theme.textMain, fontSize: '13px', fontWeight: '700', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddMaterialToSpecialLot}
+                disabled={!addMatId}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '9px 16px',
+                  borderRadius: '9px',
+                  border: '1px solid #0f2942',
+                  backgroundColor: addMatId ? '#0f2942' : '#94a3b8',
+                  color: '#ffffff',
+                  fontSize: '12.5px',
+                  fontWeight: '700',
+                  cursor: addMatId ? 'pointer' : 'not-allowed'
+                }}
+              >
+                <Plus size={15} />
+                Add Material
+              </button>
+            </div>
+
+            {/* Saved Special Lot Plans Pills */}
+            {savedSpecialLots.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginTop: '12px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted }}>Saved Future Plans:</span>
+                {savedSpecialLots.map(plan => (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => {
+                      setSpecialLotName(plan.name);
+                      setSpecialLotPieces(String(plan.pieces || 0));
+                      setSpecialLotItems(plan.items || []);
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      border: '1px solid #88BDF2',
+                      backgroundColor: '#eef6ff',
+                      color: '#0f2942',
+                      fontSize: '11.5px',
+                      fontWeight: '700',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {plan.name} ({plan.pieces} Pcs • {plan.items?.length || 0} mats)
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Cross-Lot Material Usage & Future Readiness Table */}
+          <div style={{
+            backgroundColor: theme.cardBg,
+            border: `1.5px solid ${theme.border}`,
+            borderRadius: '18px',
+            padding: '20px 22px',
+            boxShadow: '0 8px 24px rgba(136, 189, 242, 0.16)'
+          }}>
+            <style>{`
+              .lot-check-row { transition: background-color 0.15s ease; }
+              .lot-check-row:hover { background-color: #eef6ff !important; }
+            `}</style>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#0f2942',
+                  border: '1px solid #88BDF2'
+                }}>
+                  <Layers size={18} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '15.5px', fontWeight: '800', color: theme.textMain }}>
+                    Lot BOM Detail &amp; Stock Comparison — &ldquo;{specialLotName}&rdquo;
+                  </div>
+                  <div style={{ fontSize: '12px', color: theme.textMuted }}>
+                    Target Quantity: <strong style={{ color: '#0f2942' }}>{Number(specialLotPieces || 0).toLocaleString()} PCS</strong>
+                  </div>
+                </div>
+              </div>
+              {specialLotAnalysis.length > 0 && (
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '12px',
+                  fontWeight: '800',
+                  backgroundColor: specialLotAnalysis.some(x => !x.isReady) ? '#fef2f2' : '#ecfdf5',
+                  color: specialLotAnalysis.some(x => !x.isReady) ? '#dc2626' : '#047857',
+                  border: specialLotAnalysis.some(x => !x.isReady) ? '1px solid #fecaca' : '1px solid #a7f3d0'
+                }}>
+                  {specialLotAnalysis.filter(x => !x.isReady).length === 0 ? (
+                    <><CheckCircle2 size={14} /> All Materials Ready for Production</>
+                  ) : (
+                    <><AlertTriangle size={14} /> {specialLotAnalysis.filter(x => !x.isReady).length} Material(s) Need PO Before Production</>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {selectedSourceDesign && (() => {
+              const totalComps = specialLotAnalysis.length;
+              const readyComps = specialLotAnalysis.filter(x => x.isReady).length;
+              const shortComps = specialLotAnalysis.filter(x => !x.isReady && !x.isUnmapped).length;
+              const unmappedComps = specialLotAnalysis.filter(x => x.isUnmapped).length;
+              const readyPct = totalComps > 0 ? Math.round((readyComps / totalComps) * 100) : 0;
+              return (
+                <div style={{
+                  padding: '14px 16px',
+                  marginBottom: '16px',
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, #f4f9ff 0%, #e8f3ff 100%)',
+                  border: '1.5px solid #BDDDFC'
+                }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: theme.textMain }}>
+                      <span style={{ padding: '3px 10px', borderRadius: '8px', backgroundColor: '#0f2942', color: '#ffffff', fontWeight: '800', fontSize: '12px' }}>
+                        Lot #{selectedSourceDesign.id}
+                      </span>
+                      {selectedSourceDesign.lotNo2 && (
+                        <span style={{ padding: '3px 8px', borderRadius: '8px', backgroundColor: '#ffffff', border: '1px solid #BDDDFC', color: theme.textMuted, fontWeight: '700', fontSize: '11.5px' }}>
+                          {selectedSourceDesign.lotNo2}
+                        </span>
+                      )}
+                      <span style={{ fontWeight: '800', color: '#0f2942' }}>
+                        {selectedSourceDesign.style || selectedSourceDesign.category || 'Garment'}
+                      </span>
+                      {selectedSourceDesign.brand && (
+                        <span style={{ color: theme.textMuted, fontWeight: '600' }}>• {selectedSourceDesign.brand}</span>
+                      )}
+                      <span style={{
+                        padding: '2px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: '800',
+                        backgroundColor: String(selectedSourceDesign.status || '').toLowerCase() === 'approved' ? '#ecfdf5' : '#fffbeb',
+                        color: String(selectedSourceDesign.status || '').toLowerCase() === 'approved' ? '#047857' : '#b45309',
+                        border: String(selectedSourceDesign.status || '').toLowerCase() === 'approved' ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                      }}>
+                        {selectedSourceDesign.status || 'Pending'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '11.5px', fontWeight: '800', color: '#0f2942' }}>
+                      Readiness: {readyPct}% ({readyComps}/{totalComps} Ready)
+                    </div>
+                  </div>
+
+                  {/* 4 Mini KPI Stat Cards */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ backgroundColor: '#ffffff', border: '1px solid #BDDDFC', borderRadius: '10px', padding: '8px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase' }}>Total Components</div>
+                      <div style={{ fontSize: '18px', fontWeight: '900', color: '#0f2942', marginTop: '2px' }}>{totalComps}</div>
+                    </div>
+                    <div style={{ backgroundColor: '#ffffff', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '8px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: '700', color: '#047857', textTransform: 'uppercase' }}>Available Stock</div>
+                      <div style={{ fontSize: '18px', fontWeight: '900', color: '#047857', marginTop: '2px' }}>{readyComps}</div>
+                    </div>
+                    <div style={{ backgroundColor: '#ffffff', border: shortComps > 0 ? '1px solid #fecaca' : '1px solid #BDDDFC', borderRadius: '10px', padding: '8px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: '700', color: shortComps > 0 ? '#dc2626' : theme.textMuted, textTransform: 'uppercase' }}>Stock Short</div>
+                      <div style={{ fontSize: '18px', fontWeight: '900', color: shortComps > 0 ? '#dc2626' : '#0f2942', marginTop: '2px' }}>{shortComps}</div>
+                    </div>
+                    <div style={{ backgroundColor: '#ffffff', border: unmappedComps > 0 ? '1px solid #fde68a' : '1px solid #BDDDFC', borderRadius: '10px', padding: '8px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: '700', color: unmappedComps > 0 ? '#b45309' : theme.textMuted, textTransform: 'uppercase' }}>Not Mapped</div>
+                      <div style={{ fontSize: '18px', fontWeight: '900', color: unmappedComps > 0 ? '#b45309' : '#0f2942', marginTop: '2px' }}>{unmappedComps}</div>
+                    </div>
+                  </div>
+
+                  {/* Readiness Progress Bar */}
+                  <div style={{ height: '6px', borderRadius: '999px', backgroundColor: '#dbeafe', overflow: 'hidden' }}>
+                    <div style={{
+                      width: `${readyPct}%`,
+                      height: '100%',
+                      borderRadius: '999px',
+                      background: readyPct === 100 ? 'linear-gradient(90deg, #10b981, #059669)' : 'linear-gradient(90deg, #3b82f6, #1d4ed8)',
+                      transition: 'width 0.3s ease'
+                    }} />
+                  </div>
+                </div>
+              );
+            })()}
+
+            {specialLotAnalysis.length === 0 ? (
+              <div style={{ padding: '36px 20px', textAlign: 'center', color: theme.textMuted, border: '1.5px dashed #BDDDFC', borderRadius: '12px', backgroundColor: '#f8fbff' }}>
+                Search and select a lot above (or add materials manually) to compare all mapped BOM components, stock, and shared lots.
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1.5px solid #BDDDFC' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)', color: '#0f2942', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      <th style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>Component / Mapped Material</th>
+                      <th style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>In Stock</th>
+                      <th style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>Other Lots Covering Stock</th>
+                      <th style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>Free Stock Left</th>
+                      <th style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>Pieces Required</th>
+                      <th style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>Availability</th>
+                      <th style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {specialLotAnalysis.map((row, idx) => {
+                      const isExpanded = !!expandedOtherLots[row.rowKey];
+                      const visibleOtherLots = isExpanded ? row.otherLots : row.otherLots.slice(0, 4);
+                      const hiddenCount = Math.max(0, row.otherLots.length - visibleOtherLots.length);
+                      const unitUpper = String(row.unit || 'PCS').toUpperCase();
+                      const coverPct = row.specialNeed > 0
+                        ? Math.min(100, Math.round((row.freeStockAfterExisting / row.specialNeed) * 100))
+                        : 100;
+                      return (
+                      <tr key={row.rowKey} className="lot-check-row" style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: row.isUnmapped ? '#fffdf5' : (idx % 2 === 0 ? '#ffffff' : '#f8fbff') }}>
+                        <td style={{ padding: '12px 14px', minWidth: '220px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                            {row.componentName && (
+                              <span style={{ padding: '2px 8px', borderRadius: '6px', backgroundColor: '#dbeafe', border: '1px solid #88BDF2', color: '#0f2942', fontSize: '10.5px', fontWeight: '800', whiteSpace: 'nowrap', textTransform: 'uppercase' }}>
+                                {row.componentName}
+                              </span>
+                            )}
+                            <span style={{ padding: '2px 7px', borderRadius: '6px', backgroundColor: row.isUnmapped ? '#fef3c7' : '#f1f5f9', border: row.isUnmapped ? '1px solid #fde68a' : '1px solid #cbd5e1', color: row.isUnmapped ? '#b45309' : '#334155', fontSize: '10.5px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                              {row.itemCode}
+                            </span>
+                            <span style={{ fontSize: '10.5px', fontWeight: '700', color: theme.textMuted, whiteSpace: 'nowrap' }}>
+                              {row.qtyPerPc}/pc
+                            </span>
+                          </div>
+                          <div style={{ fontWeight: '800', color: theme.textMain, fontSize: '13px' }}>{row.name}</div>
+                          <div style={{ fontSize: '11px', color: theme.textMuted, marginTop: '1px' }}>{row.category}</div>
+                        </td>
+                        <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '700', whiteSpace: 'nowrap', color: theme.textMain }}>
+                          {row.physicalStock.toLocaleString()} {unitUpper}
+                        </td>
+                        <td style={{ padding: '12px 14px', minWidth: '240px' }}>
+                          {row.otherLots.length === 0 ? (
+                            <span style={{ fontSize: '12px', color: '#047857', fontWeight: '600', whiteSpace: 'nowrap' }}>0 {unitUpper} (No other pending lot)</span>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              <span style={{ fontSize: '12px', fontWeight: '800', color: '#b45309' }}>
+                                {row.existingBomDemand.toLocaleString()} {unitUpper} covered by {row.otherLots.length} lot(s)
+                              </span>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                                {visibleOtherLots.map((ol, i) => (
+                                  <span key={i} style={{ padding: '2px 8px', borderRadius: '6px', backgroundColor: '#eef6ff', border: '1px solid #BDDDFC', fontSize: '11px', fontWeight: '700', color: '#0f2942', whiteSpace: 'nowrap' }}>
+                                    Lot #{ol.designId} ({ol.requiredPieces.toLocaleString()})
+                                  </span>
+                                ))}
+                                {hiddenCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedOtherLots(prev => ({ ...prev, [row.rowKey]: true }))}
+                                    style={{ padding: '2px 8px', borderRadius: '6px', backgroundColor: '#BDDDFC', border: '1px solid #88BDF2', fontSize: '11px', fontWeight: '800', color: '#0f2942', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  >
+                                    +{hiddenCount} more
+                                  </button>
+                                )}
+                                {isExpanded && row.otherLots.length > 4 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedOtherLots(prev => ({ ...prev, [row.rowKey]: false }))}
+                                    style={{ padding: '2px 8px', borderRadius: '6px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', fontSize: '11px', fontWeight: '700', color: '#475569', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  >
+                                    Show less
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '800', color: row.freeStockAfterExisting > 0 ? '#1d4ed8' : '#64748b' }}>
+                            {row.freeStockAfterExisting.toLocaleString()} {unitUpper}
+                          </div>
+                          {!row.isUnmapped && (
+                            <div style={{ width: '74px', height: '4px', borderRadius: '999px', backgroundColor: '#e2e8f0', marginLeft: 'auto', marginTop: '4px', overflow: 'hidden' }}>
+                              <div style={{
+                                width: `${coverPct}%`,
+                                height: '100%',
+                                backgroundColor: row.isReady ? '#10b981' : (coverPct > 0 ? '#f59e0b' : '#ef4444')
+                              }} />
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '800', color: theme.textMain, whiteSpace: 'nowrap' }}>
+                          {row.specialNeed.toLocaleString()} {unitUpper}
+                        </td>
+                        <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                          {row.isUnmapped ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '999px', backgroundColor: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', fontSize: '11.5px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              ⚠ Not Mapped
+                            </span>
+                          ) : row.isReady ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '999px', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', fontSize: '11.5px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              ✓ Available (+{row.futureSurplus.toLocaleString()} {unitUpper})
+                            </span>
+                          ) : (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '999px', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', fontSize: '11.5px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                              ⚠ Short (-{row.futureShortage.toLocaleString()} {unitUpper})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          {!row.isReady && (
+                            <button
+                              type="button"
+                              onClick={() => handleCreatePoForMaterial({ ...row.allotObj, totalShortage: row.futureShortage })}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '6px 11px', marginRight: '6px', borderRadius: '8px', border: 'none', background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: '#ffffff', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', boxShadow: '0 2px 6px rgba(239, 68, 68, 0.25)' }}
+                            >
+                              <ShoppingCart size={12} />
+                              Create PO
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSpecialLotItems(prev => prev.filter(x => (x.rowKey || x.materialId) !== (row.rowKey || row.materialId)))}
+                            style={{ padding: '6px 8px', borderRadius: '8px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#dc2626', cursor: 'pointer', verticalAlign: 'middle' }}
+                            title="Remove material"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* ───────────────────────────────────────────────────────────── */}
+          {/* KPI METRIC CARDS                                              */}
       {/* ───────────────────────────────────────────────────────────── */}
       <div style={{
         display: 'grid',
@@ -494,713 +1364,754 @@ export default function BomAllotmentView({
         {/* Card 1: Active BOM Materials */}
         <div style={{
           backgroundColor: theme.cardBg,
-          border: `1px solid ${theme.cardBorder}`,
+          border: `1.5px solid ${theme.cardBorder}`,
           borderRadius: '12px',
           padding: '14px 18px',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Active BOM Materials
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
-            {kpiStats.totalActiveCount} Items
-          </div>
-
-        </div>
-
-        {/* Card 2: Materials with Shortage */}
-        <div style={{
-          backgroundColor: theme.cardBg,
-          border: kpiStats.shortageCount > 0 ? '1.5px solid #ef4444' : `1px solid ${theme.cardBorder}`,
-          borderRadius: '12px',
-          padding: '14px 18px',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '700', color: kpiStats.shortageCount > 0 ? '#ef4444' : theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Materials with Shortage
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: '900', color: kpiStats.shortageCount > 0 ? '#ef4444' : '#10b981', marginTop: '6px' }}>
-            {kpiStats.shortageCount} Materials
-          </div>
-
-        </div>
-      </div>
-
-      {/* ───────────────────────────────────────────────────────────── */}
-      {/* FILTER BAR                                                    */}
-      {/* ───────────────────────────────────────────────────────────── */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px',
-        marginBottom: '20px',
-        backgroundColor: theme.cardBg,
-        padding: '12px 16px',
-        borderRadius: '12px',
-        border: `1px solid ${theme.cardBorder}`
-      }}>
-        {/* Search Input */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
-          <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: theme.textMuted }} />
-          <input
-            type="text"
-            placeholder="Search Material Name, Code (e.g. ST00079), BOM Lot #, or Component..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '9px 12px 9px 38px',
-              borderRadius: '8px',
-              border: `1px solid ${theme.border}`,
-              backgroundColor: isDarkMode ? '#0a0f1d' : '#f8fafc',
-              color: theme.textMain,
-              fontSize: '13px',
-              outline: 'none',
-              boxSizing: 'border-box'
-            }}
-          />
-        </div>
-
-        {/* Category Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12px', fontWeight: '700', color: theme.textMuted, marginRight: '4px' }}>
-            Category:
-          </span>
-          {categories.map(cat => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '6px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                border: selectedCategory === cat ? '1px solid #0284c7' : `1px solid ${theme.border}`,
-                backgroundColor: selectedCategory === cat ? '#0284c7' : isDarkMode ? '#1e293b' : '#f1f5f9',
-                color: selectedCategory === cat ? '#ffffff' : theme.textMuted,
-                cursor: 'pointer'
-              }}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        {/* Shortage Filter Toggle */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <button
-            type="button"
-            onClick={() => setFilterStatus('all')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: '700',
-              border: filterStatus === 'all' ? '1px solid #6366f1' : `1px solid ${theme.border}`,
-              backgroundColor: filterStatus === 'all' ? '#6366f1' : isDarkMode ? '#1e293b' : '#f1f5f9',
-              color: filterStatus === 'all' ? '#ffffff' : theme.textMuted,
-              cursor: 'pointer'
-            }}
-          >
-            All ({filteredMaterials.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterStatus('shortage')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: '700',
-              border: filterStatus === 'shortage' ? '1px solid #ef4444' : `1px solid ${theme.border}`,
-              backgroundColor: filterStatus === 'shortage' ? '#ef4444' : isDarkMode ? '#1e293b' : '#f1f5f9',
-              color: filterStatus === 'shortage' ? '#ffffff' : '#ef4444',
-              cursor: 'pointer'
-            }}
-          >
-            ⚠️ Shortages Only ({materialAllotments.filter(m => m.isInActiveBoms && m.hasShortage).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterStatus('sufficient')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              fontSize: '11.5px',
-              fontWeight: '700',
-              border: filterStatus === 'sufficient' ? '1px solid #10b981' : `1px solid ${theme.border}`,
-              backgroundColor: filterStatus === 'sufficient' ? '#10b981' : isDarkMode ? '#1e293b' : '#f1f5f9',
-              color: filterStatus === 'sufficient' ? '#ffffff' : '#10b981',
-              cursor: 'pointer'
-            }}
-          >
-            ✓ Sufficient ({materialAllotments.filter(m => m.isInActiveBoms && !m.hasShortage).length})
-          </button>
-        </div>
-      </div>
-
-      {/* ───────────────────────────────────────────────────────────── */}
-      {/* MAIN TWO-COLUMN SPLIT LAYOUT                                  */}
-      {/* Left: Material Quick Selector Cards                           */}
-      {/* Right: Detailed Allotment Card (Matches User's Reference UI)  */}
-      {/* ───────────────────────────────────────────────────────────── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(300px, 360px) 1fr',
-        gap: '20px',
-        alignItems: 'start'
-      }}>
-        {/* LEFT COLUMN: LIST OF MATERIALS */}
-        <div style={{
           display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          maxHeight: 'calc(100vh - 280px)',
-          overflowY: 'auto',
-          paddingRight: '4px'
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          boxShadow: isDarkMode ? '0 2px 8px rgba(0,0,0,0.2)' : '0 3px 12px rgba(136, 189, 242, 0.16)'
         }}>
-          {filteredMaterials.length === 0 ? (
-            <div style={{
-              backgroundColor: theme.cardBg,
-              border: `1px dashed ${theme.border}`,
-              borderRadius: '12px',
-              padding: '30px 20px',
-              textAlign: 'center',
-              color: theme.textMuted
-            }}>
-              <AlertTriangle size={32} style={{ color: '#f59e0b', marginBottom: '8px' }} />
-              <div style={{ fontWeight: '700', fontSize: '14px', color: theme.textMain }}>
-                No Materials Found
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Active BOM Materials
               </div>
-              <div style={{ fontSize: '12.5px', marginTop: '4px' }}>
-                No active BOM materials match your search or filter.
+              <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
+                {kpiStats.totalActiveCount} Items
               </div>
             </div>
-          ) : (
-            filteredMaterials.map(item => {
-              const isSelected = activeItem && String(activeItem.materialId) === String(item.materialId);
+            <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: 'linear-gradient(180deg, #BDDDFC 0%, #88BDF2 100%)' }} />
+          </div>
 
-              return (
-                <div
-                  key={item.materialId}
-                  onClick={() => setSelectedMaterialId(item.materialId)}
+          {/* Card 2: Materials with Shortage */}
+          <div style={{
+            backgroundColor: theme.cardBg,
+            border: kpiStats.shortageCount > 0 ? '1.5px solid #ef4444' : `1.5px solid ${theme.cardBorder}`,
+            borderRadius: '12px',
+            padding: '14px 18px',
+          display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            boxShadow: isDarkMode ? '0 2px 8px rgba(0,0,0,0.2)' : '0 3px 12px rgba(136, 189, 242, 0.16)'
+          }}>
+              <div>
+                <div style={{ fontSize: '11.5px', fontWeight: '700', color: kpiStats.shortageCount > 0 ? '#ef4444' : theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Materials with Shortage
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: '900', color: kpiStats.shortageCount > 0 ? '#ef4444' : '#10b981', marginTop: '6px' }}>
+                  {kpiStats.shortageCount} Materials
+                </div>
+              </div>
+              <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: kpiStats.shortageCount > 0 ? '#fecaca' : 'linear-gradient(180deg, #BDDDFC 0%, #88BDF2 100%)' }} />
+            </div>
+          </div>
+
+          {/* ───────────────────────────────────────────────────────────── */}
+          {/* FILTER BAR                                                    */}
+          {/* ───────────────────────────────────────────────────────────── */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+            marginBottom: '20px',
+            backgroundColor: theme.cardBg,
+            padding: '12px 16px',
+            borderRadius: '12px',
+            border: `1px solid ${theme.cardBorder}`
+          }}>
+            {/* Search Input */}
+            <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: theme.textMuted }} />
+              <input
+                type="text"
+                placeholder="Search Material Name, Code (e.g. ST00079), BOM Lot #, or Component..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '9px 12px 9px 38px',
+                  borderRadius: '8px',
+                  border: `1px solid ${theme.border}`,
+                  backgroundColor: isDarkMode ? '#0a0f1d' : '#f8fafc',
+                  color: theme.textMain,
+                  fontSize: '13px',
+                  outline: 'none',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+
+            {/* Category Pills */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '12px', fontWeight: '700', color: theme.textMuted, marginRight: '4px' }}>
+                Category:
+              </span>
+              {categories.map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
                   style={{
-                    backgroundColor: isSelected ? (isDarkMode ? '#1e293b' : '#e0f2fe') : theme.cardBg,
-                    border: isSelected ? '2px solid #0284c7' : `1px solid ${theme.cardBorder}`,
-                    borderRadius: '12px',
-                    padding: '12px 14px',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                    boxShadow: isSelected ? '0 4px 12px rgba(2, 132, 199, 0.2)' : 'none',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px'
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    border: selectedCategory === cat ? '1.5px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                    background: selectedCategory === cat
+                      ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)'
+                      : (isDarkMode ? '#1e293b' : '#f4f9ff'),
+                    color: selectedCategory === cat ? '#0f2942' : theme.textMuted,
+                    cursor: 'pointer'
                   }}
                 >
-                  {/* Top line: Name + Status */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{
-                        fontSize: '13.5px',
-                        fontWeight: '800',
-                        color: theme.textMain,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
-                      }}>
-                        {item.name} {item.color && item.color !== 'Default' ? `(${item.color})` : ''}
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Shortage Filter Toggle */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => setFilterStatus('all')}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  border: filterStatus === 'all' ? '1.5px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                  background: filterStatus === 'all'
+                    ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)'
+                    : (isDarkMode ? '#1e293b' : '#f4f9ff'),
+                  color: filterStatus === 'all' ? '#0f2942' : theme.textMuted,
+                  cursor: 'pointer'
+                }}
+              >
+                All ({baseFilteredMaterials.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterStatus('shortage')}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  border: filterStatus === 'shortage' ? '1px solid #ef4444' : `1px solid ${theme.border}`,
+                  backgroundColor: filterStatus === 'shortage' ? '#ef4444' : isDarkMode ? '#1e293b' : '#f1f5f9',
+                  color: filterStatus === 'shortage' ? '#ffffff' : '#ef4444',
+                  cursor: 'pointer'
+                }}
+              >
+                ⚠️ Shortages Only ({baseFilteredMaterials.filter(m => m.hasShortage).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterStatus('sufficient')}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  border: filterStatus === 'sufficient' ? '1px solid #10b981' : `1px solid ${theme.border}`,
+                  backgroundColor: filterStatus === 'sufficient' ? '#10b981' : isDarkMode ? '#1e293b' : '#f1f5f9',
+                  color: filterStatus === 'sufficient' ? '#ffffff' : '#10b981',
+                  cursor: 'pointer'
+                }}
+              >
+                ✓ Sufficient ({baseFilteredMaterials.filter(m => !m.hasShortage).length})
+              </button>
+              {(searchQuery || selectedCategory !== 'All' || filterStatus !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('All');
+                    setFilterStatus('all');
+                  }}
+                  style={{
+                    padding: '6px 11px',
+                    borderRadius: '6px',
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    border: `1px solid ${theme.border}`,
+                    backgroundColor: theme.cardBg,
+                    color: theme.textMain,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ───────────────────────────────────────────────────────────── */}
+          {/* MAIN TWO-COLUMN SPLIT LAYOUT                                  */}
+          {/* Left: Material Quick Selector Cards                           */}
+          {/* Right: Detailed Allotment Card (Matches User's Reference UI)  */}
+          {/* ───────────────────────────────────────────────────────────── */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(300px, 360px) 1fr',
+            gap: '20px',
+            alignItems: 'start'
+          }}>
+            {/* LEFT COLUMN: LIST OF MATERIALS */}
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              maxHeight: 'calc(100vh - 280px)',
+              overflowY: 'auto',
+              paddingRight: '4px'
+            }}>
+              {filteredMaterials.length === 0 ? (
+                <div style={{
+                  backgroundColor: theme.cardBg,
+                  border: `1px dashed ${theme.border}`,
+                  borderRadius: '12px',
+                  padding: '30px 20px',
+                  textAlign: 'center',
+                  color: theme.textMuted
+                }}>
+                  <AlertTriangle size={32} style={{ color: '#f59e0b', marginBottom: '8px' }} />
+                  <div style={{ fontWeight: '700', fontSize: '14px', color: theme.textMain }}>
+                    No Materials Found
+                  </div>
+                  <div style={{ fontSize: '12.5px', marginTop: '4px' }}>
+                    No active BOM materials match your search or filter.
+                  </div>
+                </div>
+              ) : (
+                filteredMaterials.map(item => {
+                  const isSelected = activeItem && String(activeItem.materialId) === String(item.materialId);
+
+                  return (
+                    <div
+                      key={item.materialId}
+                      onClick={() => setSelectedMaterialId(item.materialId)}
+                      style={{
+                        background: isSelected
+                          ? (isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #f4f9ff 0%, #BDDDFC 100%)')
+                          : theme.cardBg,
+                        border: isSelected ? '2px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                        borderRadius: '12px',
+                        padding: '12px 14px',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                        boxShadow: isSelected ? '0 4px 14px rgba(136, 189, 242, 0.32)' : '0 2px 6px rgba(136, 189, 242, 0.08)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}
+                    >
+                      {/* Top line: Name + Status */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{
+                            fontSize: '13.5px',
+                            fontWeight: '800',
+                            color: theme.textMain,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            {item.name} {item.color && item.color !== 'Default' ? `(${item.color})` : ''}
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
+                            <span style={{
+                              fontFamily: 'monospace',
+                              fontSize: '10.5px',
+                              fontWeight: '700',
+                              color: isDarkMode ? '#BDDDFC' : '#0f2942',
+                              backgroundColor: isDarkMode ? '#1e293b' : '#BDDDFC',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                          border: '1px solid #88BDF2'
+                            }}>
+                              {item.itemCode}
+                            </span>
+                            <span style={{ fontSize: '11px', color: theme.textMuted }}>
+                              {item.category}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Shortage Pill */}
+                        {item.hasShortage ? (
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            color: '#ef4444',
+                            backgroundColor: isDarkMode ? '#450a0a' : '#fee2e2',
+                            border: '1px solid #f87171',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            -{item.totalShortage.toLocaleString()} Short
+                          </span>
+                        ) : (
+                          <span style={{
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            color: '#10b981',
+                            backgroundColor: isDarkMode ? '#064e3b' : '#dcfce7',
+                            border: '1px solid #86efac',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            ✓ Covered
+                          </span>
+                        )}
                       </div>
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-                        <span style={{
-                          fontFamily: 'monospace',
-                          fontSize: '10.5px',
-                          fontWeight: '700',
-                          color: '#6366f1',
-                          backgroundColor: isDarkMode ? '#1e1b4b' : '#eef2ff',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                          border: '1px solid #c7d2fe'
-                        }}>
-                          {item.itemCode}
-                        </span>
-                        <span style={{ fontSize: '11px', color: theme.textMuted }}>
-                          {item.category}
-                        </span>
+
+                      {/* Stock vs Requirement numbers */}
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontSize: '11.5px',
+                        backgroundColor: isDarkMode ? '#090d16' : '#f1f5f9',
+                        padding: '6px 10px',
+                        borderRadius: '6px'
+                      }}>
+                        <div>
+                          <span style={{ color: theme.textMuted }}>Stock: </span>
+                          <strong style={{ color: theme.textMain }}>{item.physicalStock.toLocaleString()}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: theme.textMuted }}>Req: </span>
+                          <strong style={{ color: item.hasShortage ? '#ef4444' : theme.textMain }}>{item.totalRequired.toLocaleString()}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: theme.textMuted }}>BOMs: </span>
+                          <strong style={{ color: '#0284c7' }}>{item.bomCount}</strong>
+                        </div>
                       </div>
                     </div>
+                  );
+                })
+              )}
+            </div>
 
-                    {/* Shortage Pill */}
-                    {item.hasShortage ? (
-                      <span style={{
-                        fontSize: '11px',
-                        fontWeight: '800',
-                        color: '#ef4444',
-                        backgroundColor: isDarkMode ? '#450a0a' : '#fee2e2',
-                        border: '1px solid #f87171',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        -{item.totalShortage.toLocaleString()} Short
-                      </span>
-                    ) : (
-                      <span style={{
-                        fontSize: '11px',
-                        fontWeight: '800',
-                        color: '#10b981',
-                        backgroundColor: isDarkMode ? '#064e3b' : '#dcfce7',
-                        border: '1px solid #86efac',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        ✓ Covered
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Stock vs Requirement numbers */}
+            {/* RIGHT COLUMN: DETAILED ALLOTMENT CARD (Exact representation from user reference image) */}
+            <div>
+              {activeItem ? (
+                <div style={{
+                  backgroundColor: theme.cardBg,
+                  border: `1.5px solid ${activeItem.hasShortage ? (isDarkMode ? '#7f1d1d' : '#fecaca') : theme.border}`,
+                  borderRadius: '16px',
+                  padding: '28px',
+                  boxShadow: isDarkMode ? '0 8px 30px rgba(0,0,0,0.2)' : '0 8px 28px rgba(136, 189, 242, 0.18)',
+                  position: 'relative'
+                }}>
+                  {/* Component Title & Quick Badges */}
                   <div style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    fontSize: '11.5px',
-                    backgroundColor: isDarkMode ? '#090d16' : '#f1f5f9',
-                    padding: '6px 10px',
-                    borderRadius: '6px'
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                    marginBottom: '24px'
                   }}>
                     <div>
-                      <span style={{ color: theme.textMuted }}>Stock: </span>
-                      <strong style={{ color: theme.textMain }}>{item.physicalStock.toLocaleString()}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: theme.textMuted }}>Req: </span>
-                      <strong style={{ color: item.hasShortage ? '#ef4444' : theme.textMain }}>{item.totalRequired.toLocaleString()}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: theme.textMuted }}>BOMs: </span>
-                      <strong style={{ color: '#0284c7' }}>{item.bomCount}</strong>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* RIGHT COLUMN: DETAILED ALLOTMENT CARD (Exact representation from user reference image) */}
-        <div>
-          {activeItem ? (
-            <div style={{
-              backgroundColor: theme.cardBg,
-              border: `1.5px solid ${activeItem.hasShortage ? (isDarkMode ? '#7f1d1d' : '#fecaca') : theme.cardBorder}`,
-              borderRadius: '16px',
-              padding: '28px',
-              boxShadow: '0 8px 30px rgba(0,0,0,0.2)',
-              position: 'relative'
-            }}>
-              {/* Component Title & Quick Badges */}
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px',
-                marginBottom: '24px'
-              }}>
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Component
-                  </div>
-                  <h2 style={{
-                    margin: '4px 0 0 0',
-                    fontSize: '26px',
-                    fontWeight: '900',
-                    color: theme.textMain,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px'
-                  }}>
-                    <span>{activeItem.name} {activeItem.color && activeItem.color !== 'Default' ? `(${activeItem.color})` : ''}</span>
-                    <span style={{
-                      fontFamily: 'monospace',
-                      fontSize: '13px',
-                      fontWeight: '700',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: '#6366f1',
-                      color: '#ffffff'
-                    }}>
-                      {activeItem.itemCode}
-                    </span>
-                  </h2>
-                  <div style={{ fontSize: '13px', color: theme.textMuted, marginTop: '4px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <span>📁 {activeItem.category}</span>
-                    <span>•</span>
-                    <span>📍 {activeItem.location}</span>
-                  </div>
-                </div>
-
-                {/* Right Action: Create PO button */}
-                {activeItem.hasShortage && (
-                  <button
-                    type="button"
-                    onClick={() => handleCreatePoForMaterial(activeItem)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 18px',
-                      borderRadius: '10px',
-                      backgroundColor: '#ef4444',
-                      color: '#ffffff',
-                      border: 'none',
-                      fontSize: '13.5px',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
-                    }}
-                  >
-                    <ShoppingCart size={16} />
-                    <span>Create Purchase Order (PO)</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Physical Stock vs Total Requirement (Matches Reference Image) */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '24px',
-                marginBottom: '28px',
-                paddingBottom: '24px',
-                borderBottom: `1px solid ${theme.border}`
-              }}>
-                <div>
-                  <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span>Physical stock</span>
-                    <span style={{ fontSize: '11px', backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0', color: '#10b981', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
-                      Untouched (Safe)
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '32px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
-                    {activeItem.physicalStock.toLocaleString()}
-                  </div>
-
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500' }}>
-                    Total planned requirement
-                  </div>
-                  <div style={{
-                    fontSize: '32px',
-                    fontWeight: '900',
-                    color: activeItem.hasShortage ? '#ef4444' : theme.textMain,
-                    marginTop: '6px'
-                  }}>
-                    {activeItem.totalRequired.toLocaleString()}
-                  </div>
-                  <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '2px' }}>
-                    Required across {activeItem.bomCount} BOM design{activeItem.bomCount !== 1 ? 's' : ''} (future plan)
-                  </div>
-                </div>
-              </div>
-
-              {/* BOM-wise stock allotment Table (Matches Reference Image) */}
-              <div style={{ marginBottom: '28px' }}>
-                <h3 style={{
-                  margin: '0 0 14px 0',
-                  fontSize: '16px',
-                  fontWeight: '800',
-                  color: theme.textMain
-                }}>
-                  BOM-wise stock allotment
-                </h3>
-
-                <div style={{
-                  overflowX: 'auto',
-                  border: `1px solid ${theme.border}`,
-                  borderRadius: '10px'
-                }}>
-                  <table style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    fontSize: '13.5px',
-                    textAlign: 'left'
-                  }}>
-                    <thead>
-                      <tr style={{
-                        backgroundColor: theme.headerBg,
-                        borderBottom: `1.5px solid ${theme.border}`,
-                        color: theme.textMuted,
-                        fontSize: '12px',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em'
+                      <div style={{ fontSize: '13px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Component
+                      </div>
+                      <h2 style={{
+                        margin: '4px 0 0 0',
+                        fontSize: '26px',
+                        fontWeight: '900',
+                        color: theme.textMain,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px'
                       }}>
-                        <th style={{ padding: '10px 16px', fontWeight: '700' }}>BOM</th>
-                        <th style={{ padding: '10px 16px', fontWeight: '700' }}>Component Spec</th>
-                        <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>Planned Demand</th>
-                        <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>Virtual Allotment</th>
-                        <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>PO Shortage</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeItem.bomBreakdown.map((row, idx) => {
-                        const segmentColor = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
+                        <span>{activeItem.name} {activeItem.color && activeItem.color !== 'Default' ? `(${activeItem.color})` : ''}</span>
+                        <span style={{
+                          fontFamily: 'monospace',
+                          fontSize: '13px',
+                          fontWeight: '800',
+                          padding: '3px 10px',
+                          borderRadius: '6px',
+                      background: isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+                          color: isDarkMode ? '#BDDDFC' : '#0f2942',
+                          border: '1px solid #88BDF2'
+                        }}>
+                          {activeItem.itemCode}
+                        </span>
+                      </h2>
+                      <div style={{ fontSize: '13px', color: theme.textMuted, marginTop: '4px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <span>📁 {activeItem.category}</span>
+                        <span>•</span>
+                        <span>📍 {activeItem.location}</span>
+                      </div>
+                    </div>
 
-                        return (
-                          <tr
-                            key={idx}
-                            style={{
-                              borderBottom: `1px solid ${theme.cardBorder}`,
-                              backgroundColor: idx % 2 === 0 ? 'transparent' : (isDarkMode ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)')
-                            }}
-                          >
-                            <td style={{ padding: '12px 16px', fontWeight: '800', color: theme.textMain }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{
-                                  width: '10px',
-                                  height: '10px',
-                                  borderRadius: '50%',
-                                  backgroundColor: segmentColor,
-                                  display: 'inline-block'
-                                }} />
-                                <span>Lot #{row.designId}</span>
-                                <span style={{ fontSize: '11px', color: theme.textMuted, fontWeight: 'normal' }}>
-                                  ({row.garmentType})
-                                </span>
-                              </div>
+                    {/* Right Action: Create PO button */}
+                    {activeItem.hasShortage && (
+                      <button
+                        type="button"
+                        onClick={() => handleCreatePoForMaterial(activeItem)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '10px 18px',
+                          borderRadius: '10px',
+                          backgroundColor: '#ef4444',
+                          color: '#ffffff',
+                          border: 'none',
+                          fontSize: '13.5px',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
+                        }}
+                      >
+                        <ShoppingCart size={16} />
+                        <span>Create Purchase Order (PO)</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Physical Stock vs Total Requirement (Matches Reference Image) */}
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '24px',
+                    marginBottom: '28px',
+                    paddingBottom: '24px',
+                    borderBottom: `1px solid ${theme.border}`
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span>Physical stock</span>
+                        <span style={{ fontSize: '11px', backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0', color: '#10b981', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
+                          Untouched (Safe)
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '32px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
+                        {activeItem.physicalStock.toLocaleString()}
+                      </div>
+
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500' }}>
+                        Total planned requirement
+                      </div>
+                      <div style={{
+                        fontSize: '32px',
+                        fontWeight: '900',
+                        color: activeItem.hasShortage ? '#ef4444' : theme.textMain,
+                        marginTop: '6px'
+                      }}>
+                        {activeItem.totalRequired.toLocaleString()}
+                      </div>
+                      <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '2px' }}>
+                        Required across {activeItem.bomCount} BOM design{activeItem.bomCount !== 1 ? 's' : ''} (future plan)
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BOM-wise stock allotment Table (Matches Reference Image) */}
+                  <div style={{ marginBottom: '28px' }}>
+                    <h3 style={{
+                      margin: '0 0 14px 0',
+                      fontSize: '16px',
+                      fontWeight: '800',
+                      color: theme.textMain
+                    }}>
+                      BOM-wise stock allotment
+                    </h3>
+
+                    <div style={{
+                      overflowX: 'auto',
+                      border: `1px solid ${theme.border}`,
+                      borderRadius: '10px'
+                    }}>
+                      <table style={{
+                        width: '100%',
+                        borderCollapse: 'collapse',
+                        fontSize: '13.5px',
+                        textAlign: 'left'
+                      }}>
+                        <thead>
+                          <tr style={{
+                            background: isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+                            borderBottom: `1.5px solid ${theme.border}`,
+                            color: isDarkMode ? '#f8fafc' : '#0f2942',
+                            fontSize: '12px',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em'
+                          }}>
+                            <th style={{ padding: '10px 16px', fontWeight: '700' }}>BOM</th>
+                            <th style={{ padding: '10px 16px', fontWeight: '700' }}>Component Spec</th>
+                            <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>Planned Demand</th>
+                            <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>Virtual Allotment</th>
+                            <th style={{ padding: '10px 16px', fontWeight: '700', textAlign: 'right' }}>PO Shortage</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeItem.bomBreakdown.map((row, idx) => {
+                            const segmentColor = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
+
+                            return (
+                              <tr
+                                key={idx}
+                                style={{
+                                  borderBottom: `1px solid ${theme.cardBorder}`,
+                                  backgroundColor: idx % 2 === 0 ? 'transparent' : (isDarkMode ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)')
+                                }}
+                              >
+                                <td style={{ padding: '12px 16px', fontWeight: '800', color: theme.textMain }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <span style={{
+                                      width: '10px',
+                                      height: '10px',
+                                      borderRadius: '50%',
+                                      backgroundColor: segmentColor,
+                                      display: 'inline-block'
+                                    }} />
+                                    <span>Lot #{row.designId}</span>
+                                    <span style={{ fontSize: '11px', color: theme.textMuted, fontWeight: 'normal' }}>
+                                      ({row.garmentType})
+                                    </span>
+                                  </div>
+                                </td>
+                                <td style={{ padding: '12px 16px', color: theme.textMuted }}>
+                                  {row.componentName} {row.detail ? `(${row.detail}/pc)` : ''}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontWeight: '700', color: theme.textMain, textAlign: 'right' }}>
+                                  {row.requiredPieces.toLocaleString()}
+                                </td>
+                                <td style={{ padding: '12px 16px', fontWeight: '800', color: '#10b981', textAlign: 'right' }}>
+                                  {row.allotted.toLocaleString()}
+                                </td>
+                                <td style={{
+                                  padding: '12px 16px',
+                                  fontWeight: '800',
+                                  color: row.shortage > 0 ? '#ef4444' : theme.textMuted,
+                                  textAlign: 'right'
+                                }}>
+                                  {row.shortage > 0 ? `+${row.shortage.toLocaleString()}` : '0'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+
+                          {/* Total Row */}
+                          <tr style={{
+                            backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0',
+                            fontWeight: '900',
+                            borderTop: `2px solid ${theme.border}`,
+                            fontSize: '14px'
+                          }}>
+                            <td style={{ padding: '12px 16px', color: theme.textMain }}>
+                              Total
                             </td>
                             <td style={{ padding: '12px 16px', color: theme.textMuted }}>
-                              {row.componentName} {row.detail ? `(${row.detail}/pc)` : ''}
+                              {activeItem.bomCount} BOMs
                             </td>
-                            <td style={{ padding: '12px 16px', fontWeight: '700', color: theme.textMain, textAlign: 'right' }}>
-                              {row.requiredPieces.toLocaleString()}
+                            <td style={{ padding: '12px 16px', textAlign: 'right', color: theme.textMain }}>
+                              {activeItem.totalRequired.toLocaleString()}
                             </td>
-                            <td style={{ padding: '12px 16px', fontWeight: '800', color: '#10b981', textAlign: 'right' }}>
-                              {row.allotted.toLocaleString()}
+                            <td style={{ padding: '12px 16px', textAlign: 'right', color: '#10b981' }}>
+                              {activeItem.totalAllotted.toLocaleString()}
                             </td>
                             <td style={{
                               padding: '12px 16px',
-                              fontWeight: '800',
-                              color: row.shortage > 0 ? '#ef4444' : theme.textMuted,
-                              textAlign: 'right'
+                              textAlign: 'right',
+                              color: activeItem.totalShortage > 0 ? '#ef4444' : '#10b981'
                             }}>
-                              {row.shortage > 0 ? `+${row.shortage.toLocaleString()}` : '0'}
+                              {activeItem.totalShortage > 0 ? activeItem.totalShortage.toLocaleString() : '0'}
                             </td>
                           </tr>
-                        );
-                      })}
-
-                      {/* Total Row */}
-                      <tr style={{
-                        backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0',
-                        fontWeight: '900',
-                        borderTop: `2px solid ${theme.border}`,
-                        fontSize: '14px'
-                      }}>
-                        <td style={{ padding: '12px 16px', color: theme.textMain }}>
-                          Total
-                        </td>
-                        <td style={{ padding: '12px 16px', color: theme.textMuted }}>
-                          {activeItem.bomCount} BOMs
-                        </td>
-                        <td style={{ padding: '12px 16px', textAlign: 'right', color: theme.textMain }}>
-                          {activeItem.totalRequired.toLocaleString()}
-                        </td>
-                        <td style={{ padding: '12px 16px', textAlign: 'right', color: '#10b981' }}>
-                          {activeItem.totalAllotted.toLocaleString()}
-                        </td>
-                        <td style={{
-                          padding: '12px 16px',
-                          textAlign: 'right',
-                          color: activeItem.totalShortage > 0 ? '#ef4444' : '#10b981'
-                        }}>
-                          {activeItem.totalShortage > 0 ? activeItem.totalShortage.toLocaleString() : '0'}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Stock allocation Progress Bar (Matches Reference Image) */}
-              <div style={{ marginBottom: '28px' }}>
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '10px',
-                  fontSize: '13.5px',
-                  fontWeight: '700'
-                }}>
-                  <span style={{ color: theme.textMain }}>Stock allocation</span>
-                  <span style={{ color: theme.textMuted }}>
-                    {activeItem.totalAllotted.toLocaleString()} / {activeItem.physicalStock.toLocaleString()}
-                  </span>
-                </div>
-
-                {/* Segmented Progress Bar */}
-                <div style={{
-                  width: '100%',
-                  height: '14px',
-                  backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0',
-                  borderRadius: '10px',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  marginBottom: '10px'
-                }}>
-                  {activeItem.bomBreakdown.map((row, idx) => {
-                    if (row.allotted <= 0) return null;
-                    const segmentWidth = (row.allotted / Math.max(1, activeItem.physicalStock)) * 100;
-                    const color = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
-
-                    return (
-                      <div
-                        key={idx}
-                        title={`BOM #${row.designId}: ${row.allotted.toLocaleString()} allotted`}
-                        style={{
-                          width: `${segmentWidth}%`,
-                          backgroundColor: color,
-                          height: '100%',
-                          transition: 'width 0.3s ease'
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-
-                {/* Progress Legend Labels */}
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '16px',
-                  flexWrap: 'wrap',
-                  fontSize: '12px',
-                  color: theme.textMuted
-                }}>
-                  {activeItem.bomBreakdown.map((row, idx) => {
-                    const color = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
-                    return (
-                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: color }} />
-                        <span>{row.allotted.toLocaleString()} – BOM {row.designId}</span>
-                      </div>
-                    );
-                  })}
-
-                  {activeItem.remainingFreeStock > 0 && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: isDarkMode ? '#475569' : '#cbd5e1' }} />
-                      <span>{activeItem.remainingFreeStock.toLocaleString()} – Free Unallocated Stock</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Bottom Callout: Shortage Alert OR Sufficient Stock */}
-              {activeItem.hasShortage ? (
-                <div style={{
-                  padding: '20px 24px',
-                  borderRadius: '12px',
-                  backgroundColor: isDarkMode ? 'rgba(239, 68, 68, 0.08)' : '#fef2f2',
-                  border: '1.5px solid #ef4444',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '16px'
-                }}>
-                  <div>
-                    <div style={{
-                      fontSize: '32px',
-                      fontWeight: '900',
-                      color: '#ef4444',
-                      lineHeight: 1
-                    }}>
-                      {activeItem.totalShortage.toLocaleString()} pieces
-                    </div>
-                    <div style={{
-                      fontSize: '14.5px',
-                      fontWeight: '700',
-                      color: '#f87171',
-                      marginTop: '6px'
-                    }}>
-                      Additional purchase required
-                    </div>
-                    <div style={{ fontSize: '12.5px', color: theme.textMuted, marginTop: '4px' }}>
-                      Physical warehouse stock ({activeItem.physicalStock.toLocaleString()} {activeItem.unit}) is 100% safe &amp; untouched. All virtual planning capacity is committed; generate a PO for the {activeItem.totalShortage.toLocaleString()} {activeItem.unit} future deficit.
+                        </tbody>
+                      </table>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleCreatePoForMaterial(activeItem)}
-                    style={{
-                      display: 'inline-flex',
+                  {/* Stock allocation Progress Bar (Matches Reference Image) */}
+                  <div style={{ marginBottom: '28px' }}>
+                    <div style={{
+                      display: 'flex',
                       alignItems: 'center',
-                      gap: '8px',
-                      padding: '12px 22px',
-                      backgroundColor: '#ef4444',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontSize: '14px',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
-                    }}
-                  >
-                    <ShoppingCart size={18} />
-                    <span>Generate PO for {activeItem.totalShortage.toLocaleString()} Pcs</span>
-                  </button>
+                      justifyContent: 'space-between',
+                      marginBottom: '10px',
+                      fontSize: '13.5px',
+                      fontWeight: '700'
+                    }}>
+                      <span style={{ color: theme.textMain }}>Stock allocation</span>
+                      <span style={{ color: theme.textMuted }}>
+                        {activeItem.totalAllotted.toLocaleString()} / {activeItem.physicalStock.toLocaleString()}
+                      </span>
+                    </div>
+
+                    {/* Segmented Progress Bar */}
+                    <div style={{
+                      width: '100%',
+                      height: '14px',
+                      backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      marginBottom: '10px'
+                    }}>
+                      {activeItem.bomBreakdown.map((row, idx) => {
+                        if (row.allotted <= 0) return null;
+                        const segmentWidth = (row.allotted / Math.max(1, activeItem.physicalStock)) * 100;
+                        const color = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
+
+                        return (
+                          <div
+                            key={idx}
+                            title={`BOM #${row.designId}: ${row.allotted.toLocaleString()} allotted`}
+                            style={{
+                              width: `${segmentWidth}%`,
+                              backgroundColor: color,
+                              height: '100%',
+                              transition: 'width 0.3s ease'
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {/* Progress Legend Labels */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '16px',
+                      flexWrap: 'wrap',
+                      fontSize: '12px',
+                      color: theme.textMuted
+                    }}>
+                      {activeItem.bomBreakdown.map((row, idx) => {
+                        const color = SEGMENT_COLORS[idx % SEGMENT_COLORS.length];
+                        return (
+                          <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: color }} />
+                            <span>{row.allotted.toLocaleString()} – BOM {row.designId}</span>
+                          </div>
+                        );
+                      })}
+
+                      {activeItem.remainingFreeStock > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: isDarkMode ? '#475569' : '#cbd5e1' }} />
+                          <span>{activeItem.remainingFreeStock.toLocaleString()} – Free Unallocated Stock</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom Callout: Shortage Alert OR Sufficient Stock */}
+                  {activeItem.hasShortage ? (
+                    <div style={{
+                      padding: '20px 24px',
+                      borderRadius: '12px',
+                      backgroundColor: isDarkMode ? 'rgba(239, 68, 68, 0.08)' : '#fef2f2',
+                      border: '1.5px solid #ef4444',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '16px'
+                    }}>
+                      <div>
+                        <div style={{
+                          fontSize: '32px',
+                          fontWeight: '900',
+                          color: '#ef4444',
+                          lineHeight: 1
+                        }}>
+                          {activeItem.totalShortage.toLocaleString()} pieces
+                        </div>
+                        <div style={{
+                          fontSize: '14.5px',
+                          fontWeight: '700',
+                          color: '#f87171',
+                          marginTop: '6px'
+                        }}>
+                          Additional purchase required
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: theme.textMuted, marginTop: '4px' }}>
+                          Physical warehouse stock ({activeItem.physicalStock.toLocaleString()} {activeItem.unit}) is 100% safe &amp; untouched. All virtual planning capacity is committed; generate a PO for the {activeItem.totalShortage.toLocaleString()} {activeItem.unit} future deficit.
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCreatePoForMaterial(activeItem)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '12px 22px',
+                          backgroundColor: '#ef4444',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontSize: '14px',
+                          fontWeight: '800',
+                          cursor: 'pointer',
+                          boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
+                        }}
+                      >
+                        <ShoppingCart size={18} />
+                        <span>Generate PO for {activeItem.totalShortage.toLocaleString()} Pcs</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{
+                      padding: '16px 20px',
+                      borderRadius: '12px',
+                      backgroundColor: isDarkMode ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
+                      border: '1.5px solid #10b981',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px'
+                    }}>
+                      <CheckCircle2 size={28} color="#10b981" />
+                      <div>
+                        <div style={{ fontSize: '15px', fontWeight: '800', color: '#10b981' }}>
+                          Stock Sufficient — All BOM Requirements Fully Allotted
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: theme.textMuted, marginTop: '2px' }}>
+                          All {activeItem.totalRequired.toLocaleString()} required pieces are covered by current physical warehouse stock. {activeItem.remainingFreeStock.toLocaleString()} pieces remain available for new BOM orders.
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{
-                  padding: '16px 20px',
-                  borderRadius: '12px',
-                  backgroundColor: isDarkMode ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
-                  border: '1.5px solid #10b981',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px'
+                  backgroundColor: theme.cardBg,
+                  border: `1px dashed ${theme.border}`,
+                  borderRadius: '16px',
+                  padding: '60px 20px',
+                  textAlign: 'center',
+                  color: theme.textMuted
                 }}>
-                  <CheckCircle2 size={28} color="#10b981" />
-                  <div>
-                    <div style={{ fontSize: '15px', fontWeight: '800', color: '#10b981' }}>
-                      Stock Sufficient — All BOM Requirements Fully Allotted
-                    </div>
-                    <div style={{ fontSize: '12.5px', color: theme.textMuted, marginTop: '2px' }}>
-                      All {activeItem.totalRequired.toLocaleString()} required pieces are covered by current physical warehouse stock. {activeItem.remainingFreeStock.toLocaleString()} pieces remain available for new BOM orders.
-                    </div>
+                  <Boxes size={48} style={{ color: '#6366f1', marginBottom: '14px' }} />
+                  <div style={{ fontSize: '18px', fontWeight: '800', color: theme.textMain }}>
+                    Select a Material from the List
+                  </div>
+                  <div style={{ fontSize: '13px', marginTop: '6px' }}>
+                    Click any mapped accessory on the left to view its detailed BOM-wise stock allotment breakdown and allocation bar.
                   </div>
                 </div>
               )}
             </div>
-          ) : (
-            <div style={{
-              backgroundColor: theme.cardBg,
-              border: `1px dashed ${theme.border}`,
-              borderRadius: '16px',
-              padding: '60px 20px',
-              textAlign: 'center',
-              color: theme.textMuted
-            }}>
-              <Boxes size={48} style={{ color: '#6366f1', marginBottom: '14px' }} />
-              <div style={{ fontSize: '18px', fontWeight: '800', color: theme.textMain }}>
-                Select a Material from the List
-              </div>
-              <div style={{ fontSize: '13px', marginTop: '6px' }}>
-                Click any mapped accessory on the left to view its detailed BOM-wise stock allotment breakdown and allocation bar.
-              </div>
-            </div>
-          )}
+          </div>
+        </>
+      )}
         </div>
-      </div>
-    </div>
-  );
+        );
 }

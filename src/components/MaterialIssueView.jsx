@@ -85,7 +85,7 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
       const rect = containerRef.current.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
       const isAbove = spaceBelow < 250 && rect.top > 250;
-      
+
       const desiredWidth = Math.min(640, Math.max(rect.width, 520));
       setCoords({
         top: isAbove ? rect.top : rect.bottom + 4,
@@ -137,10 +137,10 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
   const isBrandMatch = (m) => {
     if (!brandKeyword) return false;
     const mName = norm(m.name || '');
-    const mCat  = norm(m.category || '');
+    const mCat = norm(m.category || '');
     const mNameCompact = normCompact(m.name || '');
     const brandCompact = normCompact(brandKeyword);
-    const brandNorm    = norm(brandKeyword);
+    const brandNorm = norm(brandKeyword);
 
     // Strategy 1: full brand phrase match (space-joined words must appear in name)
     if (mName.includes(brandNorm) || mCat.includes(brandNorm)) return true;
@@ -185,7 +185,7 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
 
   return (
     <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
-      <div 
+      <div
         onClick={() => {
           if (disabled) return;
           if (!isOpen) {
@@ -214,10 +214,10 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
           boxSizing: 'border-box'
         }}
       >
-        <span style={{ 
-          whiteSpace: 'nowrap', 
-          overflow: 'hidden', 
-          textOverflow: 'ellipsis', 
+        <span style={{
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
           paddingRight: '6px',
           display: 'flex',
           alignItems: 'center',
@@ -328,7 +328,7 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
             placeholder
           )}
         </span>
-        <ChevronDown size={14} style={{ 
+        <ChevronDown size={14} style={{
           color: 'var(--text-muted)',
           transform: isOpen ? 'rotate(180deg)' : 'none',
           transition: 'transform 0.2s ease',
@@ -534,21 +534,21 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
                           backgroundColor: isSelected
                             ? '#6366f1'
                             : isRec
-                            ? 'rgba(99, 102, 241, 0.07)'
-                            : isBrand
-                            ? 'rgba(16, 185, 129, 0.05)'
-                            : 'transparent',
+                              ? 'rgba(99, 102, 241, 0.07)'
+                              : isBrand
+                                ? 'rgba(16, 185, 129, 0.05)'
+                                : 'transparent',
                           color: isSelected ? '#ffffff' : '#0f172a',
                           fontWeight: isSelected || isRec ? '700' : '400',
                           transition: 'background-color 0.15s ease',
                           gap: '10px',
-                          border: isSelected 
-                            ? '1px solid #6366f1' 
+                          border: isSelected
+                            ? '1px solid #6366f1'
                             : isRec
-                            ? '1px solid #c7d2fe'
-                            : isBrand 
-                            ? '1px solid #d1fae5' 
-                            : '1px solid #f1f5f9',
+                              ? '1px solid #c7d2fe'
+                              : isBrand
+                                ? '1px solid #d1fae5'
+                                : '1px solid #f1f5f9',
                           borderLeft: isRec && !isSelected ? '3px solid #6366f1' : (isBrand && !isSelected ? '3px solid #10b981' : undefined),
                           marginBottom: '1px'
                         }}
@@ -1083,7 +1083,7 @@ export default function MaterialIssueView({
     fetch(`${getBackendUrl()}/api/extra-material-issues`)
       .then(res => res.ok ? res.json() : [])
       .then(data => setDbExtraIssues(Array.isArray(data) ? data : []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
   const [isSnapshotBreakdownOpen, setIsSnapshotBreakdownOpen] = useState(false);
   // Print Preview (issue confirmation) modal
@@ -1273,7 +1273,7 @@ export default function MaterialIssueView({
     // Extract issued components for this lot (only for initial mode)
     const targetLotId = String(selectedDesign.id || '').trim();
     const targetLotNo = String(selectedDesign.lotNo || selectedDesign.lotNumber || selectedDesign.id || '').trim().toLowerCase();
-    
+
     const logs = issueLogs.filter(log => {
       if (log.isReissue) return false;
       const logLotId = String(log.lotId || '').trim();
@@ -1599,7 +1599,7 @@ export default function MaterialIssueView({
     let hasShortage = false;
     const computedItems = bomMappings.map(mapping => {
       const material = materials.find(m => String(m.id) === String(mapping.materialId));
-      
+
       const bQty = (mapping.baseQty !== undefined && mapping.baseQty !== null && mapping.baseQty !== '')
         ? Number(mapping.baseQty)
         : (pieces > 0 ? pieces : 1);
@@ -1911,7 +1911,7 @@ export default function MaterialIssueView({
         log.materials.forEach(m => {
           const key = m.bomItemName ? `${m.bomItemName}___${m.name}` : m.name;
           if (!entry.materialsSummary[key]) {
-            const matchedMat = (materials || []).find(mat => 
+            const matchedMat = (materials || []).find(mat =>
               (m.materialId && String(mat.id) === String(m.materialId)) ||
               (m.name && String(mat.name).trim().toLowerCase() === String(mat.name).trim().toLowerCase())
             );
@@ -3010,1435 +3010,1406 @@ export default function MaterialIssueView({
             </div>
           )}
 
-      {/* ── TOP SECTION: MANUFACTURING BATCH SETUP CARD ────────────────────── */}
-      <div className="panel" style={{ marginBottom: '20px', padding: 0, position: 'relative', zIndex: 40, borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'visible' }}>
-        <div style={{
-          background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
-          borderBottom: '1.5px solid #93c5fd',
-          borderTopLeftRadius: '10px',
-          borderTopRightRadius: '10px',
-          padding: '11px 20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-            <ClipboardList size={18} style={{ color: '#0284c7' }} />
-            <span>1. Start Production Batch Setup</span>
-          </h3>
-          <button
-            type="button"
-            onClick={() => setIssueWorkflowMode('without_bom')}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '8px',
-              border: '1.5px solid #7dd3fc',
-              background: '#ffffff',
-              color: '#0369a1',
-              fontSize: '12px',
-              fontWeight: '800',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 4px rgba(2, 132, 199, 0.12)'
-            }}
-          >
-            <Zap size={14} style={{ color: '#0284c7' }} />
-            <span>⚡ Issue Material Without BOM (Only Item / Bill)</span>
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ padding: '18px 22px' }}>
-          {formError && (
+          {/* ── TOP SECTION: MANUFACTURING BATCH SETUP CARD ────────────────────── */}
+          <div className="panel" style={{ marginBottom: '20px', padding: 0, position: 'relative', zIndex: 40, borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'visible' }}>
             <div style={{
-              color: 'var(--danger)',
-              fontSize: '13px',
-              fontWeight: '600',
-              marginBottom: '14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 12px',
-              backgroundColor: 'var(--danger-light)',
-              borderRadius: '6px',
-              border: '1px solid rgba(239, 68, 68, 0.2)'
-            }}>
-              <AlertTriangle size={16} />
-              <span>{formError}</span>
-            </div>
-          )}
-
-          {/* Setup Inputs Horizontal Grid */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: '14px',
-            alignItems: 'start'
-          }}>
-            {/* Search & Select Approved Lot */}
-            <div className="form-group" style={{ margin: 0, position: 'relative', zIndex: 60 }}>
-              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                Search &amp; Select Approved Lot
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="🔍 Type Lot ID, Brand, Category..."
-                  value={
-                    isFocused
-                      ? searchQuery
-                      : (selectedDesign
-                        ? `Lot ${selectedDesign.id} — ${selectedDesign.brand || 'No Brand'} (${selectedDesign.category})`
-                        : ''
-                      )
-                  }
-                  onFocus={() => {
-                    setIsFocused(true);
-                    setIsOpen(true);
-                    setSearchQuery('');
-                  }}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    paddingRight: selectedDesign ? '46px' : '30px',
-                    height: '38px',
-                    fontSize: '13px'
-                  }}
-                />
-
-                {/* Clear selection button */}
-                {selectedDesign && !isFocused && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedDesignId('');
-                      setSearchQuery('');
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: '26px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: 'var(--text-muted)',
-                      padding: '2px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      fontSize: '12px'
-                    }}
-                    title="Clear selected lot"
-                  >
-                    ✕
-                  </button>
-                )}
-
-                {/* Custom dropdown caret indicator */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    right: '12px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    cursor: 'pointer',
-                    color: 'var(--text-muted)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    fontSize: '10px',
-                    pointerEvents: 'none'
-                  }}
-                >
-                  ▼
-                </div>
-
-                {isOpen && (
-                  <>
-                    {/* Transparent Click-Outside Overlay */}
-                    <div
-                      style={{
-                        position: 'fixed',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        zIndex: 90,
-                        background: 'transparent'
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsOpen(false);
-                        setIsFocused(false);
-                      }}
-                    />
-
-                    {/* Scrollable floating dropdown menu list */}
-                    <div
-                      className="custom-dropdown-menu"
-                      style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        right: 0,
-                        marginTop: '4px',
-                        maxHeight: '260px',
-                        overflowY: 'auto',
-                        zIndex: 100
-                      }}
-                    >
-                      {filteredDesigns.length === 0 ? (
-                        <div style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '13px', textAlign: 'center' }}>
-                          No matching lots found
-                        </div>
-                      ) : (
-                        filteredDesigns.map(design => {
-                          const lotStatus = getLotIssueStatus(design);
-                          const isSelectionDisabled = lotStatus === 'completed';
-                          const isSelected = String(design.id) === String(selectedDesignId);
-
-                          return (
-                            <div
-                              key={design.id}
-                              onClick={() => {
-                                if (!isSelectionDisabled) {
-                                  setSelectedDesignId(design.id);
-                                  setIsOpen(false);
-                                  setIsFocused(false);
-                                  setSearchQuery('');
-                                }
-                              }}
-                              style={{
-                                padding: '8px 12px',
-                                fontSize: '13px',
-                                cursor: isSelectionDisabled ? 'not-allowed' : 'pointer',
-                                opacity: isSelectionDisabled ? 0.5 : 1,
-                                backgroundColor: isSelected
-                                  ? 'var(--accent-color)'
-                                  : 'transparent',
-                                color: isSelected ? '#ffffff' : 'var(--text-main)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: '8px',
-                                borderBottom: '1px solid var(--border-color)',
-                                transition: 'background-color 0.15s ease'
-                              }}
-                              onMouseEnter={(e) => {
-                                if (!isSelectionDisabled && !isSelected) {
-                                  e.currentTarget.style.backgroundColor = 'var(--bg-primary)';
-                                }
-                              }}
-                              onMouseLeave={(e) => {
-                                if (!isSelectionDisabled && !isSelected) {
-                                  e.currentTarget.style.backgroundColor = 'transparent';
-                                }
-                              }}
-                            >
-                              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                <strong>Lot {design.id}</strong>
-                                <span style={{ marginLeft: '6px', fontSize: '12px', color: isSelected ? 'rgba(255,255,255,0.9)' : 'var(--text-muted)' }}>
-                                  ({design.category}) &mdash; {design.brand || 'No Brand'}
-                                </span>
-                              </div>
-                              <div style={{ flexShrink: 0 }}>
-                                {lotStatus === 'completed' && (
-                                  <span className="status-badge rejected" style={{ fontSize: '10px', padding: '2px 6px' }}>
-                                    Already Issued
-                                  </span>
-                                )}
-                                {lotStatus === 'in_process' && (
-                                  <span className="status-badge pending" style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: 'var(--warning-light)', color: 'var(--warning)' }}>
-                                    In Process
-                                  </span>
-                                )}
-                                {lotStatus === 'ready' && (
-                                  <span className="status-badge verified" style={{ fontSize: '10px', padding: '2px 6px' }}>
-                                    Ready
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Garment Pieces to Manufacture */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                Garment Pieces to Manufacture
-              </label>
-              <input
-                type="number"
-                className="form-input"
-                min="1"
-                placeholder={isLoadingPieces ? "Fetching..." : "e.g. 500"}
-                value={isLoadingPieces ? "" : pieces}
-                onChange={(e) => setPieces(Math.max(1, Number(e.target.value)))}
-                disabled={isSelectedDesignAlreadyIssued || isLoadingPieces}
-                style={{ height: '38px', fontSize: '13px' }}
-                required
-              />
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginTop: '3px' }}>
-                {isLoadingPieces ? "Retrieving cutting logs..." : "Scales BOM quantities automatically."}
-              </span>
-            </div>
-
-            {/* Person Name (Issuer) */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                <span>Person Name (Issuer)</span>
-                <span style={{ color: 'var(--danger)' }}>*</span>
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. John Doe"
-                value={personName}
-                onChange={(e) => setPersonName(e.target.value)}
-                disabled={isSelectedDesignAlreadyIssued}
-                style={{ height: '38px', fontSize: '13px' }}
-                required
-              />
-            </div>
-
-            {/* Received Name (Receiver Person) */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                <span>Received Name (Receiver)</span>
-                <span style={{ color: 'var(--danger)' }}>*</span>
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. Masterji / Tailor / Line Incharge"
-                value={receiverName}
-                onChange={(e) => setReceiverName(e.target.value)}
-                disabled={isSelectedDesignAlreadyIssued}
-                style={{ height: '38px', fontSize: '13px' }}
-                required
-              />
-            </div>
-
-            {/* Receiver Department / Line */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                Receiver Department / Line
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. Cutting / Stitching / Line 1"
-                value={receiverDept}
-                onChange={(e) => setReceiverDept(e.target.value)}
-                disabled={isSelectedDesignAlreadyIssued}
-                style={{ height: '38px', fontSize: '13px' }}
-              />
-            </div>
-
-            {/* Supervisor Name */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                Supervisor Name
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. Floor Supervisor / Master"
-                value={supervisorName}
-                onChange={(e) => setSupervisorName(e.target.value)}
-                disabled={isSelectedDesignAlreadyIssued}
-                style={{ height: '38px', fontSize: '13px' }}
-              />
-            </div>
-
-            {/* Remarks / Issue Notes */}
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                Remarks / Issue Notes
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. Floor Requisition / Sample Batch"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                disabled={isSelectedDesignAlreadyIssued}
-                style={{ height: '38px', fontSize: '13px' }}
-              />
-            </div>
-          </div>
-
-          {/* Warning alerts placed cleanly below inputs */}
-          {isSelectedDesignAlreadyIssued && (
-            <div style={{
-              color: 'var(--danger)',
-              fontSize: '13px',
-              fontWeight: '600',
-              marginTop: '14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 12px',
-              backgroundColor: 'var(--danger-light)',
-              borderRadius: '6px',
-              border: '1px solid rgba(239, 68, 68, 0.2)'
-            }}>
-              <AlertTriangle size={16} />
-              <span>Materials already issued for Lot {selectedDesignId}. First-time issue is completed. For additional materials, please use the &quot;Extra Material Issue&quot; tab.</span>
-            </div>
-          )}
-        </form>
-      </div>
-
-      {/* ── MAIN FULL-WIDTH SECTION: CALCULATED MATERIAL REQUIREMENTS ──────── */}
-      <div className="panel" style={{ minHeight: '320px', minWidth: 0, padding: 0, marginBottom: '24px', borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'hidden' }}>
-        <div style={{
-          background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
-          borderBottom: '1.5px solid #93c5fd',
-          padding: '11px 20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '8px'
-        }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-            <Layers size={18} style={{ color: '#0284c7' }} />
-            <span>2. Calculated Material Requirements &amp; Stock Deduction</span>
-          </h3>
-          <span style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1' }}>
-            Approved BOM Material Allocation
-          </span>
-        </div>
-        <div style={{ padding: '20px 24px' }}>
-
-        {!selectedDesign ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '220px', padding: '24px', color: '#475569', textAlign: 'center', gap: '8px', background: '#f8fcff', borderRadius: '10px', border: '1.5px dashed #bae6fd' }}>
-            <HelpCircle size={44} strokeWidth={1.3} style={{ marginBottom: '4px', color: '#38bdf8' }} />
-            <p style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: '#0c4a6e' }}>
-              Select an approved design lot in the batch setup above to analyze production material needs.
-            </p>
-            <p style={{ fontSize: '12.5px', color: '#64748b', margin: '0 0 12px 0', maxWidth: '480px' }}>
-              Or if this production lot has no approved BOM, switch to Direct Without-BOM Material Issue to issue raw materials directly to the floor.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIssueWorkflowMode('without_bom')}
-              style={{
-                padding: '9px 20px',
-                borderRadius: '8px',
-                border: '1.5px solid #7dd3fc',
-                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                color: '#ffffff',
-                fontSize: '13px',
-                fontWeight: '800',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.25)',
-                transition: 'all 0.2s'
-              }}
-            >
-              <Zap size={16} />
-              <span>⚡ Issue Materials Without BOM (Direct Floor Movement)</span>
-            </button>
-          </div>
-        ) : isLoadingPieces ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '220px', color: 'var(--text-muted)', textAlign: 'center' }}>
-            <div className="spinner-loader" style={{
-              border: '4px solid rgba(0, 0, 0, 0.1)',
-              width: '36px',
-              height: '36px',
-              borderRadius: '50%',
-              borderLeftColor: 'var(--accent-color)',
-              animation: 'spin 1.2s linear infinite',
-              marginBottom: '16px'
-            }} />
-            <p style={{ fontSize: '14px', fontWeight: '500' }}>Analyzing production specifications & cutting reports...</p>
-          </div>
-        ) : (
-          <div>
-            {/* Garment Item & Primary Fabric Bar (Matching Image 1) */}
-            <div style={{ marginBottom: '16px', padding: '12px 18px', backgroundColor: 'var(--bg-primary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', flexWrap: 'wrap', gap: '10px' }}>
-                <span><strong>Garment Item:</strong> {selectedDesign.category}</span>
-                <span><strong>Primary Fabric:</strong> {selectedDesign.fabricType || 'N/A'}</span>
-                {selectedDesign.brand && (
-                  <span><strong>Brand:</strong> {selectedDesign.brand}</span>
-                )}
-              </div>
-            </div>
-
-            {/* Informative Tip Box explaining calculations (Matching Image 1) */}
-            <div style={{
-              marginBottom: '16px',
-              padding: '12px 18px',
-              backgroundColor: 'var(--accent-light)',
-              borderRadius: '8px',
-              borderLeft: '4px solid var(--accent-color)',
-              fontSize: '12.5px',
-              lineHeight: '1.6',
-              color: 'var(--text-main)'
-            }}>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                <HelpCircle size={18} style={{ color: 'var(--accent-color)', marginTop: '2px', flexShrink: 0 }} />
-                <div>
-                  <strong>Calculation Guide:</strong>
-                  <ul style={{ margin: '4px 0 0 16px', paddingLeft: '0' }}>
-                    <li><strong>Total Needed</strong> = Garment Pieces &times; Qty/Piece. Feel free to edit either field; the other will recalculate automatically!</li>
-                    <li><strong>Current Stock</strong> is the available raw material stock in your catalog.</li>
-                    <li><strong>After Issue</strong> is your remaining inventory balance (<code>Current Stock &minus; Total Needed</code>). If it is negative, a shortage is flagged in red.</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            {/* Barcode Quick-Scan & Mapping Box (New Feature with Full Width) */}
-            <div style={{
-              marginBottom: '18px',
-              padding: '14px 18px',
-              background: 'linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 100%)',
-              borderRadius: '10px',
-              border: '1.5px solid #93c5fd',
-              boxShadow: '0 2px 8px rgba(37, 99, 235, 0.08)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{
-                    backgroundColor: '#2563eb',
-                    color: '#ffffff',
-                    padding: '7px',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 2px 4px rgba(37, 99, 235, 0.3)'
-                  }}>
-                    <Scan size={18} />
-                  </div>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span>⚡ Barcode Material Scanner &amp; Auto-Mapping</span>
-                      <span style={{ fontSize: '10px', backgroundColor: '#dbeafe', color: '#1d4ed8', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase', fontWeight: '700' }}>
-                        Physical Gun / Keyboard
-                      </span>
-                    </h4>
-                    <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#475569' }}>
-                      {scanTargetIdx !== null && bomMappings[scanTargetIdx] ? (
-                        <span style={{ color: '#2563eb', fontWeight: '800' }}>
-                          🎯 Target Focused: Scanning will map directly to &quot;{bomMappings[scanTargetIdx].bomItemName}&quot;
-                        </span>
-                      ) : (
-                        <span>Scan any material barcode (e.g. <code>MT1001</code>, <code>1001-A01</code>) to auto-map into BOM component rows.</span>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Cart / Ready Status Badge */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 12px',
-                    backgroundColor: '#ffffff',
-                    borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '12.5px',
-                    fontWeight: '700',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                  }}>
-                    <ShoppingCart size={16} style={{ color: '#2563eb' }} />
-                    <span>Issue Cart:</span>
-                    <span style={{
-                      backgroundColor: computedItems.filter(i => i.issued).length > 0 ? '#10b981' : '#64748b',
-                      color: '#ffffff',
-                      padding: '2px 9px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      fontWeight: '800'
-                    }}>
-                      {computedItems.filter(i => i.issued).length} / {computedItems.length} Selected
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <form onSubmit={handleBarcodeScan} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <div style={{ position: 'relative', flex: 1 }}>
-                  <Barcode size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-                  <input
-                    ref={barcodeInputRef}
-                    type="text"
-                    className="form-input"
-                    placeholder={
-                      scanTargetIdx !== null && bomMappings[scanTargetIdx]
-                        ? `Scan barcode for: ${bomMappings[scanTargetIdx].bomItemName}...`
-                        : "Scan material barcode / type ID (e.g. MT1001, 1002, 1001-A01) and press Enter..."
-                    }
-                    value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    style={{
-                      paddingLeft: '38px',
-                      height: '42px',
-                      fontSize: '13px',
-                      fontWeight: '600',
-                      borderColor: scanTargetIdx !== null ? '#2563eb' : '#93c5fd',
-                      backgroundColor: '#ffffff',
-                      boxShadow: scanTargetIdx !== null ? '0 0 0 3px rgba(37, 99, 235, 0.15)' : 'none'
-                    }}
-                    disabled={!selectedDesign}
-                  />
-                  {barcodeInput && (
-                    <button
-                      type="button"
-                      onClick={() => setBarcodeInput('')}
-                      style={{
-                        position: 'absolute',
-                        right: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#94a3b8'
-                      }}
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{
-                    height: '42px',
-                    padding: '0 18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontWeight: '700',
-                    fontSize: '13px',
-                    whiteSpace: 'nowrap'
-                  }}
-                  disabled={!selectedDesign || !barcodeInput.trim()}
-                >
-                  <Scan size={16} />
-                  <span>Map Material</span>
-                </button>
-
-                {scanTargetIdx !== null && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setScanTargetIdx(null)}
-                    style={{ height: '42px', padding: '0 12px', fontSize: '12px', whiteSpace: 'nowrap' }}
-                  >
-                    Clear Target
-                  </button>
-                )}
-              </form>
-
-              {/* Scan Feedback Alert */}
-              {scanNotice && (
-                <div style={{
-                  marginTop: '10px',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  fontSize: '12.5px',
-                  fontWeight: '600',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  backgroundColor: scanNotice.type === 'success' ? '#ecfdf5' : '#fef2f2',
-                  color: scanNotice.type === 'success' ? '#065f46' : '#991b1b',
-                  border: `1px solid ${scanNotice.type === 'success' ? '#a7f3d0' : '#fecaca'}`
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {scanNotice.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-                    <span>{scanNotice.text}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setScanNotice(null)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Previously Issued Materials Banner for Selected Lot */}
-            {selectedLotAudit && Object.keys(selectedLotAudit.materialsSummary || {}).length > 0 && (
-              <div style={{
-                marginBottom: '16px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                background: '#fffbeb',
-                border: '1.5px solid #fde68a',
-                boxShadow: '0 2px 6px rgba(217, 119, 6, 0.08)'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '16px' }}>⚠️</span>
-                    <strong style={{ fontSize: '13px', color: '#92400e' }}>
-                      Previously Issued Materials for Lot #{selectedLotAudit.lotId} ({selectedLotAudit.allLogs.length} transaction{selectedLotAudit.allLogs.length > 1 ? 's' : ''})
-                    </strong>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => setSelectedLotAuditDetail(selectedLotAudit)}
-                    style={{ fontSize: '11px', padding: '2px 8px' }}
-                  >
-                    View Full Audit
-                  </button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' }}>
-                  {Object.values(selectedLotAudit.materialsSummary).map((mat, idx) => (
-                    <div key={idx} style={{
-                      background: '#ffffff',
-                      borderRadius: '6px',
-                      border: '1px solid #fde68a',
-                      padding: '8px 10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '6px'
-                    }}>
-                      <div>
-                        <span style={{ fontSize: '10px', fontWeight: '800', color: '#92400e', background: '#fef3c7', padding: '1px 5px', borderRadius: '3px', marginRight: '4px' }}>
-                          {mat.bomItemName}
-                        </span>
-                        <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e293b' }}>
-                          {mat.materialName}
-                        </span>
-                      </div>
-                      <span style={{
-                        fontSize: '12px',
-                        fontWeight: '900',
-                        color: '#c2410c',
-                        background: '#fff7ed',
-                        padding: '2px 7px',
-                        borderRadius: '5px',
-                        border: '1px solid #ffedd5',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        {mat.totalIssuedQty.toLocaleString('en-IN')} {mat.unit}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ── SECTION 3: MATERIAL ALLOCATION & STOCK DEDUCTION GRID (Matching Image 1) ── */}
-            <div style={{
-              background: '#1e3a8a',
-              color: '#ffffff',
-              padding: '10px 14px',
-              borderRadius: '8px 8px 0 0',
+              background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
+              borderBottom: '1.5px solid #93c5fd',
+              borderTopLeftRadius: '10px',
+              borderTopRightRadius: '10px',
+              padding: '11px 20px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
-              gap: '8px',
-              marginTop: '10px'
+              gap: '10px'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '800' }}>
-                <Package size={16} />
-                <span>3. Material Allocation &amp; Stock Deduction Grid</span>
-              </div>
-              <span style={{ fontSize: '11px', color: '#bfdbfe' }}>
-                Select one or multiple BOM items to issue. Inventory stock will be deducted and recorded on the official Challan / Bill.
-              </span>
-            </div>
-
-            <div className="custom-table-container" style={{ width: '100%', overflowX: 'auto', border: '1px solid #1e3a8a', borderTop: 'none', borderRadius: '0 0 8px 8px', paddingBottom: '4px', background: '#ffffff' }}>
-              <table className="custom-table" style={{ fontSize: '12px', width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                    <th style={{ padding: '10px 6px', width: '34px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
-                    <th style={{ padding: '10px 10px', minWidth: '240px', whiteSpace: 'nowrap' }}>
-                      Component / Item Map ({computedItems.length})
-                    </th>
-                    <th style={{ padding: '10px 8px', width: '105px', textAlign: 'right', whiteSpace: 'nowrap' }}>Current Stock</th>
-                    <th style={{ padding: '10px 6px', width: '88px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div>Garment Pieces</div>
-                      <div style={{ fontSize: '9px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
-                        ({(pieces > 0 ? pieces : 1).toLocaleString()} Pcs)
-                      </div>
-                    </th>
-                    <th style={{ padding: '10px 4px', width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div>Mult / Per Pc</div>
-                      <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
-                        (× / ÷)
-                      </div>
-                    </th>
-                    <th style={{ padding: '10px 4px', width: '74px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div>Multiplier</div>
-                      <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
-                        (e.g. 10 / Pc)
-                      </div>
-                    </th>
-                    <th style={{ padding: '10px 8px', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div>Total Issue Qty</div>
-                      <div style={{ fontSize: '8.5px', color: '#86efac', fontWeight: '700', textTransform: 'none' }}>
-                        (1% Variance)
-                      </div>
-                    </th>
-                    <th style={{ padding: '10px 6px', width: '58px', textAlign: 'center', whiteSpace: 'nowrap' }}>Unit</th>
-                    <th style={{ padding: '10px 8px', width: '88px', textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
-                    <th style={{ padding: '10px 6px', width: '72px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <input
-                          type="checkbox"
-                          checked={
-                            computedItems.length > 0 &&
-                            computedItems.filter(item => !item.alreadyIssued).length > 0 &&
-                            computedItems.filter(item => !item.alreadyIssued).every(item => item.issued)
-                          }
-                          onChange={(e) => {
-                            const allChecked = e.target.checked;
-                            const updated = bomMappings.map(m => {
-                              if (m.alreadyIssued) return m;
-                              return { ...m, issued: allChecked };
-                            });
-                            setBomMappings(updated);
-                          }}
-                          style={{ cursor: 'pointer', width: '15px', height: '15px' }}
-                          title="Select / Deselect All Remaining Components"
-                        />
-                        <span style={{ fontSize: '10.5px' }}>Action</span>
-                      </div>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {computedItems.map((item, idx) => {
-                    const isTargeted = scanTargetIdx === idx;
-                    const isDone = !!item.alreadyIssued;
-
-                    return (
-                      <tr key={idx} style={{
-                        borderBottom: '1px solid #e2e8f0',
-                        backgroundColor: isTargeted
-                          ? 'rgba(37, 99, 235, 0.08)'
-                          : isDone
-                          ? '#f8fafc'
-                          : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
-                        outline: isTargeted ? '2px solid #2563eb' : 'none',
-                        transition: 'background-color 0.15s ease',
-                        opacity: isDone ? 0.85 : 1
-                      }}>
-                        {/* 1. Sequence # */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', fontWeight: '800', color: isDone ? '#15803d' : '#64748b', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: '20px',
-                              height: '20px',
-                              borderRadius: '50%',
-                              backgroundColor: '#dcfce7',
-                              color: '#15803d',
-                              fontSize: '11px',
-                              fontWeight: '900',
-                              border: '1px solid #86efac'
-                            }}>
-                              ✓
-                            </span>
-                          ) : (
-                            idx + 1
-                          )}
-                        </td>
-
-                        {/* 2. Component & Inventory Item Map (Compact 2-Row Stack) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 10px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', width: '100%' }}>
-                            {/* Top Row: Component Name + Status + Scan */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                <strong style={{
-                                  fontSize: '12.5px',
-                                  fontWeight: '800',
-                                  color: isDone ? '#15803d' : '#0f172a',
-                                  whiteSpace: 'nowrap'
-                                }}>
-                                  {item.bomItemName}
-                                </strong>
-                                {isDone ? (
-                                  <span style={{
-                                    fontSize: '10px',
-                                    fontWeight: '800',
-                                    backgroundColor: '#dcfce7',
-                                    color: '#15803d',
-                                    border: '1px solid #86efac',
-                                    padding: '1px 6px',
-                                    borderRadius: '4px',
-                                    whiteSpace: 'nowrap'
-                                  }}>
-                                    ✓ DONE
-                                  </span>
-                                ) : !item.materialId ? (
-                                  <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700', border: '1px solid #fde68a', whiteSpace: 'nowrap' }}>
-                                    ⚠️ Unmapped
-                                  </span>
-                                ) : null}
-                                {isTargeted && (
-                                  <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                    🎯 Target
-                                  </span>
-                                )}
-                              </div>
-                              {!isDone && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setScanTargetIdx(isTargeted ? null : idx);
-                                    if (!isTargeted && barcodeInputRef.current) {
-                                      barcodeInputRef.current.focus();
-                                    }
-                                  }}
-                                  className="btn"
-                                  style={{
-                                    padding: '2px 7px',
-                                    fontSize: '10.5px',
-                                    fontWeight: '700',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                    backgroundColor: isTargeted ? '#2563eb' : '#f8fafc',
-                                    color: isTargeted ? '#ffffff' : '#334155',
-                                    border: isTargeted ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
-                                    borderRadius: '5px',
-                                    cursor: 'pointer',
-                                    whiteSpace: 'nowrap',
-                                    height: '24px'
-                                  }}
-                                  title="Scan material barcode specifically for this BOM component"
-                                >
-                                  <Scan size={11} />
-                                  <span>{isTargeted ? 'Active' : 'Scan'}</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Bottom Row: Mapped Material Card OR Dropdown */}
-                            <div style={{ width: '100%', minWidth: 0 }}>
-                              {item.isMapped && item.materialId && editingMappingIdx !== idx ? (
-                                (() => {
-                                  const mat = materials.find(m => String(m.id) === String(item.materialId));
-                                  return (
-                                    <div style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '6px',
-                                      padding: '4px 8px',
-                                      borderRadius: '6px',
-                                      backgroundColor: isDone ? '#f0fdf4' : '#f8fafc',
-                                      border: isDone ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
-                                      flexWrap: 'wrap'
-                                    }}>
-                                      {mat?.imageUrl ? (
-                                        <div style={{ width: '20px', height: '20px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
-                                          <img src={mat.imageUrl} alt={mat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                        </div>
-                                      ) : (
-                                        <div style={{ width: '20px', height: '20px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', flexShrink: 0 }}>
-                                          📦
-                                        </div>
-                                      )}
-                                      <span style={{ fontWeight: '700', fontSize: '12px', color: '#0f172a' }}>
-                                        {mat ? (mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name) : 'Mapped Material'}
-                                      </span>
-                                      <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '10px', backgroundColor: '#eef2ff', padding: '1px 5px', borderRadius: '4px', border: '1px solid #c7d2fe', whiteSpace: 'nowrap' }}>
-                                        {mat?.itemCode || mat?.stCode || '—'}
-                                      </span>
-                                      {!isDone && (
-                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto' }}>
-                                          <button
-                                            type="button"
-                                            onClick={() => setEditingMappingIdx(idx)}
-                                            style={{
-                                              padding: '1px 6px',
-                                              fontSize: '10px',
-                                              fontWeight: '600',
-                                              color: '#334155',
-                                              backgroundColor: '#ffffff',
-                                              border: '1px solid #cbd5e1',
-                                              borderRadius: '4px',
-                                              cursor: 'pointer'
-                                            }}
-                                            title="Choose a different inventory material"
-                                          >
-                                            Change
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleMappingChange(idx, 'materialId', '')}
-                                            style={{
-                                              padding: '1px 6px',
-                                              fontSize: '10px',
-                                              fontWeight: '600',
-                                              color: '#dc2626',
-                                              backgroundColor: '#fef2f2',
-                                              border: '1px solid #fecaca',
-                                              borderRadius: '4px',
-                                              cursor: 'pointer'
-                                            }}
-                                            title="Unmap this material to issue directly without inventory deduction"
-                                          >
-                                            ✕ Unmap
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })()
-                              ) : (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 }}>
-                                  <div style={{ flex: 1, minWidth: 0 }}>
-                                    <SearchableMaterialSelect
-                                      materials={materials}
-                                      value={item.materialId || ''}
-                                      onChange={(val) => {
-                                        handleMappingChange(idx, 'materialId', val);
-                                        setEditingMappingIdx(null);
-                                      }}
-                                      disabled={isDone}
-                                      placeholder="🔍 Choose Inventory Material..."
-                                      brandHint={selectedDesign?.brand || ''}
-                                      componentHint={item.bomItemName}
-                                      recommendedMaterials={getComponentRecommendations(item.bomItemName, item.bomItemDetail)}
-                                    />
-                                  </div>
-                                  {editingMappingIdx === idx && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingMappingIdx(null)}
-                                      style={{
-                                        padding: '4px 7px',
-                                        fontSize: '10.5px',
-                                        backgroundColor: '#f1f5f9',
-                                        color: '#475569',
-                                        border: '1px solid #cbd5e1',
-                                        borderRadius: '6px',
-                                        cursor: 'pointer',
-                                        fontWeight: '600',
-                                        whiteSpace: 'nowrap',
-                                        height: '30px'
-                                      }}
-                                    >
-                                      Cancel
-                                    </button>
-                                  )}
-                                  {!item.materialId && (
-                                    <span style={{
-                                      fontSize: '10px',
-                                      backgroundColor: '#fffbeb',
-                                      padding: '3px 6px',
-                                      borderRadius: '4px',
-                                      color: '#92400e',
-                                      fontWeight: '700',
-                                      border: '1px dashed #f59e0b',
-                                      whiteSpace: 'nowrap',
-                                      flexShrink: 0
-                                    }}>
-                                      Direct
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* 3. Current Stock */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          {item.materialId ? (
-                            <div>
-                              <span style={{
-                                fontSize: '13px',
-                                fontWeight: '900',
-                                color: item.currentStock > 0 ? '#15803d' : '#dc2626'
-                              }}>
-                                {Number(item.currentStock || 0).toLocaleString()} {item.unit}
-                              </span>
-                              {item.location && (
-                                <div style={{ fontSize: '10px', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', marginTop: '1px' }}>
-                                  <span>📍 {item.location}</span>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span style={{ color: '#94a3b8', fontWeight: '700' }}>—</span>
-                          )}
-                        </td>
-
-                        {/* 4. Garment Pieces (Base) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
-                          ) : (
-                            <input
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1)}
-                              onChange={(e) => handleMappingChange(idx, 'baseQty', e.target.value)}
-                              disabled={!item.issued}
-                              style={{
-                                width: '75px',
-                                height: '32px',
-                                padding: '0 6px',
-                                borderRadius: '6px',
-                                border: '1.5px solid #cbd5e1',
-                                background: '#ffffff',
-                                textAlign: 'center',
-                                fontSize: '13px',
-                                fontWeight: '800',
-                                color: '#0f172a',
-                                boxSizing: 'border-box'
-                              }}
-                              title="Garment production batch pieces"
-                            />
-                          )}
-                        </td>
-
-                        {/* 5. Mult / Per Pc Operator (× / ÷) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
-                          ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const nextOp = item.multiplierOp === 'divide' ? 'multiply' : 'divide';
-                                  handleMappingChange(idx, 'multiplierOp', nextOp);
-                                }}
-                                disabled={!item.issued}
-                                title={`Toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
-                                style={{
-                                  border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
-                                  background: item.multiplierOp === 'divide' ? '#fef3c7' : '#e0e7ff',
-                                  color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
-                                  borderRadius: '6px',
-                                  fontSize: '15px',
-                                  fontWeight: '900',
-                                  cursor: item.issued ? 'pointer' : 'not-allowed',
-                                  height: '32px',
-                                  width: '32px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  transition: 'all 0.15s ease'
-                                }}
-                              >
-                                {item.multiplierOp === 'divide' ? '÷' : '×'}
-                              </button>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* 6. Multiplier (e.g. 10 / Pc) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
-                          ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                              <input
-                                type="text"
-                                placeholder={item.multiplierOp === 'divide' ? '÷12' : '1'}
-                                value={item.multiplier !== undefined ? item.multiplier : (item.ratePerPiece || 1)}
-                                onChange={(e) => handleMappingChange(idx, 'multiplier', e.target.value)}
-                                disabled={!item.issued}
-                                style={{
-                                  width: '65px',
-                                  height: '32px',
-                                  padding: '0 4px',
-                                  borderRadius: '6px',
-                                  border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
-                                  background: item.multiplierOp === 'divide' ? '#fffbeb' : '#f5f3ff',
-                                  fontSize: '13px',
-                                  fontWeight: '800',
-                                  color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
-                                  textAlign: 'center',
-                                  boxSizing: 'border-box'
-                                }}
-                              />
-                            </div>
-                          )}
-                        </td>
-
-                        {/* 7. Issue Pieces (Total Issue Qty with 1% Variance) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                              <span style={{ fontSize: '12px', fontWeight: '900', color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: '4px', border: '1px solid #86efac', whiteSpace: 'nowrap' }}>
-                                ✓ {item.alreadyIssuedQty > 0 ? `${item.alreadyIssuedQty.toLocaleString()} ${item.unit} Done` : 'Done'}
-                              </span>
-                              {item.alreadyIssuedChallans?.length > 0 && (
-                                <span style={{ fontSize: '9px', color: '#15803d', fontWeight: '700' }}>
-                                  Challan #{item.alreadyIssuedChallans[0]}
-                                </span>
-                              )}
-                            </div>
-                          ) : (() => {
-                            const bVal = Number(item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1));
-                            const multVal = Number(item.multiplier !== undefined && item.multiplier !== '' ? item.multiplier : (item.ratePerPiece || 1)) || 1;
-                            const stdIssuePcs = item.multiplierOp === 'divide' ? Math.ceil(bVal / (multVal || 1)) : Math.ceil(bVal * multVal);
-                            const issue1Pct = Math.round(stdIssuePcs * 0.01);
-                            const maxIssueWith1Pct = stdIssuePcs + issue1Pct;
-                            const curIssuePcs = Number(item.totalRequired !== undefined && item.totalRequired !== null ? item.totalRequired : stdIssuePcs);
-                            const isIssueExceeded = curIssuePcs > maxIssueWith1Pct;
-                            const isWithin1Pct = curIssuePcs >= stdIssuePcs && curIssuePcs <= maxIssueWith1Pct && issue1Pct > 0;
-                            const excessIssue = curIssuePcs - maxIssueWith1Pct;
-
-                            return (
-                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={item.totalRequired !== undefined ? item.totalRequired : stdIssuePcs}
-                                  onChange={(e) => handleMappingChange(idx, 'totalRequired', e.target.value)}
-                                  disabled={!item.issued}
-                                  style={{
-                                    width: '90px',
-                                    height: '32px',
-                                    padding: '0 6px',
-                                    borderRadius: '6px',
-                                    border: item.isShortage ? '2px solid #dc2626' : (isIssueExceeded ? '2px solid #ef4444' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '1.5px solid #10b981' : '1.5px solid #cbd5e1'),
-                                    background: item.isShortage ? '#fef2f2' : (isIssueExceeded ? '#fef2f2' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '#f0fdf4' : '#ffffff'),
-                                    textAlign: 'right',
-                                    fontSize: '13px',
-                                    fontWeight: '900',
-                                    color: item.isShortage ? '#b91c1c' : (isIssueExceeded ? '#b91c1c' : '#0f172a'),
-                                    boxSizing: 'border-box'
-                                  }}
-                                  title={`Issue Pieces: Standard ${stdIssuePcs} + 1% Var (${issue1Pct}) = Max ${maxIssueWith1Pct}`}
-                                />
-                                <span style={{ fontSize: '8.5px', color: '#64748b', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                  {item.multiplierOp === 'divide'
-                                    ? `(= ${bVal.toLocaleString()} ÷ ${item.multiplier || 12} = ${stdIssuePcs})`
-                                    : `(= ${bVal.toLocaleString()} × ${item.multiplier !== undefined ? item.multiplier : 1} = ${stdIssuePcs})`}
-                                </span>
-
-                                {/* 1% Variance on Issue Pieces Buttons & Badges */}
-                                {isIssueExceeded && (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginTop: '1px' }}>
-                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#dc2626', background: '#fee2e2', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap' }}>
-                                      ⚠️ &gt;1% (+{excessIssue})
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
-                                      style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '800', padding: '1px 4px' }}
-                                      title={`Set to 1% variance (${maxIssueWith1Pct})`}
-                                    >
-                                      Set 1% ({maxIssueWith1Pct})
-                                    </button>
-                                  </div>
-                                )}
-
-                                {!isIssueExceeded && curIssuePcs === stdIssuePcs && issue1Pct > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
-                                    style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 5px', marginTop: '1px' }}
-                                    title={`Apply 1% variance on Issue Pieces: +${issue1Pct} ${item.unit || 'pcs'} (Total ${maxIssueWith1Pct})`}
-                                  >
-                                    +1% Var ({maxIssueWith1Pct})
-                                  </button>
-                                )}
-
-                                {!isIssueExceeded && curIssuePcs === maxIssueWith1Pct && issue1Pct > 0 && (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '1px' }}>
-                                    <span style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', fontWeight: '800', padding: '1px 4px' }}>
-                                      ✓ 1% (+{issue1Pct}) Active
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMappingChange(idx, 'totalRequired', stdIssuePcs)}
-                                      style={{ fontSize: '8.5px', color: '#475569', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 4px' }}
-                                      title={`Reset to standard issue pieces (${stdIssuePcs})`}
-                                    >
-                                      Reset ({stdIssuePcs})
-                                    </button>
-                                  </div>
-                                )}
-
-                                {item.isShortage && (
-                                  <span style={{ fontSize: '9px', fontWeight: '800', color: '#991b1b', background: '#fee2e2', border: '1px solid #fca5a5', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap', marginTop: '1px' }}>
-                                    ⛔ Shortage!
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </td>
-
-                        {/* 8. Unit */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <span style={{
-                            minWidth: '46px',
-                            padding: '4px 6px',
-                            borderRadius: '5px',
-                            border: '1px solid #cbd5e1',
-                            background: '#f8fafc',
-                            color: '#334155',
-                            fontSize: '11.5px',
-                            fontWeight: '800',
-                            textAlign: 'center',
-                            display: 'inline-block',
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {item.unit || 'pcs'}
-                          </span>
-                        </td>
-
-                        {/* 9. Balance */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
-                          ) : item.materialId ? (
-                            <div style={{ textAlign: 'right' }}>
-                              <span style={{
-                                fontWeight: '900',
-                                fontSize: '13px',
-                                color: item.isShortage ? '#dc2626' : '#15803d'
-                              }}>
-                                {item.balance.toLocaleString()} {item.unit}
-                              </span>
-                            </div>
-                          ) : (
-                            <span style={{ color: '#94a3b8', fontSize: '11px' }}>—</span>
-                          )}
-                        </td>
-
-                        {/* 10. Action (Select Checkbox OR Done Badge) */}
-                        <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {isDone ? (
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: '900',
-                              color: '#15803d',
-                              background: '#dcfce7',
-                              border: '1.5px solid #86efac',
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              whiteSpace: 'nowrap',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px'
-                            }}>
-                              ✓ DONE
-                            </span>
-                          ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              <input
-                                type="checkbox"
-                                checked={!!item.issued}
-                                onChange={(e) => handleMappingChange(idx, 'issued', e.target.checked)}
-                                style={{ cursor: 'pointer', width: '18px', height: '18px', accentColor: '#2563eb' }}
-                                title={item.issued ? "Selected for issue" : "Click to select for issue"}
-                              />
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Bottom Quick Issue Cart Action Bar */}
-            <div style={{
-              marginTop: '16px',
-              padding: '14px 20px',
-              backgroundColor: 'var(--bg-primary)',
-              borderRadius: '10px',
-              border: '1.5px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '14px'
-            }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <ShoppingCart size={20} style={{ color: '#2563eb' }} />
-                  <strong style={{ fontSize: '15px' }}>
-                    Ready to Issue: {computedItems.filter(i => i.issued && !i.alreadyIssued).length} / {computedItems.filter(i => !i.alreadyIssued).length} Components Selected
-                  </strong>
-                  {computedItems.filter(i => i.alreadyIssued).length > 0 && (
-                    <span style={{
-                      fontSize: '12px',
-                      color: '#15803d',
-                      fontWeight: '800',
-                      backgroundColor: '#dcfce7',
-                      padding: '2px 8px',
-                      borderRadius: '5px',
-                      border: '1px solid #86efac'
-                    }}>
-                      ✓ {computedItems.filter(i => i.alreadyIssued).length} Already DONE
-                    </span>
-                  )}
-                  {computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length > 0 && (
-                    <span style={{ fontSize: '12px', color: '#b45309', fontWeight: '600' }}>
-                      ({computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length} unmapped)
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                  Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>
-                </div>
-              </div>
-
+              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <ClipboardList size={18} style={{ color: '#0284c7' }} />
+                <span>1. Start Production Batch Setup</span>
+              </h3>
               <button
                 type="button"
-                onClick={(e) => handleSubmit(e)}
-                className="btn"
+                onClick={() => setIssueWorkflowMode('without_bom')}
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '12px 24px',
-                  fontWeight: '800',
-                  fontSize: '14px',
+                  padding: '6px 14px',
                   borderRadius: '8px',
-                  cursor: (hasShortage || isSelectedDesignAlreadyIssued) ? 'not-allowed' : 'pointer',
-                  border: 'none',
-                  backgroundColor: (hasShortage || isSelectedDesignAlreadyIssued) ? '#94a3b8' : '#2563eb',
-                  color: '#ffffff',
-                  boxShadow: (hasShortage || isSelectedDesignAlreadyIssued) ? 'none' : '0 4px 14px rgba(37, 99, 235, 0.35)',
-                  transition: 'background-color 0.2s, transform 0.1s'
+                  border: '1.5px solid #7dd3fc',
+                  background: '#ffffff',
+                  color: '#0369a1',
+                  fontSize: '12px',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 1px 4px rgba(2, 132, 199, 0.12)'
                 }}
-                disabled={hasShortage || isSelectedDesignAlreadyIssued}
               >
-                <Send size={17} />
-                <span>Issue Materials for Batch ({pieces} Pcs)</span>
+                <Zap size={14} style={{ color: '#0284c7' }} />
+                <span>⚡ Issue Material Without BOM (Only Item / Bill)</span>
               </button>
             </div>
 
+            <form onSubmit={handleSubmit} style={{ padding: '18px 22px' }}>
+              {formError && (
+                <div style={{
+                  color: 'var(--danger)',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  marginBottom: '14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--danger-light)',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(239, 68, 68, 0.2)'
+                }}>
+                  <AlertTriangle size={16} />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              {/* Setup Inputs Horizontal Grid */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                gap: '14px',
+                alignItems: 'start'
+              }}>
+                {/* Search & Select Approved Lot */}
+                <div className="form-group" style={{ margin: 0, position: 'relative', zIndex: 60 }}>
+                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    Search &amp; Select Approved Lot
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="🔍 Type Lot ID, Brand, Category..."
+                      value={
+                        isFocused
+                          ? searchQuery
+                          : (selectedDesign
+                            ? `Lot ${selectedDesign.id} — ${selectedDesign.brand || 'No Brand'} (${selectedDesign.category})`
+                            : ''
+                          )
+                      }
+                      onFocus={() => {
+                        setIsFocused(true);
+                        setIsOpen(true);
+                        setSearchQuery('');
+                      }}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      style={{
+                        paddingRight: selectedDesign ? '46px' : '30px',
+                        height: '38px',
+                        fontSize: '13px'
+                      }}
+                    />
+
+                    {/* Clear selection button */}
+                    {selectedDesign && !isFocused && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedDesignId('');
+                          setSearchQuery('');
+                        }}
+                        style={{
+                          position: 'absolute',
+                          right: '26px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'var(--text-muted)',
+                          padding: '2px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          fontSize: '12px'
+                        }}
+                        title="Clear selected lot"
+                      >
+                        ✕
+                      </button>
+                    )}
+
+                    {/* Custom dropdown caret indicator */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        right: '12px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        cursor: 'pointer',
+                        color: 'var(--text-muted)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        fontSize: '10px',
+                        pointerEvents: 'none'
+                      }}
+                    >
+                      ▼
+                    </div>
+
+                    {isOpen && (
+                      <>
+                        {/* Transparent Click-Outside Overlay */}
+                        <div
+                          style={{
+                            position: 'fixed',
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            zIndex: 90,
+                            background: 'transparent'
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsOpen(false);
+                            setIsFocused(false);
+                          }}
+                        />
+
+                        {/* Scrollable floating dropdown menu list */}
+                        <div
+                          className="custom-dropdown-menu"
+                          style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: 0,
+                            right: 0,
+                            marginTop: '4px',
+                            maxHeight: '260px',
+                            overflowY: 'auto',
+                            zIndex: 100
+                          }}
+                        >
+                          {filteredDesigns.length === 0 ? (
+                            <div style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '13px', textAlign: 'center' }}>
+                              No matching lots found
+                            </div>
+                          ) : (
+                            filteredDesigns.map(design => {
+                              const lotStatus = getLotIssueStatus(design);
+                              const isSelectionDisabled = lotStatus === 'completed';
+                              const isSelected = String(design.id) === String(selectedDesignId);
+
+                              return (
+                                <div
+                                  key={design.id}
+                                  onClick={() => {
+                                    if (!isSelectionDisabled) {
+                                      setSelectedDesignId(design.id);
+                                      setIsOpen(false);
+                                      setIsFocused(false);
+                                      setSearchQuery('');
+                                    }
+                                  }}
+                                  style={{
+                                    padding: '8px 12px',
+                                    fontSize: '13px',
+                                    cursor: isSelectionDisabled ? 'not-allowed' : 'pointer',
+                                    opacity: isSelectionDisabled ? 0.5 : 1,
+                                    backgroundColor: isSelected
+                                      ? 'var(--accent-color)'
+                                      : 'transparent',
+                                    color: isSelected ? '#ffffff' : 'var(--text-main)',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    borderBottom: '1px solid var(--border-color)',
+                                    transition: 'background-color 0.15s ease'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    if (!isSelectionDisabled && !isSelected) {
+                                      e.currentTarget.style.backgroundColor = 'var(--bg-primary)';
+                                    }
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    if (!isSelectionDisabled && !isSelected) {
+                                      e.currentTarget.style.backgroundColor = 'transparent';
+                                    }
+                                  }}
+                                >
+                                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <strong>Lot {design.id}</strong>
+                                    <span style={{ marginLeft: '6px', fontSize: '12px', color: isSelected ? 'rgba(255,255,255,0.9)' : 'var(--text-muted)' }}>
+                                      ({design.category}) &mdash; {design.brand || 'No Brand'}
+                                    </span>
+                                  </div>
+                                  <div style={{ flexShrink: 0 }}>
+                                    {lotStatus === 'completed' && (
+                                      <span className="status-badge rejected" style={{ fontSize: '10px', padding: '2px 6px' }}>
+                                        Already Issued
+                                      </span>
+                                    )}
+                                    {lotStatus === 'in_process' && (
+                                      <span className="status-badge pending" style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: 'var(--warning-light)', color: 'var(--warning)' }}>
+                                        In Process
+                                      </span>
+                                    )}
+                                    {lotStatus === 'ready' && (
+                                      <span className="status-badge verified" style={{ fontSize: '10px', padding: '2px 6px' }}>
+                                        Ready
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Garment Pieces to Manufacture */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    Garment Pieces to Manufacture
+                  </label>
+                  <input
+                    type="number"
+                    className="form-input"
+                    min="1"
+                    placeholder={isLoadingPieces ? "Fetching..." : "e.g. 500"}
+                    value={isLoadingPieces ? "" : pieces}
+                    onChange={(e) => setPieces(Math.max(1, Number(e.target.value)))}
+                    disabled={isSelectedDesignAlreadyIssued || isLoadingPieces}
+                    style={{ height: '38px', fontSize: '13px' }}
+                    required
+                  />
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginTop: '3px' }}>
+                    {isLoadingPieces ? "Retrieving cutting logs..." : "Scales BOM quantities automatically."}
+                  </span>
+                </div>
+
+                {/* Person Name (Issuer) */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    <span>Person Name (Issuer)</span>
+                    <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. John Doe"
+                    value={personName}
+                    onChange={(e) => setPersonName(e.target.value)}
+                    disabled={isSelectedDesignAlreadyIssued}
+                    style={{ height: '38px', fontSize: '13px' }}
+                    required
+                  />
+                </div>
+
+                {/* Received Name (Receiver Person) */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    <span>Received Name (Receiver)</span>
+                    <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Masterji / Tailor / Line Incharge"
+                    value={receiverName}
+                    onChange={(e) => setReceiverName(e.target.value)}
+                    disabled={isSelectedDesignAlreadyIssued}
+                    style={{ height: '38px', fontSize: '13px' }}
+                    required
+                  />
+                </div>
+
+                {/* Receiver Department / Line */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    Receiver Department / Line
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Cutting / Stitching / Line 1"
+                    value={receiverDept}
+                    onChange={(e) => setReceiverDept(e.target.value)}
+                    disabled={isSelectedDesignAlreadyIssued}
+                    style={{ height: '38px', fontSize: '13px' }}
+                  />
+                </div>
+
+                {/* Supervisor Name */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    Supervisor Name
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Floor Supervisor / Master"
+                    value={supervisorName}
+                    onChange={(e) => setSupervisorName(e.target.value)}
+                    disabled={isSelectedDesignAlreadyIssued}
+                    style={{ height: '38px', fontSize: '13px' }}
+                  />
+                </div>
+
+                {/* Remarks / Issue Notes */}
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
+                    Remarks / Issue Notes
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. Floor Requisition / Sample Batch"
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    disabled={isSelectedDesignAlreadyIssued}
+                    style={{ height: '38px', fontSize: '13px' }}
+                  />
+                </div>
+              </div>
+
+              {/* Warning alerts placed cleanly below inputs */}
+              {isSelectedDesignAlreadyIssued && (
+                <div style={{
+                  color: 'var(--danger)',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  marginTop: '14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--danger-light)',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(239, 68, 68, 0.2)'
+                }}>
+                  <AlertTriangle size={16} />
+                  <span>Materials already issued for Lot {selectedDesignId}. First-time issue is completed. For additional materials, please use the &quot;Extra Material Issue&quot; tab.</span>
+                </div>
+              )}
+            </form>
           </div>
-        )}
+
+          {/* ── MAIN FULL-WIDTH SECTION: CALCULATED MATERIAL REQUIREMENTS ──────── */}
+          <div className="panel" style={{ minHeight: '320px', minWidth: 0, padding: 0, marginBottom: '24px', borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'hidden' }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
+              borderBottom: '1.5px solid #93c5fd',
+              padding: '11px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px'
+            }}>
+              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <Layers size={18} style={{ color: '#0284c7' }} />
+                <span>2. Calculated Material Requirements &amp; Stock Deduction</span>
+              </h3>
+              <span style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1' }}>
+                Approved BOM Material Allocation
+              </span>
+            </div>
+            <div style={{ padding: '20px 24px' }}>
+
+              {!selectedDesign ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '220px', padding: '24px', color: '#475569', textAlign: 'center', gap: '8px', background: '#f8fcff', borderRadius: '10px', border: '1.5px dashed #bae6fd' }}>
+                  <HelpCircle size={44} strokeWidth={1.3} style={{ marginBottom: '4px', color: '#38bdf8' }} />
+                  <p style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: '#0c4a6e' }}>
+                    Select an approved design lot in the batch setup above to analyze production material needs.
+                  </p>
+                  <p style={{ fontSize: '12.5px', color: '#64748b', margin: '0 0 12px 0', maxWidth: '480px' }}>
+                    Or if this production lot has no approved BOM, switch to Direct Without-BOM Material Issue to issue raw materials directly to the floor.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIssueWorkflowMode('without_bom')}
+                    style={{
+                      padding: '9px 20px',
+                      borderRadius: '8px',
+                      border: '1.5px solid #7dd3fc',
+                      background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                      color: '#ffffff',
+                      fontSize: '13px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      boxShadow: '0 4px 14px rgba(2, 132, 199, 0.25)',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    <Zap size={16} />
+                    <span>⚡ Issue Materials Without BOM (Direct Floor Movement)</span>
+                  </button>
+                </div>
+              ) : isLoadingPieces ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '220px', color: 'var(--text-muted)', textAlign: 'center' }}>
+                  <div className="spinner-loader" style={{
+                    border: '4px solid rgba(0, 0, 0, 0.1)',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '50%',
+                    borderLeftColor: 'var(--accent-color)',
+                    animation: 'spin 1.2s linear infinite',
+                    marginBottom: '16px'
+                  }} />
+                  <p style={{ fontSize: '14px', fontWeight: '500' }}>Analyzing production specifications & cutting reports...</p>
+                </div>
+              ) : (
+                <div>
+                  {/* Garment Item & Primary Fabric Bar (Matching Image 1) */}
+                  <div style={{ marginBottom: '16px', padding: '12px 18px', backgroundColor: 'var(--bg-primary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', flexWrap: 'wrap', gap: '10px' }}>
+                      <span><strong>Garment Item:</strong> {selectedDesign.category}</span>
+                      <span><strong>Primary Fabric:</strong> {selectedDesign.fabricType || 'N/A'}</span>
+                      {selectedDesign.brand && (
+                        <span><strong>Brand:</strong> {selectedDesign.brand}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Informative Tip Box explaining calculations (Matching Image 1) */}
+                  <div style={{
+                    marginBottom: '16px',
+                    padding: '12px 18px',
+                    backgroundColor: 'var(--accent-light)',
+                    borderRadius: '8px',
+                    borderLeft: '4px solid var(--accent-color)',
+                    fontSize: '12.5px',
+                    lineHeight: '1.6',
+                    color: 'var(--text-main)'
+                  }}>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                      <HelpCircle size={18} style={{ color: 'var(--accent-color)', marginTop: '2px', flexShrink: 0 }} />
+                      <div>
+                        <strong>Calculation Guide:</strong>
+                        <ul style={{ margin: '4px 0 0 16px', paddingLeft: '0' }}>
+                          <li><strong>Total Needed</strong> = Garment Pieces &times; Qty/Piece. Feel free to edit either field; the other will recalculate automatically!</li>
+                          <li><strong>Current Stock</strong> is the available raw material stock in your catalog.</li>
+                          <li><strong>After Issue</strong> is your remaining inventory balance (<code>Current Stock &minus; Total Needed</code>). If it is negative, a shortage is flagged in red.</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Barcode Quick-Scan & Mapping Box (New Feature with Full Width) */}
+                  <div style={{
+                    marginBottom: '18px',
+                    padding: '14px 18px',
+                    background: 'linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 100%)',
+                    borderRadius: '10px',
+                    border: '1.5px solid #93c5fd',
+                    boxShadow: '0 2px 8px rgba(37, 99, 235, 0.08)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                          backgroundColor: '#2563eb',
+                          color: '#ffffff',
+                          padding: '7px',
+                          borderRadius: '8px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 2px 4px rgba(37, 99, 235, 0.3)'
+                        }}>
+                          <Scan size={18} />
+                        </div>
+                        <div>
+                          <h4 style={{ margin: 0, fontSize: '14px', fontWeight: '800', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span>⚡ Barcode Material Scanner &amp; Auto-Mapping</span>
+                            <span style={{ fontSize: '10px', backgroundColor: '#dbeafe', color: '#1d4ed8', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase', fontWeight: '700' }}>
+                              Physical Gun / Keyboard
+                            </span>
+                          </h4>
+                          <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#475569' }}>
+                            {scanTargetIdx !== null && bomMappings[scanTargetIdx] ? (
+                              <span style={{ color: '#2563eb', fontWeight: '800' }}>
+                                🎯 Target Focused: Scanning will map directly to &quot;{bomMappings[scanTargetIdx].bomItemName}&quot;
+                              </span>
+                            ) : (
+                              <span>Scan any material barcode (e.g. <code>MT1001</code>, <code>1001-A01</code>) to auto-map into BOM component rows.</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Cart / Ready Status Badge */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '6px 12px',
+                          backgroundColor: '#ffffff',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '12.5px',
+                          fontWeight: '700',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                        }}>
+                          <ShoppingCart size={16} style={{ color: '#2563eb' }} />
+                          <span>Issue Cart:</span>
+                          <span style={{
+                            backgroundColor: computedItems.filter(i => i.issued).length > 0 ? '#10b981' : '#64748b',
+                            color: '#ffffff',
+                            padding: '2px 9px',
+                            borderRadius: '12px',
+                            fontSize: '11.5px',
+                            fontWeight: '800'
+                          }}>
+                            {computedItems.filter(i => i.issued).length} / {computedItems.length} Selected
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleBarcodeScan} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <div style={{ position: 'relative', flex: '1 1 260px' }}>
+                        <Barcode size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                        <input
+                          ref={barcodeInputRef}
+                          type="text"
+                          value={barcodeInput}
+                          onChange={(e) => setBarcodeInput(e.target.value)}
+                          placeholder="Scan or enter material barcode (e.g. ST00079)..."
+                          disabled={!selectedDesign}
+                          style={{
+                            width: '100%',
+                            height: '42px',
+                            padding: '0 12px 0 38px',
+                            borderRadius: '8px',
+                            border: '1.5px solid #93c5fd',
+                            backgroundColor: '#ffffff',
+                            fontSize: '13px',
+                            outline: 'none',
+                            boxSizing: 'border-box'
+                          }}
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        style={{
+                          height: '42px',
+                          padding: '0 18px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontWeight: '700',
+                          fontSize: '13px',
+                          whiteSpace: 'nowrap'
+                        }}
+                        disabled={!selectedDesign || !barcodeInput.trim()}
+                      >
+                        <Scan size={16} />
+                        <span>Map Material</span>
+                      </button>
+
+                      {scanTargetIdx !== null && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setScanTargetIdx(null)}
+                          style={{ height: '42px', padding: '0 12px', fontSize: '12px', whiteSpace: 'nowrap' }}
+                        >
+                          Clear Target
+                        </button>
+                      )}
+                    </form>
+
+                    {/* Scan Feedback Alert */}
+                    {scanNotice && (
+                      <div style={{
+                        marginTop: '10px',
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: scanNotice.type === 'success' ? '#ecfdf5' : '#fef2f2',
+                        color: scanNotice.type === 'success' ? '#065f46' : '#991b1b',
+                        border: `1px solid ${scanNotice.type === 'success' ? '#a7f3d0' : '#fecaca'}`
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {scanNotice.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                          <span>{scanNotice.text}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setScanNotice(null)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Previously Issued Materials Banner for Selected Lot */}
+                  {selectedLotAudit && Object.keys(selectedLotAudit.materialsSummary || {}).length > 0 && (
+                    <div style={{
+                      marginBottom: '16px',
+                      padding: '12px 16px',
+                      borderRadius: '10px',
+                      background: '#fffbeb',
+                      border: '1.5px solid #fde68a',
+                      boxShadow: '0 2px 6px rgba(217, 119, 6, 0.08)'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '16px' }}>⚠️</span>
+                          <strong style={{ fontSize: '13px', color: '#92400e' }}>
+                            Previously Issued Materials for Lot #{selectedLotAudit.lotId} ({selectedLotAudit.allLogs.length} transaction{selectedLotAudit.allLogs.length > 1 ? 's' : ''})
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => setSelectedLotAuditDetail(selectedLotAudit)}
+                          style={{ fontSize: '11px', padding: '2px 8px' }}
+                        >
+                          View Full Audit
+                        </button>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' }}>
+                        {Object.values(selectedLotAudit.materialsSummary).map((mat, idx) => (
+                          <div key={idx} style={{
+                            background: '#ffffff',
+                            borderRadius: '6px',
+                            border: '1px solid #fde68a',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '6px'
+                          }}>
+                            <div>
+                              <span style={{ fontSize: '10px', fontWeight: '800', color: '#92400e', background: '#fef3c7', padding: '1px 5px', borderRadius: '3px', marginRight: '4px' }}>
+                                {mat.bomItemName}
+                              </span>
+                              <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e293b' }}>
+                                {mat.materialName}
+                              </span>
+                            </div>
+                            <span style={{
+                              fontSize: '12px',
+                              fontWeight: '900',
+                              color: '#c2410c',
+                              background: '#fff7ed',
+                              padding: '2px 7px',
+                              borderRadius: '5px',
+                              border: '1px solid #ffedd5',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {mat.totalIssuedQty.toLocaleString('en-IN')} {mat.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── SECTION 3: MATERIAL ALLOCATION & STOCK DEDUCTION GRID (Matching Image 1) ── */}
+                  <div style={{
+                    background: '#1e3a8a',
+                    color: '#ffffff',
+                    padding: '10px 14px',
+                    borderRadius: '8px 8px 0 0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    marginTop: '10px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '800' }}>
+                      <Package size={16} />
+                      <span>3. Material Allocation &amp; Stock Deduction Grid</span>
+                    </div>
+                    <span style={{ fontSize: '11px', color: '#bfdbfe' }}>
+                      Select one or multiple BOM items to issue. Inventory stock will be deducted and recorded on the official Challan / Bill.
+                    </span>
+                  </div>
+
+                  <div className="custom-table-container" style={{ width: '100%', overflowX: 'auto', border: '1px solid #1e3a8a', borderTop: 'none', borderRadius: '0 0 8px 8px', paddingBottom: '4px', background: '#ffffff' }}>
+                    <table className="custom-table" style={{ fontSize: '12px', width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                      <thead>
+                        <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                          <th style={{ padding: '10px 6px', width: '34px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
+                          <th style={{ padding: '10px 10px', minWidth: '240px', whiteSpace: 'nowrap' }}>
+                            Component / Item Map ({computedItems.length})
+                          </th>
+                          <th style={{ padding: '10px 8px', width: '105px', textAlign: 'right', whiteSpace: 'nowrap' }}>Current Stock</th>
+                          <th style={{ padding: '10px 6px', width: '88px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div>Garment Pieces</div>
+                            <div style={{ fontSize: '9px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                              ({(pieces > 0 ? pieces : 1).toLocaleString()} Pcs)
+                            </div>
+                          </th>
+                          <th style={{ padding: '10px 4px', width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div>Mult / Per Pc</div>
+                            <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                              (× / ÷)
+                            </div>
+                          </th>
+                          <th style={{ padding: '10px 4px', width: '74px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div>Multiplier</div>
+                            <div style={{ fontSize: '8.5px', color: '#cbd5e1', fontWeight: '600', textTransform: 'none' }}>
+                              (e.g. 10 / Pc)
+                            </div>
+                          </th>
+                          <th style={{ padding: '10px 8px', width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <div>Total Issue Qty</div>
+                            <div style={{ fontSize: '8.5px', color: '#86efac', fontWeight: '700', textTransform: 'none' }}>
+                              (1% Variance)
+                            </div>
+                          </th>
+                          <th style={{ padding: '10px 6px', width: '58px', textAlign: 'center', whiteSpace: 'nowrap' }}>Unit</th>
+                          <th style={{ padding: '10px 8px', width: '88px', textAlign: 'right', whiteSpace: 'nowrap' }}>Balance</th>
+                          <th style={{ padding: '10px 6px', width: '72px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontSize: '10.5px' }}>Action</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {computedItems.map((item, idx) => {
+                          const isTargeted = scanTargetIdx === idx;
+                          const isDone = !!item.alreadyIssued;
+
+                          return (
+                            <tr key={idx} style={{
+                              borderBottom: '1px solid #e2e8f0',
+                              backgroundColor: isTargeted
+                                ? 'rgba(37, 99, 235, 0.08)'
+                                : isDone
+                                  ? '#f8fafc'
+                                  : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
+                              outline: isTargeted ? '2px solid #2563eb' : 'none',
+                              transition: 'background-color 0.15s ease',
+                              opacity: isDone ? 0.85 : 1
+                            }}>
+                              {/* 1. Sequence # */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', fontWeight: '800', color: isDone ? '#15803d' : '#64748b', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    width: '20px',
+                                    height: '20px',
+                                    borderRadius: '50%',
+                                    backgroundColor: '#dcfce7',
+                                    color: '#15803d',
+                                    fontSize: '11px',
+                                    fontWeight: '900',
+                                    border: '1px solid #86efac'
+                                  }}>
+                                    ✓
+                                  </span>
+                                ) : (
+                                  idx + 1
+                                )}
+                              </td>
+
+                              {/* 2. Component & Inventory Item Map (Compact 2-Row Stack) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 10px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', width: '100%' }}>
+                                  {/* Top Row: Component Name + Status + Scan */}
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <strong style={{
+                                        fontSize: '12.5px',
+                                        fontWeight: '800',
+                                        color: isDone ? '#15803d' : '#0f172a',
+                                        whiteSpace: 'nowrap'
+                                      }}>
+                                        {item.bomItemName}
+                                      </strong>
+                                      {isDone ? (
+                                        <span style={{
+                                          fontSize: '10px',
+                                          fontWeight: '800',
+                                          backgroundColor: '#dcfce7',
+                                          color: '#15803d',
+                                          border: '1px solid #86efac',
+                                          padding: '1px 6px',
+                                          borderRadius: '4px',
+                                          whiteSpace: 'nowrap'
+                                        }}>
+                                          ✓ DONE
+                                        </span>
+                                      ) : !item.materialId ? (
+                                        <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: '700', border: '1px solid #fde68a', whiteSpace: 'nowrap' }}>
+                                          ⚠️ Unmapped
+                                        </span>
+                                      ) : null}
+                                      {isTargeted && (
+                                        <span style={{ fontSize: '10px', padding: '1px 6px', backgroundColor: '#dbeafe', color: '#1d4ed8', borderRadius: '4px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                          🎯 Target
+                                        </span>
+                                      )}
+                                    </div>
+                                    {!isDone && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setScanTargetIdx(isTargeted ? null : idx);
+                                          if (!isTargeted && barcodeInputRef.current) {
+                                            barcodeInputRef.current.focus();
+                                          }
+                                        }}
+                                        className="btn"
+                                        style={{
+                                          padding: '2px 7px',
+                                          fontSize: '10.5px',
+                                          fontWeight: '700',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '3px',
+                                          backgroundColor: isTargeted ? '#2563eb' : '#f8fafc',
+                                          color: isTargeted ? '#ffffff' : '#334155',
+                                          border: isTargeted ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
+                                          borderRadius: '5px',
+                                          cursor: 'pointer',
+                                          whiteSpace: 'nowrap',
+                                          height: '24px'
+                                        }}
+                                        title="Scan material barcode specifically for this BOM component"
+                                      >
+                                        <Scan size={11} />
+                                        <span>{isTargeted ? 'Active' : 'Scan'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Bottom Row: Mapped Material Card OR Dropdown */}
+                                  <div style={{ width: '100%', minWidth: 0 }}>
+                                    {item.isMapped && item.materialId && editingMappingIdx !== idx ? (
+                                      (() => {
+                                        const mat = materials.find(m => String(m.id) === String(item.materialId));
+                                        return (
+                                          <div style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '6px',
+                                            padding: '4px 8px',
+                                            borderRadius: '6px',
+                                            backgroundColor: isDone ? '#f0fdf4' : '#f8fafc',
+                                            border: isDone ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
+                                            flexWrap: 'wrap'
+                                          }}>
+                                            {mat?.imageUrl ? (
+                                              <div style={{ width: '20px', height: '20px', borderRadius: '4px', overflow: 'hidden', border: '1px solid #cbd5e1', flexShrink: 0 }}>
+                                                <img src={mat.imageUrl} alt={mat.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                              </div>
+                                            ) : (
+                                              <div style={{ width: '20px', height: '20px', borderRadius: '4px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', flexShrink: 0 }}>
+                                                📦
+                                              </div>
+                                            )}
+                                            <span style={{ fontWeight: '700', fontSize: '12px', color: '#0f172a' }}>
+                                              {mat ? (mat.color && mat.color !== 'Default' ? `${mat.name} (${mat.color})` : mat.name) : 'Mapped Material'}
+                                            </span>
+                                            <span style={{ color: '#4338ca', fontWeight: '700', fontSize: '10px', backgroundColor: '#eef2ff', padding: '1px 5px', borderRadius: '4px', border: '1px solid #c7d2fe', whiteSpace: 'nowrap' }}>
+                                              {mat?.itemCode || mat?.stCode || '—'}
+                                            </span>
+                                            {!isDone && (
+                                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto' }}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setEditingMappingIdx(idx)}
+                                                  style={{
+                                                    padding: '1px 6px',
+                                                    fontSize: '10px',
+                                                    fontWeight: '600',
+                                                    color: '#334155',
+                                                    backgroundColor: '#ffffff',
+                                                    border: '1px solid #cbd5e1',
+                                                    borderRadius: '4px',
+                                                    cursor: 'pointer'
+                                                  }}
+                                                  title="Choose a different inventory material"
+                                                >
+                                                  Change
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleMappingChange(idx, 'materialId', '')}
+                                                  style={{
+                                                    padding: '1px 6px',
+                                                    fontSize: '10px',
+                                                    fontWeight: '600',
+                                                    color: '#dc2626',
+                                                    backgroundColor: '#fef2f2',
+                                                    border: '1px solid #fecaca',
+                                                    borderRadius: '4px',
+                                                    cursor: 'pointer'
+                                                  }}
+                                                  title="Unmap this material to issue directly without inventory deduction"
+                                                >
+                                                  ✕ Unmap
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })()
+                                    ) : (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 }}>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <SearchableMaterialSelect
+                                            materials={materials}
+                                            value={item.materialId || ''}
+                                            onChange={(val) => {
+                                              handleMappingChange(idx, 'materialId', val);
+                                              setEditingMappingIdx(null);
+                                            }}
+                                            disabled={isDone}
+                                            placeholder="🔍 Choose Inventory Material..."
+                                            brandHint={selectedDesign?.brand || ''}
+                                            componentHint={item.bomItemName}
+                                            recommendedMaterials={getComponentRecommendations(item.bomItemName, item.bomItemDetail)}
+                                          />
+                                        </div>
+                                        {editingMappingIdx === idx && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingMappingIdx(null)}
+                                            style={{
+                                              padding: '4px 7px',
+                                              fontSize: '10.5px',
+                                              backgroundColor: '#f1f5f9',
+                                              color: '#475569',
+                                              border: '1px solid #cbd5e1',
+                                              borderRadius: '6px',
+                                              cursor: 'pointer',
+                                              fontWeight: '600',
+                                              whiteSpace: 'nowrap',
+                                              height: '30px'
+                                            }}
+                                          >
+                                            Cancel
+                                          </button>
+                                        )}
+                                        {!item.materialId && (
+                                          <span style={{
+                                            fontSize: '10px',
+                                            backgroundColor: '#fffbeb',
+                                            padding: '3px 6px',
+                                            borderRadius: '4px',
+                                            color: '#92400e',
+                                            fontWeight: '700',
+                                            border: '1px dashed #f59e0b',
+                                            whiteSpace: 'nowrap',
+                                            flexShrink: 0
+                                          }}>
+                                            Direct
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* 3. Current Stock */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {item.materialId ? (
+                                  <div>
+                                    <span style={{
+                                      fontSize: '13px',
+                                      fontWeight: '900',
+                                      color: item.currentStock > 0 ? '#15803d' : '#dc2626'
+                                    }}>
+                                      {Number(item.currentStock || 0).toLocaleString()} {item.unit}
+                                    </span>
+                                    {item.location && (
+                                      <div style={{ fontSize: '10px', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', marginTop: '1px' }}>
+                                        <span>📍 {item.location}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#94a3b8', fontWeight: '700' }}>—</span>
+                                )}
+                              </td>
+
+                              {/* 4. Garment Pieces (Base) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                                ) : (
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    value={item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1)}
+                                    onChange={(e) => handleMappingChange(idx, 'baseQty', e.target.value)}
+                                    disabled={!item.issued}
+                                    style={{
+                                      width: '75px',
+                                      height: '32px',
+                                      padding: '0 6px',
+                                      borderRadius: '6px',
+                                      border: '1.5px solid #cbd5e1',
+                                      background: '#ffffff',
+                                      textAlign: 'center',
+                                      fontSize: '13px',
+                                      fontWeight: '800',
+                                      color: '#0f172a',
+                                      boxSizing: 'border-box'
+                                    }}
+                                    title="Garment production batch pieces"
+                                  />
+                                )}
+                              </td>
+
+                              {/* 5. Mult / Per Pc Operator (× / ÷) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                                ) : (
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextOp = item.multiplierOp === 'divide' ? 'multiply' : 'divide';
+                                        handleMappingChange(idx, 'multiplierOp', nextOp);
+                                      }}
+                                      disabled={!item.issued}
+                                      title={`Toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
+                                      style={{
+                                        border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
+                                        background: item.multiplierOp === 'divide' ? '#fef3c7' : '#e0e7ff',
+                                        color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
+                                        borderRadius: '6px',
+                                        fontSize: '15px',
+                                        fontWeight: '900',
+                                        cursor: item.issued ? 'pointer' : 'not-allowed',
+                                        height: '32px',
+                                        width: '32px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                    >
+                                      {item.multiplierOp === 'divide' ? '÷' : '×'}
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* 6. Multiplier (e.g. 10 / Pc) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 4px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                                ) : (
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                                    <input
+                                      type="text"
+                                      placeholder={item.multiplierOp === 'divide' ? '÷12' : '1'}
+                                      value={item.multiplier !== undefined ? item.multiplier : (item.ratePerPiece || 1)}
+                                      onChange={(e) => handleMappingChange(idx, 'multiplier', e.target.value)}
+                                      disabled={!item.issued}
+                                      style={{
+                                        width: '65px',
+                                        height: '32px',
+                                        padding: '0 4px',
+                                        borderRadius: '6px',
+                                        border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #6366f1',
+                                        background: item.multiplierOp === 'divide' ? '#fffbeb' : '#f5f3ff',
+                                        fontSize: '13px',
+                                        fontWeight: '800',
+                                        color: item.multiplierOp === 'divide' ? '#b45309' : '#4338ca',
+                                        textAlign: 'center',
+                                        boxSizing: 'border-box'
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* 7. Issue Pieces (Total Issue Qty with 1% Variance) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                                    <span style={{ fontSize: '12px', fontWeight: '900', color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: '4px', border: '1px solid #86efac', whiteSpace: 'nowrap' }}>
+                                      ✓ {item.alreadyIssuedQty > 0 ? `${item.alreadyIssuedQty.toLocaleString()} ${item.unit} Done` : 'Done'}
+                                    </span>
+                                    {item.alreadyIssuedChallans?.length > 0 && (
+                                      <span style={{ fontSize: '9px', color: '#15803d', fontWeight: '700' }}>
+                                        Challan #{item.alreadyIssuedChallans[0]}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (() => {
+                                  const bVal = Number(item.baseQty !== undefined ? item.baseQty : (pieces > 0 ? pieces : 1));
+                                  const multVal = Number(item.multiplier !== undefined && item.multiplier !== '' ? item.multiplier : (item.ratePerPiece || 1)) || 1;
+                                  const stdIssuePcs = item.multiplierOp === 'divide' ? Math.ceil(bVal / (multVal || 1)) : Math.ceil(bVal * multVal);
+                                  const issue1Pct = Math.round(stdIssuePcs * 0.01);
+                                  const maxIssueWith1Pct = stdIssuePcs + issue1Pct;
+                                  const curIssuePcs = Number(item.totalRequired !== undefined && item.totalRequired !== null ? item.totalRequired : stdIssuePcs);
+                                  const isIssueExceeded = curIssuePcs > maxIssueWith1Pct;
+                                  const isWithin1Pct = curIssuePcs >= stdIssuePcs && curIssuePcs <= maxIssueWith1Pct && issue1Pct > 0;
+                                  const excessIssue = curIssuePcs - maxIssueWith1Pct;
+
+                                  return (
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        value={item.totalRequired !== undefined ? item.totalRequired : stdIssuePcs}
+                                        onChange={(e) => handleMappingChange(idx, 'totalRequired', e.target.value)}
+                                        disabled={!item.issued}
+                                        style={{
+                                          width: '90px',
+                                          height: '32px',
+                                          padding: '0 6px',
+                                          borderRadius: '6px',
+                                          border: item.isShortage ? '2px solid #dc2626' : (isIssueExceeded ? '2px solid #ef4444' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '1.5px solid #10b981' : '1.5px solid #cbd5e1'),
+                                          background: item.isShortage ? '#fef2f2' : (isIssueExceeded ? '#fef2f2' : isWithin1Pct && curIssuePcs > stdIssuePcs ? '#f0fdf4' : '#ffffff'),
+                                          textAlign: 'right',
+                                          fontSize: '13px',
+                                          fontWeight: '900',
+                                          color: item.isShortage ? '#b91c1c' : (isIssueExceeded ? '#b91c1c' : '#0f172a'),
+                                          boxSizing: 'border-box'
+                                        }}
+                                        title={`Issue Pieces: Standard ${stdIssuePcs} + 1% Var (${issue1Pct}) = Max ${maxIssueWith1Pct}`}
+                                      />
+                                      <span style={{ fontSize: '8.5px', color: '#64748b', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                        {item.multiplierOp === 'divide'
+                                          ? `(= ${bVal.toLocaleString()} ÷ ${item.multiplier || 12} = ${stdIssuePcs})`
+                                          : `(= ${bVal.toLocaleString()} × ${item.multiplier !== undefined ? item.multiplier : 1} = ${stdIssuePcs})`}
+                                      </span>
+
+                                      {/* 1% Variance on Issue Pieces Buttons & Badges */}
+                                      {isIssueExceeded && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginTop: '1px' }}>
+                                          <span style={{ fontSize: '9px', fontWeight: '800', color: '#dc2626', background: '#fee2e2', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap' }}>
+                                            ⚠️ &gt;1% (+{excessIssue})
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
+                                            style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '800', padding: '1px 4px' }}
+                                            title={`Set to 1% variance (${maxIssueWith1Pct})`}
+                                          >
+                                            Set 1% ({maxIssueWith1Pct})
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {!isIssueExceeded && curIssuePcs === stdIssuePcs && issue1Pct > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMappingChange(idx, 'totalRequired', maxIssueWith1Pct)}
+                                          style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 5px', marginTop: '1px' }}
+                                          title={`Apply 1% variance on Issue Pieces: +${issue1Pct} ${item.unit || 'pcs'} (Total ${maxIssueWith1Pct})`}
+                                        >
+                                          +1% Var ({maxIssueWith1Pct})
+                                        </button>
+                                      )}
+
+                                      {!isIssueExceeded && curIssuePcs === maxIssueWith1Pct && issue1Pct > 0 && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '1px' }}>
+                                          <span style={{ fontSize: '8.5px', color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '3px', fontWeight: '800', padding: '1px 4px' }}>
+                                            ✓ 1% (+{issue1Pct}) Active
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMappingChange(idx, 'totalRequired', stdIssuePcs)}
+                                            style={{ fontSize: '8.5px', color: '#475569', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '3px', cursor: 'pointer', fontWeight: '700', padding: '1px 4px' }}
+                                            title={`Reset to standard issue pieces (${stdIssuePcs})`}
+                                          >
+                                            Reset ({stdIssuePcs})
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {item.isShortage && (
+                                        <span style={{ fontSize: '9px', fontWeight: '800', color: '#991b1b', background: '#fee2e2', border: '1px solid #fca5a5', padding: '1px 4px', borderRadius: '3px', whiteSpace: 'nowrap', marginTop: '1px' }}>
+                                          ⛔ Shortage!
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+
+                              {/* 8. Unit */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                <span style={{
+                                  minWidth: '46px',
+                                  padding: '4px 6px',
+                                  borderRadius: '5px',
+                                  border: '1px solid #cbd5e1',
+                                  background: '#f8fafc',
+                                  color: '#334155',
+                                  fontSize: '11.5px',
+                                  fontWeight: '800',
+                                  textAlign: 'center',
+                                  display: 'inline-block',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  {item.unit || 'pcs'}
+                                </span>
+                              </td>
+
+                              {/* 9. Balance */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: '800' }}>—</span>
+                                ) : item.materialId ? (
+                                  <div style={{ textAlign: 'right' }}>
+                                    <span style={{
+                                      fontWeight: '900',
+                                      fontSize: '13px',
+                                      color: item.isShortage ? '#dc2626' : '#15803d'
+                                    }}>
+                                      {item.balance.toLocaleString()} {item.unit}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#94a3b8', fontSize: '11px' }}>—</span>
+                                )}
+                              </td>
+
+                              {/* 10. Action (Select Checkbox OR Done Badge) */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {isDone ? (
+                                  <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: '900',
+                                    color: '#15803d',
+                                    background: '#dcfce7',
+                                    border: '1.5px solid #86efac',
+                                    padding: '3px 8px',
+                                    borderRadius: '4px',
+                                    whiteSpace: 'nowrap',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px'
+                                  }}>
+                                    ✓ DONE
+                                  </span>
+                                ) : (
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setBomMappings((prev) => prev.filter((_, i) => i !== idx))}
+                                      title="Remove / Delete this component row"
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '8px',
+                                        border: '1px solid #fecaca',
+                                        backgroundColor: '#fef2f2',
+                                        color: '#dc2626',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                    >
+                                      <Trash2 size={15} />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Bottom Quick Issue Cart Action Bar */}
+                  <div style={{
+                    marginTop: '16px',
+                    padding: '14px 20px',
+                    backgroundColor: 'var(--bg-primary)',
+                    borderRadius: '10px',
+                    border: '1.5px solid var(--border-color)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '14px'
+                  }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <ShoppingCart size={20} style={{ color: '#2563eb' }} />
+                        <strong style={{ fontSize: '15px' }}>
+                          Ready to Issue: {computedItems.filter(i => i.issued && !i.alreadyIssued).length} / {computedItems.filter(i => !i.alreadyIssued).length} Components Selected
+                        </strong>
+                        {computedItems.filter(i => i.alreadyIssued).length > 0 && (
+                          <span style={{
+                            fontSize: '12px',
+                            color: '#15803d',
+                            fontWeight: '800',
+                            backgroundColor: '#dcfce7',
+                            padding: '2px 8px',
+                            borderRadius: '5px',
+                            border: '1px solid #86efac'
+                          }}>
+                            ✓ {computedItems.filter(i => i.alreadyIssued).length} Already DONE
+                          </span>
+                        )}
+                        {computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length > 0 && (
+                          <span style={{ fontSize: '12px', color: '#b45309', fontWeight: '600' }}>
+                            ({computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length} unmapped)
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                        Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleSubmit(e)}
+                      className="btn"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '12px 24px',
+                        fontWeight: '800',
+                        fontSize: '14px',
+                        borderRadius: '8px',
+                        cursor: (hasShortage || isSelectedDesignAlreadyIssued) ? 'not-allowed' : 'pointer',
+                        border: 'none',
+                        backgroundColor: (hasShortage || isSelectedDesignAlreadyIssued) ? '#94a3b8' : '#2563eb',
+                        color: '#ffffff',
+                        boxShadow: (hasShortage || isSelectedDesignAlreadyIssued) ? 'none' : '0 4px 14px rgba(37, 99, 235, 0.35)',
+                        transition: 'background-color 0.2s, transform 0.1s'
+                      }}
+                      disabled={hasShortage || isSelectedDesignAlreadyIssued}
+                    >
+                      <Send size={17} />
+                      <span>Issue Materials for Batch ({pieces} Pcs)</span>
+                    </button>
+                  </div>
+                </div>
+              )}
         </div>
       </div>
 
@@ -4544,7 +4515,7 @@ export default function MaterialIssueView({
                   </span>
                 </button>
 
-                  <button
+                <button
                   type="button"
                   onClick={() => setAuditTab('person_wise')}
                   style={{
@@ -4804,9 +4775,9 @@ export default function MaterialIssueView({
                   style={{ height: '32px', fontSize: '13px', paddingLeft: '12px' }}
                   placeholder={
                     auditTab === 'all_logs' ? "🔍 Search logs..." :
-                    auditTab === 'person_wise' ? "🔍 Search person, lot, material..." :
-                    auditTab === 'receiver_wise' ? "🔍 Search receiver, dept, lot..." :
-                    "🔍 Search lot, garment, material..."
+                      auditTab === 'person_wise' ? "🔍 Search person, lot, material..." :
+                        auditTab === 'receiver_wise' ? "🔍 Search receiver, dept, lot..." :
+                          "🔍 Search lot, garment, material..."
                   }
                   value={logSearchQuery}
                   onChange={(e) => setLogSearchQuery(e.target.value)}
@@ -4993,7 +4964,7 @@ export default function MaterialIssueView({
                         {/* 3 Sequential Sections: 1st Time Issue -> Extra Issue -> Both Combined */}
                         {isExpanded && (
                           <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                            
+
                             {/* 1. FIRST-TIME ISSUE DETAILS (GOOD / INITIAL ALLOCATION) */}
                             <div style={{ borderRadius: '6px', border: '1px solid #bfdbfe', overflow: 'hidden' }}>
                               <div style={{
@@ -5342,183 +5313,183 @@ export default function MaterialIssueView({
                         return (
                           <React.Fragment key={lotAudit.lotId}>
                             <tr>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <strong style={{ fontSize: '13px' }}>
-                                  {lotAudit.lotId && lotAudit.lotId !== 'N/A' ? `Lot ${lotAudit.lotId}` : 'General / No Lot'}
-                                </strong>
-                              </div>
-                            </td>
-                            <td>
-                              <div>
-                                <strong style={{ color: 'var(--text-main)' }}>{lotAudit.category}</strong>
-                                {lotAudit.brand && lotAudit.brand !== '—' && (
-                                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px' }}>
-                                    Brand: {lotAudit.brand}
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <strong style={{ fontSize: '13px' }}>
+                                    {lotAudit.lotId && lotAudit.lotId !== 'N/A' ? `Lot ${lotAudit.lotId}` : 'General / No Lot'}
+                                  </strong>
+                                </div>
+                              </td>
+                              <td>
+                                <div>
+                                  <strong style={{ color: 'var(--text-main)' }}>{lotAudit.category}</strong>
+                                  {lotAudit.brand && lotAudit.brand !== '—' && (
+                                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px' }}>
+                                      Brand: {lotAudit.brand}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ textAlign: 'center' }}>
+                                <div style={{ fontWeight: '700', fontSize: '13px' }}>
+                                  {lotAudit.initialPieces > 0 ? `${lotAudit.initialPieces.toLocaleString()} pcs` : '—'}
+                                </div>
+                                {lotAudit.initialLogs.length > 0 && (
+                                  <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                                    {lotAudit.initialLogs[0].date.split(' ')[0]}
                                   </div>
                                 )}
-                              </div>
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              <div style={{ fontWeight: '700', fontSize: '13px' }}>
-                                {lotAudit.initialPieces > 0 ? `${lotAudit.initialPieces.toLocaleString()} pcs` : '—'}
-                              </div>
-                              {lotAudit.initialLogs.length > 0 && (
-                                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                                  {lotAudit.initialLogs[0].date.split(' ')[0]}
-                                </div>
-                              )}
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              {hasReissues ? (
-                                <div>
-                                  <span style={{
-                                    display: 'inline-block',
-                                    padding: '2px 8px',
-                                    borderRadius: '12px',
-                                    fontSize: '11px',
-                                    fontWeight: '800',
-                                    backgroundColor: 'var(--warning-light)',
-                                    color: 'var(--warning)'
-                                  }}>
-                                    +{lotAudit.reissuePieces.toLocaleString()} pcs
-                                  </span>
-                                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    {lotAudit.reissueLogs.length} re-issue{lotAudit.reissueLogs.length > 1 ? 's' : ''}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)' }}>0 pcs</span>
-                              )}
-                            </td>
-                            <td style={{ textAlign: 'center', backgroundColor: 'rgba(99, 102, 241, 0.04)' }}>
-                              <div style={{
-                                display: 'inline-block',
-                                padding: '4px 12px',
-                                borderRadius: '6px',
-                                fontSize: '13px',
-                                fontWeight: '800',
-                                backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                                color: 'var(--accent-color)',
-                                border: '1px solid rgba(99, 102, 241, 0.25)'
-                              }}>
-                                {lotAudit.totalPieces.toLocaleString()} pieces
-                              </div>
-                              {hasReissues && (
-                                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                                  ({lotAudit.initialPieces.toLocaleString()} initial + {lotAudit.reissuePieces.toLocaleString()} re-issue)
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                                  <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>Total Slips: {lotAudit.allLogs.length}</span>
-                                  {hasReissues && (
-                                    <span className="status-badge rejected" style={{ fontSize: '9px', padding: '0 4px' }}>Re-issued</span>
-                                  )}
-                                  {hasReturns && (
-                                    <span className="status-badge verified" style={{ fontSize: '9px', padding: '0 4px' }}>Return</span>
-                                  )}
-                                </div>
-                                <div style={{ color: 'var(--text-muted)' }}>
-                                  Last Activity: {lotAudit.allLogs[0]?.date || '—'}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="print-hide" style={{ textAlign: 'center' }}>
-                              <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => toggleAuditLotExpand(lotAudit.lotId)}
-                                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  title="Toggle Combined Material Matrix"
-                                >
-                                  <Layers size={12} />
-                                  <span>{expandedAuditLots[lotAudit.lotId] ? 'Hide Materials' : 'Materials'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => setSelectedLotAuditDetail(lotAudit)}
-                                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  title="View full audit trail, comparison and material breakdown"
-                                >
-                                  <Eye size={12} />
-                                  <span>Audit View</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-xs"
-                                  onClick={() => handlePrintLotAudit(lotAudit)}
-                                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  title="Print Formal Lot Audit Report"
-                                >
-                                  <Printer size={12} />
-                                  <span>Print Audit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => handleDownloadLotAuditPdf(lotAudit)}
-                                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  title="Download Combined Audit PDF"
-                                >
-                                  <FileText size={12} />
-                                  <span>PDF</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                          {expandedAuditLots[lotAudit.lotId] && (
-                            <tr key={lotAudit.lotId + '-expanded'}>
-                              <td colSpan="7" style={{ backgroundColor: 'var(--bg-secondary)', padding: '12px 16px' }}>
-                                <div style={{ backgroundColor: 'var(--bg-primary)', borderRadius: '6px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-                                  <div style={{ padding: '8px 12px', backgroundColor: 'rgba(99, 102, 241, 0.08)', fontWeight: '700', fontSize: '12px', color: 'var(--text-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span>Combined Material Dispatched Matrix — Lot {lotAudit.lotId}</span>
-                                    <div style={{ display: 'flex', gap: '10px', fontSize: '11px' }}>
-                                      <span style={{ color: '#2563eb' }}>1st Time: {lotAudit.initialPieces.toLocaleString()} pcs</span>
-                                      <span style={{ color: '#dc2626' }}>Extra: +{lotAudit.reissuePieces.toLocaleString()} pcs</span>
-                                      <span style={{ color: '#059669', fontWeight: '800' }}>Combined: {lotAudit.totalPieces.toLocaleString()} pcs</span>
+                              </td>
+                              <td style={{ textAlign: 'center' }}>
+                                {hasReissues ? (
+                                  <div>
+                                    <span style={{
+                                      display: 'inline-block',
+                                      padding: '2px 8px',
+                                      borderRadius: '12px',
+                                      fontSize: '11px',
+                                      fontWeight: '800',
+                                      backgroundColor: 'var(--warning-light)',
+                                      color: 'var(--warning)'
+                                    }}>
+                                      +{lotAudit.reissuePieces.toLocaleString()} pcs
+                                    </span>
+                                    <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                      {lotAudit.reissueLogs.length} re-issue{lotAudit.reissueLogs.length > 1 ? 's' : ''}
                                     </div>
                                   </div>
-                                  <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
-                                    <thead>
-                                      <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', textAlign: 'left' }}>
-                                        <th style={{ padding: '6px 10px' }}>BOM Component</th>
-                                        <th style={{ padding: '6px 10px' }}>Inventory Material</th>
-                                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#1d4ed8' }}>1st Issue Qty</th>
-                                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#dc2626' }}>Extra Issue Qty</th>
-                                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Returned Qty</th>
-                                        <th style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>Combined Net Total</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {Object.values(lotAudit.materialsSummary || {}).map((m, mIdx) => (
-                                        <tr key={mIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                          <td style={{ padding: '6px 10px', fontWeight: '700' }}>{m.bomItemName}</td>
-                                          <td style={{ padding: '6px 10px' }}>{m.materialName}</td>
-                                          <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: '#1d4ed8' }}>
-                                            {m.initialQty > 0 ? `${Number(m.initialQty.toFixed(2))} ${m.unit}` : '—'}
-                                          </td>
-                                          <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: m.reissueQty > 0 ? '#dc2626' : 'var(--text-muted)' }}>
-                                            {m.reissueQty > 0 ? `+${Number(m.reissueQty.toFixed(2))} ${m.unit}` : '0'}
-                                          </td>
-                                          <td style={{ padding: '6px 10px', textAlign: 'right', color: m.returnedQty > 0 ? '#059669' : 'var(--text-muted)' }}>
-                                            {m.returnedQty > 0 ? `-${Number(m.returnedQty.toFixed(2))} ${m.unit}` : '0'}
-                                          </td>
-                                          <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>
-                                            {Number(m.totalIssuedQty.toFixed(2))} {m.unit}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)' }}>0 pcs</span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'center', backgroundColor: 'rgba(99, 102, 241, 0.04)' }}>
+                                <div style={{
+                                  display: 'inline-block',
+                                  padding: '4px 12px',
+                                  borderRadius: '6px',
+                                  fontSize: '13px',
+                                  fontWeight: '800',
+                                  backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                                  color: 'var(--accent-color)',
+                                  border: '1px solid rgba(99, 102, 241, 0.25)'
+                                }}>
+                                  {lotAudit.totalPieces.toLocaleString()} pieces
+                                </div>
+                                {hasReissues && (
+                                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                                    ({lotAudit.initialPieces.toLocaleString()} initial + {lotAudit.reissuePieces.toLocaleString()} re-issue)
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                                    <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>Total Slips: {lotAudit.allLogs.length}</span>
+                                    {hasReissues && (
+                                      <span className="status-badge rejected" style={{ fontSize: '9px', padding: '0 4px' }}>Re-issued</span>
+                                    )}
+                                    {hasReturns && (
+                                      <span className="status-badge verified" style={{ fontSize: '9px', padding: '0 4px' }}>Return</span>
+                                    )}
+                                  </div>
+                                  <div style={{ color: 'var(--text-muted)' }}>
+                                    Last Activity: {lotAudit.allLogs[0]?.date || '—'}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="print-hide" style={{ textAlign: 'center' }}>
+                                <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    onClick={() => toggleAuditLotExpand(lotAudit.lotId)}
+                                    style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    title="Toggle Combined Material Matrix"
+                                  >
+                                    <Layers size={12} />
+                                    <span>{expandedAuditLots[lotAudit.lotId] ? 'Hide Materials' : 'Materials'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    onClick={() => setSelectedLotAuditDetail(lotAudit)}
+                                    style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    title="View full audit trail, comparison and material breakdown"
+                                  >
+                                    <Eye size={12} />
+                                    <span>Audit View</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-xs"
+                                    onClick={() => handlePrintLotAudit(lotAudit)}
+                                    style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    title="Print Formal Lot Audit Report"
+                                  >
+                                    <Printer size={12} />
+                                    <span>Print Audit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    onClick={() => handleDownloadLotAuditPdf(lotAudit)}
+                                    style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    title="Download Combined Audit PDF"
+                                  >
+                                    <FileText size={12} />
+                                    <span>PDF</span>
+                                  </button>
                                 </div>
                               </td>
                             </tr>
-                          )}
+                            {expandedAuditLots[lotAudit.lotId] && (
+                              <tr key={lotAudit.lotId + '-expanded'}>
+                                <td colSpan="7" style={{ backgroundColor: 'var(--bg-secondary)', padding: '12px 16px' }}>
+                                  <div style={{ backgroundColor: 'var(--bg-primary)', borderRadius: '6px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+                                    <div style={{ padding: '8px 12px', backgroundColor: 'rgba(99, 102, 241, 0.08)', fontWeight: '700', fontSize: '12px', color: 'var(--text-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <span>Combined Material Dispatched Matrix — Lot {lotAudit.lotId}</span>
+                                      <div style={{ display: 'flex', gap: '10px', fontSize: '11px' }}>
+                                        <span style={{ color: '#2563eb' }}>1st Time: {lotAudit.initialPieces.toLocaleString()} pcs</span>
+                                        <span style={{ color: '#dc2626' }}>Extra: +{lotAudit.reissuePieces.toLocaleString()} pcs</span>
+                                        <span style={{ color: '#059669', fontWeight: '800' }}>Combined: {lotAudit.totalPieces.toLocaleString()} pcs</span>
+                                      </div>
+                                    </div>
+                                    <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
+                                      <thead>
+                                        <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', textAlign: 'left' }}>
+                                          <th style={{ padding: '6px 10px' }}>BOM Component</th>
+                                          <th style={{ padding: '6px 10px' }}>Inventory Material</th>
+                                          <th style={{ padding: '6px 10px', textAlign: 'right', color: '#1d4ed8' }}>1st Issue Qty</th>
+                                          <th style={{ padding: '6px 10px', textAlign: 'right', color: '#dc2626' }}>Extra Issue Qty</th>
+                                          <th style={{ padding: '6px 10px', textAlign: 'right' }}>Returned Qty</th>
+                                          <th style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>Combined Net Total</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {Object.values(lotAudit.materialsSummary || {}).map((m, mIdx) => (
+                                          <tr key={mIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                            <td style={{ padding: '6px 10px', fontWeight: '700' }}>{m.bomItemName}</td>
+                                            <td style={{ padding: '6px 10px' }}>{m.materialName}</td>
+                                            <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: '#1d4ed8' }}>
+                                              {m.initialQty > 0 ? `${Number(m.initialQty.toFixed(2))} ${m.unit}` : '—'}
+                                            </td>
+                                            <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: m.reissueQty > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                                              {m.reissueQty > 0 ? `+${Number(m.reissueQty.toFixed(2))} ${m.unit}` : '0'}
+                                            </td>
+                                            <td style={{ padding: '6px 10px', textAlign: 'right', color: m.returnedQty > 0 ? '#059669' : 'var(--text-muted)' }}>
+                                              {m.returnedQty > 0 ? `-${Number(m.returnedQty.toFixed(2))} ${m.unit}` : '0'}
+                                            </td>
+                                            <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>
+                                              {Number(m.totalIssuedQty.toFixed(2))} {m.unit}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
                           </React.Fragment>
                         );
                       })
@@ -5627,9 +5598,9 @@ export default function MaterialIssueView({
                                 </span>
                               </div>
                               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                <span>{person.totalTransactions} Issue Slips</span> • 
-                                <span style={{ color: '#2563eb', fontWeight: '700', marginLeft: '4px' }}>{person.totalPieces.toLocaleString()} pcs volume</span> • 
-                                <span style={{ marginLeft: '4px' }}>{person.uniqueLotsCount} Lots served</span> • 
+                                <span>{person.totalTransactions} Issue Slips</span> •
+                                <span style={{ color: '#2563eb', fontWeight: '700', marginLeft: '4px' }}>{person.totalPieces.toLocaleString()} pcs volume</span> •
+                                <span style={{ marginLeft: '4px' }}>{person.uniqueLotsCount} Lots served</span> •
                                 <span style={{ marginLeft: '4px' }}>{matList.length} Material Types</span>
                               </div>
                             </div>
@@ -5855,9 +5826,9 @@ export default function MaterialIssueView({
                                 </span>
                               </div>
                               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                <span>{receiver.totalTransactions} Receipts</span> • 
-                                <span style={{ color: '#0d9488', fontWeight: '700', marginLeft: '4px' }}>{receiver.totalPieces.toLocaleString()} pcs volume</span> • 
-                                <span style={{ marginLeft: '4px' }}>{receiver.uniqueLotsCount} Lots received</span> • 
+                                <span>{receiver.totalTransactions} Receipts</span> •
+                                <span style={{ color: '#0d9488', fontWeight: '700', marginLeft: '4px' }}>{receiver.totalPieces.toLocaleString()} pcs volume</span> •
+                                <span style={{ marginLeft: '4px' }}>{receiver.uniqueLotsCount} Lots received</span> •
                                 <span style={{ marginLeft: '4px' }}>{matList.length} Material Types</span>
                               </div>
                             </div>
@@ -6072,56 +6043,56 @@ export default function MaterialIssueView({
                               <strong>{(log.volume || 0).toLocaleString()} units</strong>
                             )}
                           </td>
-                        <td>
-                          <strong>{log.personName || 'System'}</strong>
-                          {log.receiverName && (
-                            <div style={{ fontSize: '11px', color: '#64748b' }}>
-                              → {log.receiverName} {log.receiverDept ? `(${log.receiverDept})` : ''}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          {log.remarks ? (
-                            <span style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }} title={log.remarks}>
-                              {log.remarks}
-                            </span>
-                          ) : (
-                            <span style={{ color: '#94a3b8' }}>—</span>
-                          )}
-                        </td>
-                        <td>{log.date}</td>
-                        <td style={{ fontSize: '12px' }}>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                            {log.materials.map((m, mIdx) => (
-                              <span key={mIdx} style={{ backgroundColor: 'var(--bg-primary)', padding: '2px 8px', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
-                                {m.bomItemName ? (
-                                  <>
-                                    <strong>{m.bomItemName}</strong> ({m.name}): <strong>{m.qty} {m.unit}</strong>
-                                  </>
-                                ) : (
-                                  <>
-                                    {m.name}: <strong>{m.qty} {m.unit}</strong>
-                                  </>
-                                )}
+                          <td>
+                            <strong>{log.personName || 'System'}</strong>
+                            {log.receiverName && (
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                → {log.receiverName} {log.receiverDept ? `(${log.receiverDept})` : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {log.remarks ? (
+                              <span style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }} title={log.remarks}>
+                                {log.remarks}
                               </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="print-hide" style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-xs"
-                            onClick={() => handlePrintSingleLog(log)}
-                            style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                            title="Print Single Issue Slip"
-                          >
-                            <Printer size={12} />
-                            <span>Print</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                            ) : (
+                              <span style={{ color: '#94a3b8' }}>—</span>
+                            )}
+                          </td>
+                          <td>{log.date}</td>
+                          <td style={{ fontSize: '12px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              {log.materials.map((m, mIdx) => (
+                                <span key={mIdx} style={{ backgroundColor: 'var(--bg-primary)', padding: '2px 8px', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
+                                  {m.bomItemName ? (
+                                    <>
+                                      <strong>{m.bomItemName}</strong> ({m.name}): <strong>{m.qty} {m.unit}</strong>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {m.name}: <strong>{m.qty} {m.unit}</strong>
+                                    </>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="print-hide" style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-xs"
+                              onClick={() => handlePrintSingleLog(log)}
+                              style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              title="Print Single Issue Slip"
+                            >
+                              <Printer size={12} />
+                              <span>Print</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -6175,7 +6146,7 @@ export default function MaterialIssueView({
                 </thead>
                 <tbody>
                   {printLog.materials.map((m, mIdx) => {
-                    const matchedMat = (materials || []).find(mat => 
+                    const matchedMat = (materials || []).find(mat =>
                       (m.materialId && String(mat.id) === String(m.materialId)) ||
                       (m.name && String(mat.name).trim().toLowerCase() === String(mat.name).trim().toLowerCase())
                     );
@@ -7662,8 +7633,9 @@ export default function MaterialIssueView({
           </div>
         </div>
       )}
-        </>
-      )}
-    </div>
+    </>
+  )
+}
+    </div >
   );
 }

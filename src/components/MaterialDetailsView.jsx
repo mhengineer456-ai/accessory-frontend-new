@@ -1082,8 +1082,8 @@ export default function MaterialDetailsView({
       <head>
         <title>Material Traceability Report - ${material.name}</title>
         <style>
-          @page { size: A4; margin: 15mm; }
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111; padding: 10px; line-height: 1.4; }
+          @page { size: A4; margin: 0mm; }
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111; padding: 14mm; margin: 0; line-height: 1.4; }
           .header-box { border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: flex-end; }
           h2 { margin: 0; font-size: 18px; text-transform: uppercase; }
           table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px; }

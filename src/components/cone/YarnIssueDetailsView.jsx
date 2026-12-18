@@ -960,18 +960,19 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
       }
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
 
-      // Title & Header Information
+      // Title & Header Information (Crisp Black & White Print)
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
-      doc.setTextColor(180, 83, 9); // Amber-700
-      doc.text('YARN ISSUE & CONE RECONCILIATION AUDIT REPORT', 40, 36);
+      doc.setTextColor(0, 0, 0);
+      doc.text('YARN ISSUE & CONE RECONCILIATION AUDIT REPORT', 28, 34);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.setTextColor(100, 116, 139); // Slate-500
+      doc.setTextColor(40, 40, 40);
       const generatedAt = new Date().toLocaleString('en-IN');
-      doc.text(`Generated: ${generatedAt}  |  Total Records: ${filteredIssues.length}  |  Unit: CONE`, 40, 52);
+      doc.text(`Generated: ${generatedAt}  |  Total Records: ${filteredIssues.length}  |  Unit: CONE`, 28, 50);
 
       // KPI Totals across filtered set
       const totalIssued = filteredIssues.reduce((sum, it) => sum + (parseFloat(it.issue_cone_pcs) || 0), 0);
@@ -981,12 +982,165 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`Total Issued: ${totalIssued} CONE   |   Returned: ${totalReturned} CONE   |   Pending on Floor: ${totalPending} CONE   |   Recovery Rate: ${recoveryRate}`, 40, 68);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`Total Issued: ${totalIssued} CONE   |   Returned: ${totalReturned} CONE   |   Pending on Floor: ${totalPending} CONE   |   Recovery Rate: ${recoveryRate}`, 28, 66);
 
-      // Prepare Table Data
+      // Crisp Black Divider Line
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(1);
+      doc.line(28, 74, pageWidth - 28, 74);
+
+      // 1. Supervisor-wise Summary Table (Issued, Returned, Pending)
+      const supSummaryMap = {};
+      filteredIssues.forEach(i => {
+        const sup = (i.supervisor_name || i.material_cone_detail || 'Unassigned Supervisor').trim();
+        if (!supSummaryMap[sup]) {
+          supSummaryMap[sup] = {
+            supervisor: sup,
+            voucherCount: 0,
+            totalIssued: 0,
+            totalReturned: 0,
+            totalPending: 0
+          };
+        }
+        const issued = parseFloat(i.issue_cone_pcs || 0);
+        const returned = parseFloat(i.already_returned_pcs || 0);
+        const pending = Math.max(0, parseFloat(i.remaining_returnable_pcs || 0));
+        supSummaryMap[sup].voucherCount += 1;
+        supSummaryMap[sup].totalIssued += issued;
+        supSummaryMap[sup].totalReturned += returned;
+        supSummaryMap[sup].totalPending += pending;
+      });
+
+      const supervisorSummaryRows = Object.values(supSummaryMap)
+        .map(item => {
+          const ti = Math.round(item.totalIssued * 100) / 100;
+          const tr = Math.round(item.totalReturned * 100) / 100;
+          const tp = Math.round(item.totalPending * 100) / 100;
+          const rr = ti > 0 ? ((tr / ti) * 100).toFixed(1) + '%' : '100.0%';
+          return { ...item, totalIssued: ti, totalReturned: tr, totalPending: tp, recoveryRate: rr };
+        })
+        .sort((a, b) => b.totalPending - a.totalPending || b.totalIssued - a.totalIssued);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text('SUPERVISOR-WISE CONE SUMMARY (ISSUED / RETURNED / PENDING)', 28, 90);
+
+      autoTable(doc, {
+        head: [['#', 'Supervisor Name', 'Vouchers', 'Issued (CONE)', 'Returned (CONE)', 'Pending (CONE)', 'Recovery %']],
+        body: supervisorSummaryRows.map((sg, idx) => [
+          idx + 1,
+          sg.supervisor,
+          sg.voucherCount,
+          sg.totalIssued,
+          sg.totalReturned,
+          sg.totalPending,
+          sg.recoveryRate
+        ]),
+        foot: [[
+          '',
+          'TOTAL',
+          filteredIssues.length,
+          Math.round(totalIssued * 100) / 100,
+          Math.round(totalReturned * 100) / 100,
+          Math.round(totalPending * 100) / 100,
+          recoveryRate
+        ]],
+        startY: 96,
+        margin: { left: 28, right: 28, bottom: 32 },
+        theme: 'grid',
+        showFoot: 'lastPage',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 4.5,
+          textColor: [0, 0, 0],
+          fillColor: [255, 255, 255],
+          font: 'helvetica',
+          lineWidth: 0.5,
+          lineColor: [60, 60, 60]
+        },
+        headStyles: {
+          fillColor: [0, 0, 0],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          lineWidth: 0.6,
+          lineColor: [0, 0, 0]
+        },
+        footStyles: {
+          fillColor: [230, 230, 230],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 9,
+          lineWidth: 0.6,
+          lineColor: [0, 0, 0]
+        },
+        alternateRowStyles: {
+          fillColor: [244, 244, 244]
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 32 },
+          1: { fontStyle: 'bold', cellWidth: 230 },
+          2: { halign: 'center', cellWidth: 80 },
+          3: { halign: 'right', fontStyle: 'bold', cellWidth: 110 },
+          4: { halign: 'right', fontStyle: 'bold', cellWidth: 110 },
+          5: { halign: 'right', fontStyle: 'bold', cellWidth: 110 },
+          6: { halign: 'center', fontStyle: 'bold', cellWidth: 92 }
+        },
+        didDrawPage: () => {
+          const pageStr = `Page ${doc.internal.getNumberOfPages()}`;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(50, 50, 50);
+          doc.text(pageStr, doc.internal.pageSize.width - 60, doc.internal.pageSize.height - 16);
+          doc.text('Confidential - Internal Yarn Production & Floor Stock Audit', 28, doc.internal.pageSize.height - 16);
+        }
+      });
+
+      doc.save(`Yarn_Issue_Reconciliation_Audit_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      alert('Failed to generate PDF: ' + err.message);
+    }
+  };
+
+  // Export Filtered Transactions Ledger as Crisp Black & White PDF
+  const handleExportTransactionsBwPdf = () => {
+    try {
+      if (!filteredIssues || filteredIssues.length === 0) {
+        alert('No transactions found to export.');
+        return;
+      }
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(0, 0, 0);
+      doc.text('YARN ISSUE & RETURN VOUCHERS LEDGER (TRANSACTIONS)', 28, 34);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(40, 40, 40);
+      doc.text(`Generated: ${new Date().toLocaleString('en-IN')}  |  Showing: ${filteredIssues.length} of ${issues.length} records  |  Unit: CONE`, 28, 50);
+
+      const totalIssued = Math.round(filteredIssues.reduce((sum, it) => sum + (parseFloat(it.issue_cone_pcs) || 0), 0) * 100) / 100;
+      const totalReturned = Math.round(filteredIssues.reduce((sum, it) => sum + (parseFloat(it.already_returned_pcs) || 0), 0) * 100) / 100;
+      const totalPending = Math.round(filteredIssues.reduce((sum, it) => sum + Math.max(0, parseFloat(it.remaining_returnable_pcs) || 0), 0) * 100) / 100;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`Total Issued: ${totalIssued} CONE   |   Total Returned: ${totalReturned} CONE   |   Total Pending: ${totalPending} CONE`, 28, 66);
+
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(1);
+      doc.line(28, 74, pageWidth - 28, 74);
+
       const headers = [
-        ['#', 'Issue Voucher', 'Date', 'Supervisor', 'Receiver', 'Dept', 'Item Code', 'Material Name', 'Colour / Shade', 'Issued', 'Meter', 'Returned', 'Pending', 'Status']
+        ['#', 'Issue Voucher', 'Date', 'Supervisor', 'Receiver', 'Dept', 'Item Code', 'Yarn Material', 'Colour / Shade', 'Issued', 'Meter', 'Returned', 'Pending', 'Status']
       ];
 
       const bodyData = filteredIssues.map((i, idx) => {
@@ -997,8 +1151,6 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
         if (pending === 0 && returned > 0) status = '100% Reconciled';
         else if (returned > 0 && pending > 0) status = 'Partially Returned';
 
-        const shade = extractShade(i) || '—';
-
         return [
           idx + 1,
           i.issue_no || '—',
@@ -1008,7 +1160,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
           i.department_location || '—',
           i.cone_item_code || '—',
           cleanYarnTitle(i.cone_material_name || i.material_name),
-          shade,
+          extractShade(i) || '—',
           `${issued}`,
           i.meter || '—',
           `${returned}`,
@@ -1017,63 +1169,182 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
         ];
       });
 
-      // Generate AutoTable with #FFEEB3 alternate rows
       autoTable(doc, {
         head: headers,
         body: bodyData,
-        startY: 80,
-        margin: { left: 35, right: 35, bottom: 35 },
-        theme: 'plain',
+        foot: [['', 'TOTAL', '', '', '', '', '', `${filteredIssues.length} Vouchers`, '', `${totalIssued}`, '', `${totalReturned}`, `${totalPending}`, '']],
+        startY: 82,
+        margin: { left: 28, right: 28, bottom: 32 },
+        theme: 'grid',
+        showFoot: 'lastPage',
         styles: {
           fontSize: 8.5,
           cellPadding: 4.5,
-          textColor: [30, 41, 59],
+          textColor: [0, 0, 0],
+          fillColor: [255, 255, 255],
           font: 'helvetica',
           lineWidth: 0.5,
-          lineColor: [254, 215, 170]
+          lineColor: [60, 60, 60],
+          overflow: 'linebreak'
         },
         headStyles: {
-          fillColor: [245, 158, 11], // Amber-500
+          fillColor: [0, 0, 0],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
           fontSize: 8.5,
-          halign: 'left',
-          lineWidth: 0.5,
-          lineColor: [217, 119, 6]
+          lineWidth: 0.6,
+          lineColor: [0, 0, 0]
+        },
+        footStyles: {
+          fillColor: [230, 230, 230],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          lineWidth: 0.6,
+          lineColor: [0, 0, 0]
         },
         alternateRowStyles: {
-          fillColor: [255, 238, 179] // #FFEEB3
+          fillColor: [244, 244, 244]
         },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 24 },
-          1: { fontStyle: 'bold', cellWidth: 65 },
-          2: { halign: 'center', cellWidth: 55 },
-          3: { fontStyle: 'bold', cellWidth: 65 },
-          4: { cellWidth: 60 },
-          5: { cellWidth: 55 },
-          6: { halign: 'center', cellWidth: 55 },
-          7: { cellWidth: 85 },
-          8: { halign: 'center', cellWidth: 60 },
-          9: { halign: 'right', fontStyle: 'bold', cellWidth: 42 },
-          10: { halign: 'center', cellWidth: 50 },
-          11: { halign: 'right', textColor: [22, 163, 74], cellWidth: 46 },
-          12: { halign: 'right', textColor: [180, 83, 9], fontStyle: 'bold', cellWidth: 44 },
-          13: { halign: 'center', cellWidth: 62 }
+          0: { halign: 'center', cellWidth: 22 },
+          1: { fontStyle: 'bold', cellWidth: 62 },
+          2: { halign: 'center', cellWidth: 54 },
+          3: { fontStyle: 'bold', cellWidth: 62 },
+          4: { cellWidth: 58 },
+          5: { cellWidth: 64 },
+          6: { halign: 'center', cellWidth: 52 },
+          7: { cellWidth: 88 },
+          8: { halign: 'center', cellWidth: 58 },
+          9: { halign: 'right', fontStyle: 'bold', cellWidth: 40 },
+          10: { halign: 'center', cellWidth: 48 },
+          11: { halign: 'right', fontStyle: 'bold', cellWidth: 44 },
+          12: { halign: 'right', fontStyle: 'bold', cellWidth: 44 },
+          13: { halign: 'center', fontStyle: 'bold', cellWidth: 68 }
         },
-        didDrawPage: (data) => {
+        didDrawPage: () => {
           const pageStr = `Page ${doc.internal.getNumberOfPages()}`;
+          doc.setFont('helvetica', 'normal');
           doc.setFontSize(8);
-          doc.setTextColor(148, 163, 184);
-          doc.text(pageStr, doc.internal.pageSize.width - 65, doc.internal.pageSize.height - 18);
-          doc.text('Confidential - Internal Yarn Production & Floor Stock Audit', 40, doc.internal.pageSize.height - 18);
+          doc.setTextColor(50, 50, 50);
+          doc.text(pageStr, doc.internal.pageSize.width - 60, doc.internal.pageSize.height - 16);
+          doc.text('Yarn Issue & Return Vouchers Ledger (Black & White Print)', 28, doc.internal.pageSize.height - 16);
         }
       });
 
-      doc.save(`Yarn_Issue_Reconciliation_Audit_${new Date().toISOString().slice(0, 10)}.pdf`);
+      doc.save(`Yarn_Issue_Transactions_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (err) {
-      console.error('PDF export failed:', err);
+      console.error('Transactions PDF export failed:', err);
       alert('Failed to generate PDF: ' + err.message);
     }
+  };
+
+  // Print Filtered Transactions Ledger in Crisp Black & White
+  const handlePrintTransactionsBw = () => {
+    if (!filteredIssues || filteredIssues.length === 0) {
+      alert('No transactions found to print.');
+      return;
+    }
+
+    const totalIssued = Math.round(filteredIssues.reduce((sum, it) => sum + (parseFloat(it.issue_cone_pcs) || 0), 0) * 100) / 100;
+    const totalReturned = Math.round(filteredIssues.reduce((sum, it) => sum + (parseFloat(it.already_returned_pcs) || 0), 0) * 100) / 100;
+    const totalPending = Math.round(filteredIssues.reduce((sum, it) => sum + Math.max(0, parseFloat(it.remaining_returnable_pcs) || 0), 0) * 100) / 100;
+
+    const rowsHtml = filteredIssues.map((i, idx) => {
+      const issued = parseFloat(i.issue_cone_pcs || 0);
+      const returned = parseFloat(i.already_returned_pcs || 0);
+      const pending = Math.max(0, parseFloat(i.remaining_returnable_pcs || 0));
+      let status = 'Pending Return';
+      if (pending === 0 && returned > 0) status = '100% Reconciled';
+      else if (returned > 0 && pending > 0) status = 'Partially Returned';
+
+      return `
+        <tr>
+          <td style="text-align:center;">${idx + 1}</td>
+          <td style="font-weight:700;">${i.issue_no || '—'}</td>
+          <td style="text-align:center;">${i.issue_date ? new Date(i.issue_date).toLocaleDateString('en-IN') : '—'}</td>
+          <td style="font-weight:700;">${i.supervisor_name || i.material_cone_detail || '—'}</td>
+          <td>${i.receiver_name || '—'}</td>
+          <td>${i.department_location || '—'}</td>
+          <td style="text-align:center;">${i.cone_item_code || '—'}</td>
+          <td>${cleanYarnTitle(i.cone_material_name || i.material_name)}</td>
+          <td style="text-align:center;">${extractShade(i) || '—'}</td>
+          <td style="text-align:right;font-weight:700;">${issued}</td>
+          <td style="text-align:center;">${i.meter || '—'}</td>
+          <td style="text-align:right;font-weight:700;">${returned}</td>
+          <td style="text-align:right;font-weight:700;">${pending}</td>
+          <td style="text-align:center;font-weight:700;">${status}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const win = window.open('', '_blank');
+    if (!win) {
+      alert('Please allow pop-ups to print.');
+      return;
+    }
+
+    win.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>Yarn Issue & Return Vouchers Ledger</title>
+          <style>
+            @page { size: A4 landscape; margin: 10mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; padding: 0; }
+            .header { border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
+            .title { font-size: 16px; font-weight: 800; margin: 0 0 4px 0; text-transform: uppercase; }
+            .meta { font-size: 11px; color: #222; margin: 0 0 4px 0; }
+            .kpis { font-size: 11.5px; font-weight: 700; margin: 0; }
+            table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+            th, td { border: 1px solid #333; padding: 5px 6px; text-align: left; color: #000; }
+            th { background: #000 !important; color: #fff !important; font-weight: 700; text-transform: uppercase; font-size: 9.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            tbody tr:nth-child(even) { background: #f3f3f3 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            tfoot td { background: #e5e5e5 !important; font-weight: 800; border-top: 2px solid #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div class="title">Yarn Issue &amp; Return Vouchers Ledger</div>
+            <div class="meta">Generated: ${new Date().toLocaleString('en-IN')} &nbsp;|&nbsp; Showing: ${filteredIssues.length} of ${issues.length} records &nbsp;|&nbsp; Unit: CONE</div>
+            <div class="kpis">Total Issued: ${totalIssued} CONE &nbsp;|&nbsp; Total Returned: ${totalReturned} CONE &nbsp;|&nbsp; Total Pending: ${totalPending} CONE</div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:center;">#</th>
+                <th>Issue Voucher</th>
+                <th style="text-align:center;">Date</th>
+                <th>Supervisor</th>
+                <th>Receiver</th>
+                <th>Dept</th>
+                <th style="text-align:center;">Code</th>
+                <th>Yarn Material</th>
+                <th style="text-align:center;">Shade</th>
+                <th style="text-align:right;">Issued</th>
+                <th style="text-align:center;">Meter</th>
+                <th style="text-align:right;">Returned</th>
+                <th style="text-align:right;">Pending</th>
+                <th style="text-align:center;">Status</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="9" style="text-align:right;">TOTAL (${filteredIssues.length} Vouchers)</td>
+                <td style="text-align:right;">${totalIssued}</td>
+                <td></td>
+                <td style="text-align:right;">${totalReturned}</td>
+                <td style="text-align:right;">${totalPending}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>
+    `);
+    win.document.close();
   };
 
   // Export to Styled Excel with #FFEEB3 & White Alternate Row Color Scheme
@@ -1897,8 +2168,52 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
               </span>
             </div>
 
-            <div style={{ fontSize: '12px', color: '#64748b' }}>
-              Unit: <strong>CONE</strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '12px', color: '#64748b' }}>
+                Unit: <strong>CONE</strong>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportTransactionsBwPdf}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #0f172a',
+                  background: '#ffffff',
+                  color: '#0f172a',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+                title="Download filtered transactions in Black & White PDF"
+              >
+                <Download size={13} />
+                <span>Download PDF (B&amp;W)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintTransactionsBw}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #0f172a',
+                  background: '#0f172a',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+                title="Print filtered transactions in Black & White"
+              >
+                <Printer size={13} />
+                <span>Print (B&amp;W)</span>
+              </button>
             </div>
           </div>
 
