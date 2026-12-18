@@ -2483,17 +2483,27 @@ export default function ElasticIssueView({
           if (styleVal) {
             setWithoutLotStyle(styleVal);
           }
-          setLotDetails(prev => ({
-            ...(prev || {}),
-            lotNo: cleanLot,
-            quantity: resolvedTotal || prev?.quantity || 0,
-            style: styleVal || prev?.style || '',
-            fabric: fabricVal || prev?.fabric || '',
-            brand: brandVal || prev?.brand || '',
-            partyName: partyVal || prev?.partyName || '',
-            shade: shadesVal || prev?.shade || '',
-            size: sizesVal || prev?.size || ''
-          }));
+          setLotDetails(prev => {
+            const nextQty = resolvedTotal || prev?.quantity || 0;
+            if (
+              prev?.lotNo === cleanLot &&
+              prev?.quantity === nextQty &&
+              prev?.style === (styleVal || prev?.style || '')
+            ) {
+              return prev;
+            }
+            return {
+              ...(prev || {}),
+              lotNo: cleanLot,
+              quantity: nextQty,
+              style: styleVal || prev?.style || '',
+              fabric: fabricVal || prev?.fabric || '',
+              brand: brandVal || prev?.brand || '',
+              partyName: partyVal || prev?.partyName || '',
+              shade: shadesVal || prev?.shade || '',
+              size: sizesVal || prev?.size || ''
+            };
+          });
         }
       } catch (err) {
         if (!isCancelled) {
@@ -2508,7 +2518,7 @@ export default function ElasticIssueView({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [searchLotInput, lotDetails, prefilledLotNo, cuttingHeaders, designs, cuttingCacheRefreshCount]);
+  }, [searchLotInput, prefilledLotNo, cuttingHeaders, designs, cuttingCacheRefreshCount]);
 
   // Save new issue to history, deduct stock from inventory & sync to database
   const saveToHistory = async (record) => {
