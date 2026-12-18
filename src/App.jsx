@@ -69,7 +69,7 @@ const BomAllotmentView = lazy(() => import('./components/BomAllotmentView'));
 import ErrorBoundary from './components/ErrorBoundary';
 import FastSearchModal from './components/FastSearchModal';
 import { clientDSA } from './utils/dsaSearchEngine';
-import { Search, Zap } from 'lucide-react';
+import { Search, Zap, Package } from 'lucide-react';
 
 // No hardcoded demo data: All data is loaded directly from live MySQL database.
 
