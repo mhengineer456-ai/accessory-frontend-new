@@ -291,8 +291,32 @@ export default function ZipDoriIssueView({ currentUser }) {
       if (!parts.length && orderSup) parts.push(`Supplier: ${orderSup}`);
       if (!parts.length && isScanned) parts.push('Scanned in App/Sheet');
 
+      const toTimeMs = (val) => {
+        if (!val) return 0;
+        const t = new Date(val).getTime();
+        return Number.isFinite(t) ? t : 0;
+      };
+
+      const scanTimestamps = [
+        ...matchingScans.map((s) => toTimeMs(s.scanned_at || s.created_at || s.timestamp || s.date)),
+        toTimeMs(appEntry?.gate_scanned_at),
+        toTimeMs(appEntry?.material_scanned_at),
+        toTimeMs(appEntry?.store_scanned_at),
+        toTimeMs(appEntry?.updated_at),
+        toTimeMs(appEntry?.created_at),
+        toTimeMs(appEntry?.timestamp),
+        toTimeMs(detailEntry?.updated_at),
+        toTimeMs(detailEntry?.created_at),
+        toTimeMs(detailEntry?.timestamp),
+        toTimeMs(o.Gate_Entry_Time),
+        toTimeMs(o.Material_Received_Time),
+        toTimeMs(o.updated_at)
+      ].filter((t) => t > 0);
+      const latestScanTime = scanTimestamps.length > 0 ? Math.max(...scanTimestamps) : 0;
+
       return {
         isScanned,
+        latestScanTime,
         gatePerson,
         storePerson,
         scanLabel: isScanned ? parts.join(' • ') : 'Not Scanned'
@@ -335,11 +359,22 @@ export default function ZipDoriIssueView({ currentUser }) {
     const ozList = oldZipOrders.map((o) => normalizeOrder(o, 'ZIP', true));
     const odList = oldDoriOrders.map((o) => normalizeOrder(o, 'DORI', true));
 
-    // Latest (non-old) POs first sorted by id desc, then old POs sorted by id desc; hide already-issued POs
-    return [
-      ...[...zList, ...dList].sort((a, b) => (b.orderId || 0) - (a.orderId || 0)),
-      ...[...ozList, ...odList].sort((a, b) => (b.orderId || 0) - (a.orderId || 0))
-    ].filter((po) => po.alreadyIssued <= 0);
+    // Latest scanned POs first (sorted by latest scan time desc), then non-old POs by id desc, then old POs by id desc; hide already-issued POs
+    const allNormalized = [...zList, ...dList, ...ozList, ...odList].filter((po) => po.alreadyIssued <= 0);
+    return allNormalized.sort((a, b) => {
+      const aScanned = a.scanInfo?.isScanned ? 1 : 0;
+      const bScanned = b.scanInfo?.isScanned ? 1 : 0;
+      if (bScanned !== aScanned) return bScanned - aScanned;
+
+      if (aScanned && bScanned) {
+        const aTime = a.scanInfo?.latestScanTime || 0;
+        const bTime = b.scanInfo?.latestScanTime || 0;
+        if (bTime !== aTime) return bTime - aTime;
+      }
+
+      if (a.isOld !== b.isOld) return a.isOld ? 1 : -1;
+      return (b.orderId || 0) - (a.orderId || 0);
+    });
   }, [zipOrders, doriOrders, oldZipOrders, oldDoriOrders, issuedByPoMap, scansList, scanAppList, scannerDetailsList]);
 
   const filteredPos = useMemo(() => {
