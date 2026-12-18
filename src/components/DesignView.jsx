@@ -3131,6 +3131,51 @@ export default function DesignView({
                     style={{ border: selectedDesignId === design.id ? '2px solid var(--accent-color)' : '1px solid var(--border-color)' }}
                     onClick={() => setSelectedDesignId(design.id)}
                   >
+                    {/* Proper Card Header Bar (Lot No & Status) */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      padding: '8px 10px',
+                      background: 'linear-gradient(135deg, #f4f9ff 0%, #e6f2ff 100%)',
+                      borderBottom: '1px solid #BDDDFC'
+                    }}>
+                      <span style={{
+                        backgroundColor: '#151b3b',
+                        color: '#ffffff',
+                        padding: '3px 9px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: '800',
+                        fontFamily: 'var(--font-family-title)',
+                        letterSpacing: '0.04em',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        #{getLotVersionInfo(design.id, designs).displayLot}
+                      </span>
+                      <span
+                        className={`status-badge ${(design.status || '').toLowerCase().replace(/\s+/g, '-')}`}
+                        style={{
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          fontSize: '10.5px',
+                          fontWeight: '800',
+                          whiteSpace: 'nowrap',
+                          backgroundColor: String(design.status || '').toLowerCase() === 'approved'
+                            ? '#ecfdf5'
+                            : (String(design.status || '').toLowerCase().includes('verif') ? '#fffbeb' : '#eef6ff'),
+                          color: String(design.status || '').toLowerCase() === 'approved'
+                            ? '#047857'
+                            : (String(design.status || '').toLowerCase().includes('verif') ? '#b45309' : '#1d4ed8'),
+                          border: String(design.status || '').toLowerCase() === 'approved'
+                            ? '1px solid #a7f3d0'
+                            : (String(design.status || '').toLowerCase().includes('verif') ? '1px solid #fde68a' : '1px solid #bfdbfe')
+                        }}
+                      >
+                        {design.status}
+                      </span>
+                    </div>
                     <div className="design-card-preview">
                       {design.imageUrl ? (
                         <img
@@ -3141,28 +3186,6 @@ export default function DesignView({
                       ) : (
                         <GarmentSketch category={design.category} color={design.colorCode} />
                       )}
-                      {/* Lot No badge overlay on sketch */}
-                      <div style={{
-                        position: 'absolute',
-                        top: '10px',
-                        left: '10px',
-                        backgroundColor: 'var(--accent-color)',
-                        color: '#fff',
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        fontSize: '11px',
-                        fontWeight: '700',
-                        fontFamily: 'var(--font-family-title)',
-                        letterSpacing: '0.04em'
-                      }}>
-                        #{getLotVersionInfo(design.id, designs).displayLot}
-                      </div>
-                      <span
-                        className={`status-badge ${design.status.toLowerCase().replace(/\s+/g, '-')}`}
-                        style={{ position: 'absolute', top: '10px', right: '10px' }}
-                      >
-                        {design.status}
-                      </span>
                     </div>
                     <div className="design-card-info">
                       <h3 className="design-card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between' }}>

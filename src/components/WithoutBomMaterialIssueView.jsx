@@ -955,13 +955,13 @@ export function SearchableMaterialDropdown({
           minHeight: '36px',
           padding: '0 10px',
           borderRadius: '7px',
-          border: selectedMaterial ? '1.5px solid #059669' : !componentType ? '1.5px dashed #ea580c' : isOpen ? '1.5px solid #ea580c' : '1.5px solid #cbd5e1',
-          background: selectedMaterial ? '#f0fdf4' : !componentType ? '#fff7ed' : '#ffffff',
+          border: selectedMaterial ? '1.5px solid #059669' : !componentType ? '1.5px dashed #2563eb' : isOpen ? '1.5px solid #2563eb' : '1.5px solid #cbd5e1',
+          background: selectedMaterial ? '#f0fdf4' : !componentType ? '#eff6ff' : '#ffffff',
           color: selectedMaterial ? '#0f172a' : '#64748b',
           fontSize: '12px',
           fontWeight: '600',
           boxSizing: 'border-box',
-          boxShadow: isOpen ? '0 0 0 3px rgba(234, 88, 12, 0.15)' : 'none',
+          boxShadow: isOpen ? '0 0 0 3px rgba(37, 99, 235, 0.15)' : 'none',
           transition: 'all 0.15s ease'
         }}
       >
@@ -1059,9 +1059,9 @@ export function SearchableMaterialDropdown({
                 <span style={{
                   fontSize: '10px',
                   fontWeight: '800',
-                  background: '#fff7ed',
-                  color: '#c2410c',
-                  border: '1px solid #fed7aa',
+                  background: '#eff6ff',
+                  color: '#1e40af',
+                  border: '1px solid #bfdbfe',
                   padding: '1.5px 6px',
                   borderRadius: '4px',
                   textTransform: 'uppercase',
@@ -1108,8 +1108,8 @@ export function SearchableMaterialDropdown({
               )}
             </>
           ) : (
-            <span style={{ color: !componentType ? '#c2410c' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: !componentType ? '700' : '500' }}>
-              <Search size={14} style={{ color: '#ea580c' }} />
+            <span style={{ color: !componentType ? '#1e40af' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: !componentType ? '700' : '500' }}>
+              <Search size={14} style={{ color: '#2563eb' }} />
               <span>{!componentType ? '⚠️ Choose Category / Component First...' : placeholder}</span>
             </span>
           )}
@@ -1163,7 +1163,7 @@ export function SearchableMaterialDropdown({
             width: `${coords.width}px`,
             maxWidth: 'calc(100vw - 20px)',
             background: '#ffffff',
-            border: '1.5px solid #ea580c',
+            border: '1.5px solid #2563eb',
             borderRadius: '10px',
             boxShadow: '0 20px 40px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(0, 0, 0, 0.08)',
             zIndex: 9999999,
@@ -1184,7 +1184,7 @@ export function SearchableMaterialDropdown({
                 left: '10px',
                 top: '50%',
                 transform: 'translateY(-50%)',
-                color: '#ea580c'
+                color: '#2563eb'
               }}
             />
             <input
@@ -1202,9 +1202,9 @@ export function SearchableMaterialDropdown({
                 fontSize: '12.5px',
                 fontWeight: '600',
                 borderRadius: '8px',
-                border: '1.5px solid #ea580c',
+                border: '1.5px solid #2563eb',
                 outline: 'none',
-                background: '#fff7ed',
+                background: '#eff6ff',
                 color: '#0f172a',
                 boxSizing: 'border-box'
               }}
@@ -1253,9 +1253,9 @@ export function SearchableMaterialDropdown({
                     gap: '4px',
                     padding: '2px 8px',
                     borderRadius: '5px',
-                    border: showAllOverride ? '1.5px solid #2563eb' : '1px solid #ea580c',
-                    background: showAllOverride ? '#eff6ff' : '#fff7ed',
-                    color: showAllOverride ? '#1d4ed8' : '#c2410c',
+                    border: showAllOverride ? '1.5px solid #2563eb' : '1px solid #2563eb',
+                    background: showAllOverride ? '#eff6ff' : '#eff6ff',
+                    color: showAllOverride ? '#1d4ed8' : '#1e40af',
                     fontSize: '10.5px',
                     fontWeight: '800',
                     cursor: 'pointer',
@@ -1290,7 +1290,7 @@ export function SearchableMaterialDropdown({
                 <Package size={28} style={{ margin: '0 auto 6px auto', opacity: 0.5 }} />
                 {!componentType ? (
                   <div>
-                    <div style={{ color: '#ea580c', fontWeight: '800', fontSize: '13px', marginBottom: '4px' }}>
+                    <div style={{ color: '#2563eb', fontWeight: '800', fontSize: '13px', marginBottom: '4px' }}>
                       ⚠️ Please Choose Component / Category First
                     </div>
                     <div style={{ fontSize: '11px', color: '#64748b' }}>
@@ -1340,14 +1340,14 @@ export function SearchableMaterialDropdown({
                       borderRadius: '7px',
                       cursor: 'pointer',
                       background: isHighlighted
-                        ? '#ffedd5'
+                        ? '#dbeafe'
                         : isSelected
-                          ? 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)'
+                          ? 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)'
                           : '#ffffff',
                       border: isHighlighted
-                        ? '1px solid #ea580c'
+                        ? '1px solid #2563eb'
                         : isSelected
-                          ? '1px solid #fed7aa'
+                          ? '1px solid #bfdbfe'
                           : '1px solid transparent',
                       display: 'flex',
                       alignItems: 'center',
@@ -1375,7 +1375,7 @@ export function SearchableMaterialDropdown({
                               height: '38px',
                               borderRadius: '6px',
                               overflow: 'hidden',
-                              border: isSelected ? '1.5px solid #ea580c' : '1px solid #cbd5e1',
+                              border: isSelected ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                               backgroundColor: '#ffffff',
                               flexShrink: 0,
                               cursor: 'zoom-in',
@@ -1423,13 +1423,13 @@ export function SearchableMaterialDropdown({
                               width: '38px',
                               height: '38px',
                               borderRadius: '6px',
-                              backgroundColor: isSelected ? '#ffedd5' : '#f1f5f9',
+                              backgroundColor: isSelected ? '#dbeafe' : '#f1f5f9',
                               border: '1px solid #e2e8f0',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               flexShrink: 0,
-                              color: isSelected ? '#ea580c' : '#94a3b8'
+                              color: isSelected ? '#2563eb' : '#94a3b8'
                             }}
                           >
                             <Package size={18} />
@@ -1502,9 +1502,9 @@ export function SearchableMaterialDropdown({
                             <span style={{
                               fontSize: '10px',
                               fontWeight: '700',
-                              background: '#fff7ed',
-                              color: '#c2410c',
-                              border: '1px solid #fed7aa',
+                              background: '#eff6ff',
+                              color: '#1e40af',
+                              border: '1px solid #bfdbfe',
                               padding: '1.5px 6px',
                               borderRadius: '4px',
                               textTransform: 'uppercase',
@@ -1550,7 +1550,7 @@ export function SearchableMaterialDropdown({
                         {(Number(mat.stock) || 0).toLocaleString()} {mat.unit || 'Pcs'}
                       </span>
                       {isSelected && (
-                        <Check size={14} style={{ color: '#ea580c', fontWeight: 'bold' }} />
+                        <Check size={14} style={{ color: '#2563eb', fontWeight: 'bold' }} />
                       )}
                     </div>
                   </div>
@@ -1562,7 +1562,7 @@ export function SearchableMaterialDropdown({
           {onSwitchToManual && (
             <div style={{
               paddingTop: '6px',
-              borderTop: '1px dashed #fed7aa',
+              borderTop: '1px dashed #bfdbfe',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center'
@@ -1577,9 +1577,9 @@ export function SearchableMaterialDropdown({
                 style={{
                   padding: '3px 9px',
                   borderRadius: '5px',
-                  border: '1px solid #ea580c',
-                  background: '#fff7ed',
-                  color: '#c2410c',
+                  border: '1px solid #2563eb',
+                  background: '#eff6ff',
+                  color: '#1e40af',
                   fontWeight: '700',
                   fontSize: '11px',
                   cursor: 'pointer',
@@ -1766,10 +1766,36 @@ export default function WithoutBomMaterialIssueView({
           setCuttingHeaders(data);
         }
       }
+      const activeLot = String(lotNo || '').trim();
+      if (manual && activeLot) {
+        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?refresh=true`, { cache: 'no-store' });
+        if (freshRes.ok) {
+          const freshData = await freshRes.json();
+          matrixCacheRef.current[activeLot.toLowerCase()] = freshData;
+          const matrixRows = freshData?.rows || [];
+          const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
+          const resolvedTotal = matrixTotal > 0 ? matrixTotal : (Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0);
+          setActiveLotCutting(prev => ({
+            ...(prev || {}),
+            lotNumber: activeLot,
+            totalPieces: resolvedTotal,
+            style: freshData?.style || freshData?.header?.Style || prev?.style || '',
+            fabric: freshData?.fabric || freshData?.header?.Fabric || prev?.fabric || '',
+            brand: freshData?.brand || freshData?.header?.Brand || prev?.brand || '',
+            partyName: freshData?.partyName || freshData?.header?.Party_Name || prev?.partyName || '',
+            shades: freshData?.shades || freshData?.header?.Shades || prev?.shades || '',
+            sizes: freshData?.sizes || freshData?.header?.Sizes || prev?.sizes || '',
+            updatedAt: freshData?.updatedAt || freshData?.header?.updated_at || new Date().toISOString(),
+            rows: matrixRows,
+            hasDetails: true
+          }));
+          if (resolvedTotal > 0) setPieces(resolvedTotal);
+        }
+      }
       setLastCuttingCacheReload(new Date());
       setCuttingCacheRefreshCount(c => c + 1);
       if (manual) {
-        setCacheReloadNotice('✓ Cache emptied & reloaded');
+        setCacheReloadNotice('✓ Fresh data loaded from DB');
         setTimeout(() => setCacheReloadNotice(''), 3500);
       }
     } catch (err) {
@@ -1911,25 +1937,14 @@ export default function WithoutBomMaterialIssueView({
       setPieces(memoryTotal);
     }
 
-    // If already cached in matrixCache, we have full matrix!
-    if (matrixCacheRef.current[cleanLower]) {
-      setLoadingActiveLotCutting(false);
-      return;
-    }
-
-    // 2. Debounced background fetch for detailed Color-Size Matrix (350ms debounce to avoid typing lag)
+    // Always fetch live from indexed database (no frontend cutting cache)
     let isCancelled = false;
     const timer = setTimeout(async () => {
       setLoadingActiveLotCutting(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`);
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Not found');
         const data = await res.json();
-        // If cache is full (capacity limit reached), empty cache to prevent memory bloat
-        if (Object.keys(matrixCacheRef.current).length >= CUTTING_CACHE_MAX_ENTRIES) {
-          console.log(`[Cutting Cache] Cache reached capacity (${CUTTING_CACHE_MAX_ENTRIES} entries). Emptying cache...`);
-          matrixCacheRef.current = {};
-        }
 
         matrixCacheRef.current[cleanLower] = data;
         const matrixRows = data?.rows || [];
@@ -1956,6 +1971,7 @@ export default function WithoutBomMaterialIssueView({
           shades: prev?.shades || shadesVal,
           sizes: prev?.sizes || sizesVal,
           dateOfIssue: prev?.dateOfIssue || dateVal,
+          updatedAt: data?.updatedAt || data?.header?.updated_at || prev?.updatedAt || null,
           rows: matrixRows,
           hasDetails: Boolean(hasMemoryData || matrixRows.length > 0 || resolvedTotal > 0 || styleVal || fabricVal)
         }));
@@ -6520,12 +6536,12 @@ export default function WithoutBomMaterialIssueView({
             width: '46px',
             height: '46px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, #f97316 0%, #ea580c 100%)',
+            background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 3px 10px rgba(234, 88, 12, 0.25)',
+            boxShadow: '0 3px 10px rgba(37, 99, 235, 0.25)',
             fontSize: '22px'
           }}>
             📦
@@ -6937,8 +6953,8 @@ export default function WithoutBomMaterialIssueView({
                 width: '46px',
                 height: '46px',
                 borderRadius: '10px',
-                background: '#ffedd5',
-                color: '#ea580c',
+                background: '#dbeafe',
+                color: '#2563eb',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -6953,7 +6969,7 @@ export default function WithoutBomMaterialIssueView({
                 <span style={{ display: 'block', fontSize: '20px', fontWeight: '900', color: '#0f172a' }}>
                   {previouslyIssuedForCurrentLot ? `${previouslyIssuedForCurrentLot.totalChallans} Challan${previouslyIssuedForCurrentLot.totalChallans > 1 ? 's' : ''}` : '0 Challans'}
                 </span>
-                <span style={{ display: 'block', fontSize: '10.5px', color: '#c2410c', fontWeight: '700', marginTop: '2px' }}>
+                <span style={{ display: 'block', fontSize: '10.5px', color: '#1e40af', fontWeight: '700', marginTop: '2px' }}>
                   {previouslyIssuedForCurrentLot ? `${(Number(previouslyIssuedForCurrentLot?.totalIssuedQty) || 0).toLocaleString('en-IN')} Pcs` : 'No prior issues'}
                 </span>
               </div>
@@ -6971,9 +6987,9 @@ export default function WithoutBomMaterialIssueView({
                   }}
                   title="Toggle previously issued materials"
                   style={{
-                    border: '1px solid #fed7aa',
-                    background: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#fff7ed' : '#ea580c',
-                    color: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#c2410c' : '#ffffff',
+                    border: '1px solid #bfdbfe',
+                    background: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#eff6ff' : '#2563eb',
+                    color: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#1e40af' : '#ffffff',
                     padding: '5px 8px',
                     borderRadius: '6px',
                     fontSize: '11px',
@@ -7052,14 +7068,14 @@ export default function WithoutBomMaterialIssueView({
                           padding: '0 10px 0 30px',
                           fontSize: '13px',
                           fontWeight: '800',
-                          border: (formError && !lotNo.trim()) ? '2px solid #ef4444' : '1.5px solid #ea580c',
-                          background: (formError && !lotNo.trim()) ? '#fef2f2' : '#fff7ed',
+                          border: (formError && !lotNo.trim()) ? '2px solid #ef4444' : '1.5px solid #2563eb',
+                          background: (formError && !lotNo.trim()) ? '#fef2f2' : '#eff6ff',
                           color: '#0f172a',
                           borderRadius: '6px',
                           boxSizing: 'border-box'
                         }}
                       />
-                      <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#ea580c' }} />
+                      <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#2563eb' }} />
                       <datalist id="existing-lots-list">
                         {(designs || []).slice(0, 50).map(d => (
                           <option key={d.id} value={d.id}>{`Lot ${d.id} — ${d.category} (${d.brand || 'No Brand'})`}</option>
@@ -7162,7 +7178,7 @@ export default function WithoutBomMaterialIssueView({
                         padding: '0 10px',
                         fontSize: '12.5px',
                         fontWeight: '700',
-                        border: (formError && !receiverName.trim()) ? '2px solid #ef4444' : '1.5px solid #fed7aa',
+                        border: (formError && !receiverName.trim()) ? '2px solid #ef4444' : '1.5px solid #bfdbfe',
                         background: (formError && !receiverName.trim()) ? '#fef2f2' : '#ffffff',
                         borderRadius: '6px',
                         boxSizing: 'border-box'
@@ -7296,14 +7312,15 @@ export default function WithoutBomMaterialIssueView({
                     }}
                   >
                     <RefreshCw size={10} className={isReloadingCuttingCache ? "animate-spin" : ""} />
-                    <span>{isReloadingCuttingCache ? 'Reloading...' : 'Reload (30m Auto)'}</span>
+                    <span>{isReloadingCuttingCache ? 'Reloading...' : 'Refresh DB'}</span>
                   </button>
                 </div>
               </div>
 
               {/* Sub-notice */}
               <div style={{ padding: '6px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '11px', color: '#64748b' }}>
-                Lot #{lotNo.trim() || '—'} &bull; Auto-refreshes every 30m
+                Live Database (Indexed) &bull; Lot #{lotNo.trim() || '—'}
+                {activeLotCutting?.updatedAt ? ` • DB Updated: ${new Date(activeLotCutting.updatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
               </div>
 
               {/* Body */}
@@ -7435,7 +7452,7 @@ export default function WithoutBomMaterialIssueView({
             <div style={{
               background: '#ffffff',
               borderRadius: '10px',
-              border: '1.5px solid #fed7aa',
+              border: '1.5px solid #bfdbfe',
               padding: showAlreadyIssued ? '14px 18px' : '10px 18px',
               boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
               transition: 'all 0.2s ease'
@@ -7447,11 +7464,11 @@ export default function WithoutBomMaterialIssueView({
                 flexWrap: 'wrap',
                 gap: '8px',
                 marginBottom: showAlreadyIssued ? '12px' : '0',
-                borderBottom: showAlreadyIssued ? '1px solid #fed7aa' : 'none',
+                borderBottom: showAlreadyIssued ? '1px solid #bfdbfe' : 'none',
                 paddingBottom: showAlreadyIssued ? '10px' : '0'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <Boxes size={18} style={{ color: '#ea580c' }} />
+                  <Boxes size={18} style={{ color: '#2563eb' }} />
                   <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#9a3412' }}>
                     Already Issued Materials for Lot #{previouslyIssuedForCurrentLot.lotNo}
                   </span>
@@ -7474,9 +7491,9 @@ export default function WithoutBomMaterialIssueView({
                       gap: '5px',
                       padding: '4px 10px',
                       borderRadius: '6px',
-                      border: '1.5px solid #ea580c',
-                      background: showAlreadyIssued ? '#fff7ed' : '#ea580c',
-                      color: showAlreadyIssued ? '#c2410c' : '#ffffff',
+                      border: '1.5px solid #2563eb',
+                      background: showAlreadyIssued ? '#eff6ff' : '#2563eb',
+                      color: showAlreadyIssued ? '#1e40af' : '#ffffff',
                       fontSize: '11.5px',
                       fontWeight: '800',
                       cursor: 'pointer',
@@ -7500,8 +7517,8 @@ export default function WithoutBomMaterialIssueView({
                       gap: '4px',
                       padding: '4px 10px',
                       borderRadius: '6px',
-                      border: '1.5px solid #fed7aa',
-                      background: '#fff7ed',
+                      border: '1.5px solid #bfdbfe',
+                      background: '#eff6ff',
                       color: '#9a3412',
                       fontSize: '11.5px',
                       fontWeight: '800',
@@ -7531,9 +7548,9 @@ export default function WithoutBomMaterialIssueView({
                           style={{
                             fontSize: '11px',
                             fontWeight: '800',
-                            background: '#ffedd5',
+                            background: '#dbeafe',
                             color: '#9a3412',
-                            border: '1px solid #fed7aa',
+                            border: '1px solid #bfdbfe',
                             padding: '2px 8px',
                             borderRadius: '4px',
                             display: 'inline-flex',
@@ -7548,10 +7565,10 @@ export default function WithoutBomMaterialIssueView({
                   )}
 
                   {/* Structured Table */}
-                  <div style={{ overflowX: 'auto', border: '1px solid #fed7aa', borderRadius: '8px', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                  <div style={{ overflowX: 'auto', border: '1px solid #bfdbfe', borderRadius: '8px', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11.5px' }}>
                       <thead>
-                        <tr style={{ background: '#fff7ed', borderBottom: '1.5px solid #fed7aa', color: '#9a3412', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        <tr style={{ background: '#eff6ff', borderBottom: '1.5px solid #bfdbfe', color: '#9a3412', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
                           <th style={{ padding: '6px 8px', width: '90px' }}>Date</th>
                           <th style={{ padding: '6px 8px', width: '105px' }}>Challan #</th>
                           <th style={{ padding: '6px 8px', width: '100px' }}>Category</th>
@@ -7568,7 +7585,7 @@ export default function WithoutBomMaterialIssueView({
                               key={`${m.key || mIdx}-${chIdx}`}
                               style={{
                                 background: (mIdx + chIdx) % 2 === 0 ? '#ffffff' : '#fffdfa',
-                                borderBottom: '1px solid #fed7aa'
+                                borderBottom: '1px solid #bfdbfe'
                               }}
                             >
                               <td style={{ padding: '6px 8px', color: '#334155', fontWeight: '700', whiteSpace: 'nowrap' }}>
@@ -7578,12 +7595,12 @@ export default function WithoutBomMaterialIssueView({
                                 )}
                               </td>
                               <td style={{ padding: '6px 8px', fontWeight: '800', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '1px 5px', borderRadius: '4px', fontSize: '10.5px' }}>
+                                <span style={{ fontFamily: 'monospace', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px', fontSize: '10.5px' }}>
                                   {ch.id}
                                 </span>
                               </td>
                               <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontSize: '9.5px', fontWeight: '800', background: '#ffedd5', color: '#9a3412', border: '1px solid #fed7aa', padding: '1.5px 5px', borderRadius: '3px', textTransform: 'uppercase' }}>
+                                <span style={{ fontSize: '9.5px', fontWeight: '800', background: '#dbeafe', color: '#9a3412', border: '1px solid #bfdbfe', padding: '1.5px 5px', borderRadius: '3px', textTransform: 'uppercase' }}>
                                   🏷️ {m.category || 'GENERAL'}
                                 </span>
                               </td>
@@ -7598,7 +7615,7 @@ export default function WithoutBomMaterialIssueView({
                                 </div>
                               </td>
                               <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontWeight: '900', color: '#c2410c', fontSize: '12px' }}>
+                                <span style={{ fontWeight: '900', color: '#1e40af', fontSize: '12px' }}>
                                   {(Number(ch.qty) || 0).toLocaleString('en-IN')} <span style={{ fontSize: '9.5px' }}>{ch.unit}</span>
                                 </span>
                               </td>
@@ -7838,8 +7855,8 @@ export default function WithoutBomMaterialIssueView({
                                             height: '32px',
                                             padding: '0 8px',
                                             borderRadius: '6px',
-                                            border: '1.5px solid #ea580c',
-                                            background: '#fff7ed',
+                                            border: '1.5px solid #2563eb',
+                                            background: '#eff6ff',
                                             fontSize: '12px',
                                             fontWeight: '700',
                                             color: '#0f172a',
@@ -7896,7 +7913,7 @@ export default function WithoutBomMaterialIssueView({
                                           ✕
                                         </button>
                                       </div>
-                                      <span style={{ fontSize: '9.5px', color: '#ea580c', fontWeight: '700' }}>
+                                      <span style={{ fontSize: '9.5px', color: '#2563eb', fontWeight: '700' }}>
                                         ↵ Press Enter or click ✓ Add to save
                                       </span>
                                     </div>
@@ -7936,11 +7953,11 @@ export default function WithoutBomMaterialIssueView({
                                         height: '32px',
                                         padding: '0 8px',
                                         borderRadius: '6px',
-                                        border: !item.componentType ? '1.5px dashed #ea580c' : '1.5px solid #cbd5e1',
+                                        border: !item.componentType ? '1.5px dashed #2563eb' : '1.5px solid #cbd5e1',
                                         fontSize: '11.5px',
                                         fontWeight: '700',
-                                        background: !item.componentType ? '#fff7ed' : '#ffffff',
-                                        color: !item.componentType ? '#c2410c' : '#0f172a',
+                                        background: !item.componentType ? '#eff6ff' : '#ffffff',
+                                        color: !item.componentType ? '#1e40af' : '#0f172a',
                                         cursor: 'pointer'
                                       }}
                                     >
@@ -7950,7 +7967,7 @@ export default function WithoutBomMaterialIssueView({
                                           value={opt.value}
                                           style={{
                                             fontWeight: opt.value.startsWith('__') ? '600' : '700',
-                                            color: opt.value === '__custom__' ? '#c2410c' : opt.value === '__manage__' ? '#475569' : '#0f172a'
+                                            color: opt.value === '__custom__' ? '#1e40af' : opt.value === '__manage__' ? '#475569' : '#0f172a'
                                           }}
                                         >
                                           {opt.label}
@@ -7974,8 +7991,8 @@ export default function WithoutBomMaterialIssueView({
                                           height: '32px',
                                           padding: '0 8px',
                                           borderRadius: '6px',
-                                          border: '1.5px solid #ea580c',
-                                          background: '#fff7ed',
+                                          border: '1.5px solid #2563eb',
+                                          background: '#eff6ff',
                                           fontSize: '12px',
                                           fontWeight: '700',
                                           color: '#0f172a',
@@ -8050,13 +8067,13 @@ export default function WithoutBomMaterialIssueView({
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '4px',
-                                            background: '#fff7ed',
+                                            background: '#eff6ff',
                                             border: '1px solid #fdba74',
                                             padding: '1px 6px',
                                             borderRadius: '4px',
                                             fontSize: '10px',
                                             fontWeight: '800',
-                                            color: '#c2410c'
+                                            color: '#1e40af'
                                           }}>
                                             <span>⚠️ {(Number(prior.alreadyIssued) || 0).toLocaleString()} Pcs Already Issued {prior.isCategoryPooling ? `in Category (${prior.categoryKey})` : ''} • Rem Cutting: {(Number(prior.remainingBase) || 0).toLocaleString()} Pcs (Max with 1%: {(Number(prior.allowedWith1Pct) || 0).toLocaleString()} Pcs)</span>
                                           </div>
@@ -8615,14 +8632,14 @@ export default function WithoutBomMaterialIssueView({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#fff7ed', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <Tag size={18} />
                 </div>
                 <div>
                   <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '700', display: 'block', textTransform: 'uppercase' }}>
                     Mode
                   </span>
-                  <span style={{ fontSize: '13px', fontWeight: '800', color: '#ea580c' }}>
+                  <span style={{ fontSize: '13px', fontWeight: '800', color: '#2563eb' }}>
                     {lotNo.trim() ? `Lot #${lotNo.trim()}` : '⚠️ Lot # Required'}
                   </span>
                 </div>
@@ -8672,7 +8689,7 @@ export default function WithoutBomMaterialIssueView({
                 }}
                 title="Print official Material Issue Without BOM Challan"
               >
-                <Printer size={15} style={{ color: '#ea580c' }} />
+                <Printer size={15} style={{ color: '#2563eb' }} />
                 <span>Print Challan</span>
               </button>
 
@@ -8849,7 +8866,7 @@ export default function WithoutBomMaterialIssueView({
                 }}
                 title="Print full audit register with material photos, brand-wise and lot-wise summaries"
               >
-                <Printer size={14} style={{ color: '#ea580c' }} />
+                <Printer size={14} style={{ color: '#2563eb' }} />
                 <span>Print Full Report ({withoutBomLogs.length})</span>
               </button>
 
@@ -8899,7 +8916,7 @@ export default function WithoutBomMaterialIssueView({
               {/* Date Filter */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '12px', fontWeight: '800', color: '#1e293b', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <Calendar size={14} style={{ color: '#ea580c' }} />
+                  <Calendar size={14} style={{ color: '#2563eb' }} />
                   Dates Wise:
                 </span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#ffffff', padding: '3px 8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
@@ -9623,12 +9640,12 @@ export default function WithoutBomMaterialIssueView({
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <span style={{ fontWeight: '700', color: '#0f172a' }}>
-                  Showing <span style={{ color: '#ea580c', fontWeight: '900' }}>{withoutBomLogs.length}</span> of {rawWithoutBomLogs.length} Challans
+                  Showing <span style={{ color: '#2563eb', fontWeight: '900' }}>{withoutBomLogs.length}</span> of {rawWithoutBomLogs.length} Challans
                 </span>
 
                 {/* Badges for active filters */}
                 {historyDateFrom && (
-                  <span style={{ background: '#ffedd5', color: '#c2410c', padding: '2px 7px', borderRadius: '4px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                  <span style={{ background: '#dbeafe', color: '#1e40af', padding: '2px 7px', borderRadius: '4px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     <Calendar size={11} /> {historyDateFrom} to {historyDateTo || 'Today'}
                     <X size={10} style={{ cursor: 'pointer' }} onClick={() => { setHistoryDateFrom(''); setHistoryDateTo(''); }} />
                   </span>
@@ -9673,7 +9690,7 @@ export default function WithoutBomMaterialIssueView({
               </div>
 
               {activeFiltersCount > 0 && (
-                <span style={{ fontSize: '11px', color: '#ea580c', fontWeight: '700' }}>
+                <span style={{ fontSize: '11px', color: '#2563eb', fontWeight: '700' }}>
                   Print button will export only these {withoutBomLogs.length} filtered records.
                 </span>
               )}
@@ -9981,7 +9998,7 @@ export default function WithoutBomMaterialIssueView({
                                           }}
                                         >
                                           <strong style={{ color: '#0f172a' }}>🏷️ {cg.catKey}</strong>
-                                          <span style={{ color: '#ea580c', fontWeight: '800' }}>{cg.totalQty.toLocaleString('en-IN')} {cg.unit}</span>
+                                          <span style={{ color: '#2563eb', fontWeight: '800' }}>{cg.totalQty.toLocaleString('en-IN')} {cg.unit}</span>
                                           {cg.hasVariance && (
                                             <span style={{
                                               fontSize: '9px',
@@ -10041,7 +10058,7 @@ export default function WithoutBomMaterialIssueView({
                                             const badge = getDbSyncBadgeInfo(getIssueSyncStatus(it.challanId, 'confirmed'));
                                             return (
                                               <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                                <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '10.5px', width: 'fit-content' }}>
+                                                <span style={{ fontFamily: 'monospace', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '2px 5px', borderRadius: '4px', fontSize: '10.5px', width: 'fit-content' }}>
                                                   {it.challanId}
                                                 </span>
                                                 <span style={{ fontSize: '9px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, padding: '1px 4px', borderRadius: '3px', fontWeight: '800', width: 'fit-content' }}>
@@ -10091,7 +10108,7 @@ export default function WithoutBomMaterialIssueView({
                                               </span>
                                             )}
                                             {loc && (
-                                              <span style={{ fontSize: '8.5px', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '0 3px', borderRadius: '2px', whiteSpace: 'nowrap' }}>
+                                              <span style={{ fontSize: '8.5px', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '0 3px', borderRadius: '2px', whiteSpace: 'nowrap' }}>
                                                 {loc}
                                               </span>
                                             )}
@@ -10114,7 +10131,7 @@ export default function WithoutBomMaterialIssueView({
 
                                         {/* Issue Qty */}
                                         <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
-                                          <span style={{ fontWeight: '900', color: '#c2410c', fontSize: '12px' }}>
+                                          <span style={{ fontWeight: '900', color: '#1e40af', fontSize: '12px' }}>
                                             {(Number(m?.qty) || 0).toLocaleString('en-IN')} <span style={{ fontSize: '9.5px' }}>{m?.unit || catGroup.unit}</span>
                                           </span>
                                         </td>
@@ -10194,7 +10211,7 @@ export default function WithoutBomMaterialIssueView({
                                               }}
                                               title="Print Challan"
                                             >
-                                              <Printer size={10} style={{ color: '#ea580c' }} />
+                                              <Printer size={10} style={{ color: '#2563eb' }} />
                                               <span>Print</span>
                                             </button>
                                             <button
@@ -10357,7 +10374,7 @@ export default function WithoutBomMaterialIssueView({
                                         }}
                                       >
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                          <span style={{ fontFamily: 'monospace', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap', width: 'fit-content' }}>
+                                          <span style={{ fontFamily: 'monospace', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '2px 5px', borderRadius: '4px', fontSize: '11px', whiteSpace: 'nowrap', width: 'fit-content' }}>
                                             {log.id}
                                           </span>
                                           {(() => {
@@ -10505,9 +10522,9 @@ export default function WithoutBomMaterialIssueView({
                                             <span style={{
                                               fontSize: '9px',
                                               fontWeight: '800',
-                                              background: '#fff7ed',
-                                              color: '#c2410c',
-                                              border: '1px solid #fed7aa',
+                                              background: '#eff6ff',
+                                              color: '#1e40af',
+                                              border: '1px solid #bfdbfe',
                                               padding: '0px 4px',
                                               borderRadius: '3px',
                                               whiteSpace: 'nowrap'
@@ -10605,22 +10622,22 @@ export default function WithoutBomMaterialIssueView({
                                           textAlign: 'right',
                                           verticalAlign: 'middle',
                                           whiteSpace: 'nowrap',
-                                          background: batch.isPooled ? '#fff7ed' : 'inherit',
+                                          background: batch.isPooled ? '#eff6ff' : 'inherit',
                                           borderTop: !isFirstMat ? '1px dashed #e2e8f0' : undefined,
                                           borderBottom: (isLastMat || isLastInBatch) ? '2px solid #cbd5e1' : undefined
                                         }}
                                       >
                                         {batch.isPooled ? (
                                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                            <span style={{ fontWeight: '900', color: '#c2410c', fontSize: '12.5px' }}>
+                                            <span style={{ fontWeight: '900', color: '#1e40af', fontSize: '12.5px' }}>
                                               {categoryIssueQty.toLocaleString('en-IN')} <span style={{ fontSize: '10px' }}>Pcs</span>
                                             </span>
                                             <span style={{
                                               fontSize: '8px',
                                               fontWeight: '800',
-                                              background: '#ffedd5',
+                                              background: '#dbeafe',
                                               color: '#9a3412',
-                                              border: '1px solid #fed7aa',
+                                              border: '1px solid #bfdbfe',
                                               padding: '0.5px 4px',
                                               borderRadius: '3px',
                                               textTransform: 'uppercase',
@@ -10634,7 +10651,7 @@ export default function WithoutBomMaterialIssueView({
                                           </div>
                                         ) : (
                                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px' }}>
-                                            <span style={{ fontWeight: '900', color: '#ea580c', fontSize: '12px' }}>{matMetrics.formattedQty}</span>
+                                            <span style={{ fontWeight: '900', color: '#2563eb', fontSize: '12px' }}>{matMetrics.formattedQty}</span>
                                             <div style={{ fontSize: '8.5px', color: '#9a3412', fontWeight: '800' }}>
                                               ISSUED
                                             </div>
@@ -10824,7 +10841,7 @@ export default function WithoutBomMaterialIssueView({
                                             }}
                                             title="Direct 1-Click Print"
                                           >
-                                            <Printer size={12} style={{ color: '#ea580c' }} />
+                                            <Printer size={12} style={{ color: '#2563eb' }} />
                                             <span>Print</span>
                                           </button>
                                           <button

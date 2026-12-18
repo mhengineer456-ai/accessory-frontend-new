@@ -2933,19 +2933,19 @@ export default function MaterialDetailsView({
           </div>
         </div>
 
-        <div className="custom-table-container" style={{ border: '1.5px solid #fcd34d', borderRadius: '10px', overflowX: 'auto', background: '#ffffff', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
+        <div className="custom-table-container" style={{ borderRadius: '12px', overflowX: 'auto', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
           <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(180deg, #fef9c3 0%, #fef3c7 100%)', borderBottom: '2px solid #f59e0b' }}>
-                <th style={{ width: '118px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Item Code</th>
-                <th style={{ width: '58px', padding: '11px 8px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Photo</th>
-                <th style={{ minWidth: '175px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Material Details</th>
-                <th style={{ minWidth: '110px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Brand Name</th>
-                <th style={{ minWidth: '95px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Category</th>
-                <th style={{ minWidth: '150px', padding: '11px 12px', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Storage Rack</th>
-                <th style={{ width: '115px', padding: '11px 12px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Stock Quantity</th>
-                <th style={{ width: '100px', padding: '11px 10px', textAlign: 'center', color: '#78350f', background: 'transparent', borderRight: '1px solid #fde68a', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Status</th>
-                <th className="print-hide" style={{ textAlign: 'right', width: '92px', padding: '11px 12px', color: '#78350f', background: 'transparent', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Actions</th>
+              <tr>
+                <th style={{ width: '118px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Item Code</th>
+                <th style={{ width: '58px', padding: '11px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>Photo</th>
+                <th style={{ minWidth: '175px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Material Details</th>
+                <th style={{ minWidth: '110px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Brand Name</th>
+                <th style={{ minWidth: '95px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Category</th>
+                <th style={{ minWidth: '150px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Storage Rack</th>
+                <th style={{ width: '115px', padding: '11px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>Stock Quantity</th>
+                <th style={{ width: '100px', padding: '11px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>Status</th>
+                <th className="print-hide" style={{ textAlign: 'right', width: '92px', padding: '11px 12px', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -2969,7 +2969,7 @@ export default function MaterialDetailsView({
 
                   return (
                     <React.Fragment key={m.id}>
-                      <tr style={{ backgroundColor: rowIdx % 2 === 1 ? '#fafbfc' : '#ffffff', borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}>
+                      <tr style={{ transition: 'background-color 0.15s ease' }}>
                         <td
                           style={{ padding: '10px 12px', verticalAlign: 'middle', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap' }}
                           onClick={() => setExpandedMaterialId(expandedMaterialId === m.id ? null : m.id)}

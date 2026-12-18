@@ -4607,32 +4607,32 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '6px' }}>
-        {/* KPI Cards Summary Header — Burgundy & Warm Taupe */}
+        {/* KPI Cards Summary Header — Royal Purple & White */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#FAF8F5', border: '1px solid #E2D9CE', borderTop: '3px solid #4A181F', boxShadow: '0 2px 8px rgba(74, 24, 31, 0.04)' }}>
-            <div style={{ fontSize: '11px', fontWeight: '800', color: '#7C6A57', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total RGP Passes</div>
-            <div style={{ fontSize: '24px', fontWeight: '900', color: '#361015', marginTop: '4px' }}>{totalPasses}</div>
+          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#faf8ff', border: '1px solid #ddd6fe', borderTop: '3px solid #6d28d9', boxShadow: '0 2px 8px rgba(109, 40, 217, 0.06)' }}>
+            <div style={{ fontSize: '11px', fontWeight: '800', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total RGP Passes</div>
+            <div style={{ fontSize: '24px', fontWeight: '900', color: '#4c1d95', marginTop: '4px' }}>{totalPasses}</div>
           </div>
-          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#FAF8F5', border: '1px solid #E2D9CE', borderTop: '3px solid #9E8B76', boxShadow: '0 2px 8px rgba(74, 24, 31, 0.04)' }}>
-            <div style={{ fontSize: '11px', fontWeight: '800', color: '#7C6A57', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total Item Sub-Entries</div>
-            <div style={{ fontSize: '24px', fontWeight: '900', color: '#4A181F', marginTop: '4px' }}>{totalEntriesCount}</div>
+          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#faf8ff', border: '1px solid #ddd6fe', borderTop: '3px solid #8b5cf6', boxShadow: '0 2px 8px rgba(109, 40, 217, 0.06)' }}>
+            <div style={{ fontSize: '11px', fontWeight: '800', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total Item Sub-Entries</div>
+            <div style={{ fontSize: '24px', fontWeight: '900', color: '#5b21b6', marginTop: '4px' }}>{totalEntriesCount}</div>
           </div>
-          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#FAF8F5', border: '1px solid #E2D9CE', borderTop: '3px solid #4A181F', boxShadow: '0 2px 8px rgba(74, 24, 31, 0.04)' }}>
-            <div style={{ fontSize: '11px', fontWeight: '800', color: '#7C6A57', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total Issued Quantity</div>
+          <div style={{ padding: '14px 18px', borderRadius: '12px', backgroundColor: '#faf8ff', border: '1px solid #ddd6fe', borderTop: '3px solid #6d28d9', boxShadow: '0 2px 8px rgba(109, 40, 217, 0.06)' }}>
+            <div style={{ fontSize: '11px', fontWeight: '800', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total Issued Quantity</div>
             <div style={{ fontSize: '24px', fontWeight: '900', color: '#15803D', marginTop: '4px' }}>{totalIssuedQtySum.toLocaleString()}</div>
           </div>
         </div>
 
         {/* Filter & Action Controls Header */}
-        <div style={{ padding: '12px 16px', borderRadius: '12px', backgroundColor: '#FFFFFF', border: '1px solid #E2D9CE', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', boxShadow: '0 2px 8px rgba(74, 24, 31, 0.04)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '260px', backgroundColor: '#FAF8F5', border: '1px solid #E2D9CE', borderRadius: '8px', padding: '0 12px', height: '38px' }}>
-            <Search size={15} color="#7C6A57" />
+        <div style={{ padding: '12px 16px', borderRadius: '12px', backgroundColor: '#FFFFFF', border: '1px solid #ddd6fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', boxShadow: '0 2px 8px rgba(109, 40, 217, 0.05)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '260px', backgroundColor: '#faf8ff', border: '1px solid #ddd6fe', borderRadius: '8px', padding: '0 12px', height: '38px' }}>
+            <Search size={15} color="#7c3aed" />
             <input
               type="text"
               placeholder="Search RGP No, Vendor, Lot No, Item Description, Prepared By..."
               value={reportSearch}
               onChange={(e) => setReportSearch(e.target.value)}
-              style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', color: '#24181A' }}
+              style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', color: '#1e1b4b' }}
             />
           </div>
 
@@ -4640,7 +4640,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <select
               value={reportFilterType}
               onChange={(e) => setReportFilterType(e.target.value)}
-              style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: '600', color: '#24181A', borderRadius: '8px', border: '1px solid #E2D9CE', backgroundColor: '#FAF8F5', outline: 'none' }}
+              style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: '600', color: '#1e1b4b', borderRadius: '8px', border: '1px solid #ddd6fe', backgroundColor: '#faf8ff', outline: 'none' }}
             >
               <option value="all">All RGP Types</option>
               {RGP_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -4649,7 +4649,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <select
               value={reportFilterStatus}
               onChange={(e) => setReportFilterStatus(e.target.value)}
-              style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: '600', color: '#24181A', borderRadius: '8px', border: '1px solid #E2D9CE', backgroundColor: '#FAF8F5', outline: 'none' }}
+              style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: '600', color: '#1e1b4b', borderRadius: '8px', border: '1px solid #ddd6fe', backgroundColor: '#faf8ff', outline: 'none' }}
             >
               <option value="all">All Statuses</option>
               <option value="Dispatched">Dispatched / In-Transit</option>
@@ -4659,7 +4659,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <button
               type="button"
               onClick={() => handleExportReportPDF(filteredReportRows)}
-              style={{ height: '38px', padding: '0 15px', background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 3px 10px rgba(74, 24, 31, 0.2)' }}
+              style={{ height: '38px', padding: '0 15px', background: 'linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%)', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 3px 10px rgba(109, 40, 217, 0.25)' }}
             >
               <Download size={14} />
               <span>Export PDF</span>
@@ -4668,7 +4668,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <button
               type="button"
               onClick={() => handleExportReportCSV(filteredReportRows)}
-              style={{ height: '38px', padding: '0 15px', backgroundColor: '#FAF8F5', color: '#4A181F', border: '1px solid #9E8B76', borderRadius: '8px', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              style={{ height: '38px', padding: '0 15px', backgroundColor: '#f5f3ff', color: '#5b21b6', border: '1px solid #c4b5fd', borderRadius: '8px', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
               <BarChart3 size={14} />
               <span>Export CSV</span>
@@ -4677,10 +4677,10 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         </div>
 
         {/* Master Entries Table */}
-        <div style={{ borderRadius: '14px', border: '1px solid #E2D9CE', overflowX: 'auto', backgroundColor: '#ffffff', boxShadow: '0 4px 16px rgba(74, 24, 31, 0.05)' }}>
+        <div style={{ borderRadius: '14px', border: '1px solid #ddd6fe', overflowX: 'auto', backgroundColor: '#ffffff', boxShadow: '0 4px 16px rgba(109, 40, 217, 0.06)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(90deg, #361015 0%, #4A181F 100%)', borderBottom: '2px solid #9E8B76', textAlign: 'left', color: '#FAF8F5', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              <tr style={{ background: 'linear-gradient(90deg, #4c1d95 0%, #6d28d9 100%)', borderBottom: '2px solid #8b5cf6', textAlign: 'left', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                 <th style={{ padding: '11px 12px', fontWeight: '800', whiteSpace: 'nowrap' }}>RGP No</th>
                 <th style={{ padding: '11px 10px', fontWeight: '800', whiteSpace: 'nowrap' }}>Date</th>
                 <th style={{ padding: '11px 10px', fontWeight: '800' }}>Vendor / Party</th>
@@ -4695,7 +4695,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <tbody>
               {filteredReportRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#6A5B56' }}>
+                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
                     No RGP entries found matching your filters.
                   </td>
                 </tr>
@@ -4710,55 +4710,55 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                   const hiddenCount = Math.max(0, entries.length - 2);
 
                   return (
-                    <tr key={rowKey} style={{ borderBottom: '1px solid #E2D9CE', verticalAlign: 'top', backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#FAF8F5' }}>
+                    <tr key={rowKey} style={{ borderBottom: '1px solid #ede9fe', verticalAlign: 'top', backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#faf8ff' }}>
                       <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
                         <span style={{
                           display: 'inline-block',
                           padding: '4px 9px',
                           borderRadius: '6px',
-                          backgroundColor: '#F6F3EE',
-                          border: '1px solid #E2D9CE',
+                          backgroundColor: '#f5f3ff',
+                          border: '1px solid #ddd6fe',
                           fontWeight: '800',
-                          color: '#361015',
+                          color: '#4c1d95',
                           fontSize: '12px',
                           whiteSpace: 'nowrap'
                         }}>
                           {row.rgpNo}
                         </span>
-                        {row.vehicleNo && <div style={{ fontSize: '10.5px', color: '#6A5B56', fontWeight: '600', marginTop: '4px' }}>Vehicle: {row.vehicleNo}</div>}
+                        {row.vehicleNo && <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600', marginTop: '4px' }}>Vehicle: {row.vehicleNo}</div>}
                       </td>
-                      <td style={{ padding: '12px 10px', color: '#24181A', whiteSpace: 'nowrap', fontWeight: '600' }}>
+                      <td style={{ padding: '12px 10px', color: '#1e1b4b', whiteSpace: 'nowrap', fontWeight: '600' }}>
                         {new Date(row.firstScanDate).toLocaleDateString('en-GB')}
                       </td>
-                      <td style={{ padding: '12px 10px', fontWeight: '700', color: '#24181A' }}>
+                      <td style={{ padding: '12px 10px', fontWeight: '700', color: '#1e1b4b' }}>
                         {row.supplierName || '—'}
                       </td>
                       <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
-                        <span style={{ padding: '3px 8px', borderRadius: '6px', backgroundColor: '#F8F1F2', border: '1px solid #DEC8CB', fontSize: '11px', fontWeight: '700', color: '#4A181F' }}>
+                        <span style={{ padding: '3px 8px', borderRadius: '6px', backgroundColor: '#f5f3ff', border: '1px solid #c4b5fd', fontSize: '11px', fontWeight: '700', color: '#5b21b6' }}>
                           {row.rawRgp?.rgpType || row.purpose || 'RGP'}
                         </span>
                       </td>
                       <td style={{ padding: '10px 12px' }}>
                         {entries.length > 0 ? (
                           <div>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', backgroundColor: '#FFFFFF', border: '1px solid #E2D9CE', borderRadius: '6px', overflow: 'hidden' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', backgroundColor: '#FFFFFF', border: '1px solid #ddd6fe', borderRadius: '6px', overflow: 'hidden' }}>
                               <thead>
-                                <tr style={{ backgroundColor: '#F6F3EE', borderBottom: '1px solid #E2D9CE', color: '#6A5B56', fontSize: '10px', textTransform: 'uppercase' }}>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#6A5B56' }}>LOT NO</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#6A5B56' }}>ITEM DESCRIPTION</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#6A5B56' }}>QTY</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#6A5B56' }}>UOM</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#6A5B56' }}>DEPT</th>
+                                <tr style={{ backgroundColor: '#f5f3ff', borderBottom: '1px solid #ddd6fe', color: '#5b21b6', fontSize: '10px', textTransform: 'uppercase' }}>
+                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#5b21b6' }}>LOT NO</th>
+                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#5b21b6' }}>ITEM DESCRIPTION</th>
+                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#5b21b6' }}>QTY</th>
+                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#5b21b6' }}>UOM</th>
+                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#5b21b6' }}>DEPT</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {visibleEntries.map((ent, eIdx) => (
-                                  <tr key={eIdx} style={{ borderBottom: eIdx < visibleEntries.length - 1 ? '1px solid #EFEAE2' : 'none' }}>
-                                    <td style={{ padding: '5px 8px', fontWeight: '700', color: '#4A181F', whiteSpace: 'nowrap' }}>{ent.lotNo || '—'}</td>
-                                    <td style={{ padding: '5px 8px', fontWeight: '600', color: '#24181A' }}>{ent.itemDesc || '—'}</td>
+                                  <tr key={eIdx} style={{ borderBottom: eIdx < visibleEntries.length - 1 ? '1px solid #ede9fe' : 'none' }}>
+                                    <td style={{ padding: '5px 8px', fontWeight: '700', color: '#5b21b6', whiteSpace: 'nowrap' }}>{ent.lotNo || '—'}</td>
+                                    <td style={{ padding: '5px 8px', fontWeight: '600', color: '#1e1b4b' }}>{ent.itemDesc || '—'}</td>
                                     <td style={{ padding: '5px 8px', textAlign: 'center', fontWeight: '800', color: '#15803D', whiteSpace: 'nowrap' }}>{ent.qty1 || 0}</td>
-                                    <td style={{ padding: '5px 8px', textAlign: 'center', color: '#6A5B56', whiteSpace: 'nowrap' }}>{ent.uom || 'PCS'}</td>
-                                    <td style={{ padding: '5px 8px', color: '#5E4E48', whiteSpace: 'nowrap' }}>{ent.department || 'Store'}</td>
+                                    <td style={{ padding: '5px 8px', textAlign: 'center', color: '#64748b', whiteSpace: 'nowrap' }}>{ent.uom || 'PCS'}</td>
+                                    <td style={{ padding: '5px 8px', color: '#475569', whiteSpace: 'nowrap' }}>{ent.department || 'Store'}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -4771,9 +4771,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                                   marginTop: '6px',
                                   padding: '4px 10px',
                                   borderRadius: '6px',
-                                  border: '1px solid #DEC8CB',
-                                  backgroundColor: '#F8F1F2',
-                                  color: '#4A181F',
+                                  border: '1px solid #c4b5fd',
+                                  backgroundColor: '#f5f3ff',
+                                  color: '#5b21b6',
                                   fontSize: '11px',
                                   fontWeight: '700',
                                   cursor: 'pointer',
@@ -4787,22 +4787,22 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                             )}
                           </div>
                         ) : (
-                          <span style={{ color: '#6A5B56' }}>{row.materialName}</span>
+                          <span style={{ color: '#64748b' }}>{row.materialName}</span>
                         )}
                       </td>
-                      <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '900', color: '#361015', fontSize: '13px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '900', color: '#4c1d95', fontSize: '13px', whiteSpace: 'nowrap' }}>
                         {row.quantity}
                       </td>
-                      <td style={{ padding: '12px 10px', color: '#24181A', fontSize: '11.5px', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '12px 10px', color: '#1e1b4b', fontSize: '11.5px', whiteSpace: 'nowrap' }}>
                         <div style={{ marginBottom: '4px' }}>
-                          <span style={{ color: '#4A181F', fontWeight: '700' }}>Out: </span>
+                          <span style={{ color: '#5b21b6', fontWeight: '700' }}>Out: </span>
                           <strong>{outInfo.person}</strong>
-                          {outInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#6A5B56' }}>{outInfo.time}</div>}
+                          {outInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{outInfo.time}</div>}
                         </div>
                         <div>
-                          <span style={{ color: row.rgpReturn ? '#15803D' : '#9E8B76', fontWeight: '700' }}>Return: </span>
+                          <span style={{ color: row.rgpReturn ? '#15803D' : '#8b5cf6', fontWeight: '700' }}>Return: </span>
                           <strong>{returnInfo.person}</strong>
-                          {returnInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#6A5B56' }}>{returnInfo.time}</div>}
+                          {returnInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{returnInfo.time}</div>}
                         </div>
                       </td>
                       <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
@@ -4869,7 +4869,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   };
 
   return (
-    <div style={styles.container}>
+    <div className="rgp-dark-root" style={styles.container}>
       {/* Professional Header */}
       <div style={styles.headerWrapper}>
         <style>{`

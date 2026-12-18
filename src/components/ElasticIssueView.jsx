@@ -797,10 +797,38 @@ export default function ElasticIssueView({
           setCuttingHeaders(data);
         }
       }
+      const activeLot = String(searchLotInput || lotDetails?.lotNo || '').trim();
+      if (manual && activeLot) {
+        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?refresh=true`);
+        if (freshRes.ok) {
+          const freshData = await freshRes.json();
+          matrixCacheRef.current[activeLot.toLowerCase()] = freshData;
+          const matrixRows = freshData?.rows || [];
+          const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
+          const resolvedTotal = matrixTotal > 0 ? matrixTotal : (Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0);
+          setActiveLotCutting(prev => ({
+            ...(prev || {}),
+            lotNumber: activeLot,
+            totalPieces: resolvedTotal,
+            style: freshData?.style || freshData?.header?.Style || prev?.style || '',
+            fabric: freshData?.fabric || freshData?.header?.Fabric || prev?.fabric || '',
+            brand: freshData?.brand || freshData?.header?.Brand || prev?.brand || '',
+            partyName: freshData?.partyName || freshData?.header?.Party_Name || prev?.partyName || '',
+            shades: freshData?.shades || freshData?.header?.Shades || prev?.shades || '',
+            sizes: freshData?.sizes || freshData?.header?.Sizes || prev?.sizes || '',
+            updatedAt: freshData?.updatedAt || freshData?.header?.updated_at || new Date().toISOString(),
+            rows: matrixRows,
+            hasDetails: true
+          }));
+          if (resolvedTotal > 0) {
+            setIssuePcs(resolvedTotal);
+          }
+        }
+      }
       setLastCuttingCacheReload(new Date());
       setCuttingCacheRefreshCount(c => c + 1);
       if (manual) {
-        setCacheReloadNotice('✓ Cache emptied & reloaded');
+        setCacheReloadNotice('✓ Fresh data synced from Sheet & DB');
         setTimeout(() => setCacheReloadNotice(''), 3500);
       }
     } catch (err) {
@@ -808,7 +836,7 @@ export default function ElasticIssueView({
     } finally {
       setIsReloadingCuttingCache(false);
     }
-  }, []);
+  }, [searchLotInput, lotDetails?.lotNo]);
 
   // Auto-reload every 30 minutes and on initial mount
   useEffect(() => {
@@ -2381,6 +2409,7 @@ export default function ElasticIssueView({
       dateOfIssue: headerMatch?.Date_of_Issue || headerMatch?.JobOrder_Date || '',
       shades: headerMatch?.Shades || lotDetails?.shade || '',
       sizes: headerMatch?.Sizes || lotDetails?.size || '',
+      updatedAt: headerMatch?.updated_at || headerMatch?.Saved_At || null,
       rows: matrixCacheRef.current[cleanLower]?.rows || [],
       hasDetails: hasMemoryData
     });
@@ -2401,45 +2430,14 @@ export default function ElasticIssueView({
       setWithoutLotStyle(headerMatch?.Style || designMatch?.category);
     }
 
-    // If already cached in matrixCache, resolve immediately
-    if (matrixCacheRef.current[cleanLower]) {
-      const cached = matrixCacheRef.current[cleanLower];
-      const matrixRows = cached?.rows || [];
-      const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-      const resolvedTotal = matrixTotal > 0 ? matrixTotal : (memoryTotal > 0 ? memoryTotal : (Number(cached?.cuttingQty) || Number(cached?.header?.Cutting_Qty) || 0));
-      setActiveLotCutting(prev => ({
-        ...prev,
-        totalPieces: resolvedTotal,
-        rows: matrixRows,
-        hasDetails: true
-      }));
-      if (resolvedTotal > 0) {
-        setIssuePcs(resolvedTotal);
-        setOtherItems(prev => prev.map(item => {
-          const { factor } = computeEffectiveFactor(item.multiplier, item.multiplierOp);
-          return {
-            ...item,
-            baseQty: resolvedTotal,
-            totalQty: Math.ceil(resolvedTotal * factor)
-          };
-        }));
-      }
-      setLoadingActiveLotCutting(false);
-      return;
-    }
-
-    // 2. Debounced background fetch for detailed Color-Size Matrix (300ms)
+    // Always fetch live from indexed database (no frontend cutting cache)
     let isCancelled = false;
     const timer = setTimeout(async () => {
       setLoadingActiveLotCutting(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`);
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Not found');
         const data = await res.json();
-
-        if (Object.keys(matrixCacheRef.current).length >= CUTTING_CACHE_MAX_ENTRIES) {
-          matrixCacheRef.current = {};
-        }
 
         matrixCacheRef.current[cleanLower] = data;
         const matrixRows = data?.rows || [];
@@ -2465,6 +2463,7 @@ export default function ElasticIssueView({
             partyName: prev?.partyName || partyVal,
             shades: prev?.shades || shadesVal,
             sizes: prev?.sizes || sizesVal,
+            updatedAt: data?.updatedAt || data?.header?.updated_at || prev?.updatedAt || null,
             rows: matrixRows,
             hasDetails: true
           }));
@@ -5314,7 +5313,7 @@ export default function ElasticIssueView({
                           }}
                         >
                           <RefreshCw size={10} className={isReloadingCuttingCache ? "animate-spin" : ""} />
-                          {isReloadingCuttingCache ? 'Reloading...' : 'Reload (30m Auto)'}
+                          {isReloadingCuttingCache ? 'Reloading...' : 'Refresh DB'}
                         </button>
                         {cacheReloadNotice && (
                           <span style={{ fontSize: '10.5px', color: '#16a34a', fontWeight: '700' }}>
@@ -5323,7 +5322,8 @@ export default function ElasticIssueView({
                         )}
                       </div>
                       <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                        Production batch particulars automatically synchronized with Lot #{searchLotInput?.trim() || lotDetails?.lotNo || '—'} • Auto-refreshes every 30m
+                        Live Database (Indexed) • Lot #{searchLotInput?.trim() || lotDetails?.lotNo || '—'}
+                        {activeLotCutting?.updatedAt ? ` • DB Updated: ${new Date(activeLotCutting.updatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
                       </span>
                     </div>
                   </div>

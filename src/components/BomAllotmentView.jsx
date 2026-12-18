@@ -67,7 +67,18 @@ export default function BomAllotmentView({
       return [];
     }
   });
-  const isDarkMode = false;
+  const [isDarkMode, setIsDarkMode] = useState(() =>
+    typeof document !== 'undefined' && document.body.classList.contains('dark-theme')
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const syncDark = () => setIsDarkMode(document.body.classList.contains('dark-theme'));
+    syncDark();
+    const observer = new MutationObserver(syncDark);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   const fetchAuxiliaryIssues = useCallback(() => {
     const base = getBackendUrl();
@@ -603,18 +614,18 @@ export default function BomAllotmentView({
 
   // Styles based on Dark / Light Mode
   const theme = {
-    bg: isDarkMode ? '#090d16' : '#f4f9ff',
-    cardBg: isDarkMode ? '#0f172a' : '#ffffff',
-    cardBorder: isDarkMode ? '#1e293b' : '#BDDDFC',
-    tableBg: isDarkMode ? '#0a0f1d' : '#f4f9ff',
+    bg: isDarkMode ? 'transparent' : '#f4f9ff',
+    cardBg: isDarkMode ? '#081419' : '#ffffff',
+    cardBorder: isDarkMode ? 'rgba(45, 212, 191, 0.22)' : '#BDDDFC',
+    tableBg: isDarkMode ? '#071217' : '#f4f9ff',
     textMain: isDarkMode ? '#f8fafc' : '#0f2942',
     textMuted: isDarkMode ? '#94a3b8' : '#3b5978',
-    border: isDarkMode ? '#334155' : '#88BDF2',
-    headerBg: isDarkMode ? '#1e293b' : '#BDDDFC'
+    border: isDarkMode ? 'rgba(45, 212, 191, 0.25)' : '#88BDF2',
+    headerBg: isDarkMode ? '#0b2229' : '#BDDDFC'
   };
 
   return (
-    <div style={{
+    <div className="bom-allotment-root" style={{
       minHeight: '100vh',
       backgroundColor: theme.bg,
       color: theme.textMain,
@@ -622,6 +633,33 @@ export default function BomAllotmentView({
       fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       transition: 'all 0.2s ease'
     }}>
+      {isDarkMode && (
+        <style>{`
+          .bom-allotment-root input,
+          .bom-allotment-root select {
+            background-color: #0b1d24 !important;
+            color: #f8fafc !important;
+            border-color: rgba(45, 212, 191, 0.28) !important;
+          }
+          .bom-allotment-root input::placeholder {
+            color: #64748b !important;
+          }
+          .bom-allotment-root table thead tr {
+            background: linear-gradient(135deg, #0f2a33 0%, #091b22 100%) !important;
+            color: #5eead4 !important;
+          }
+          .bom-allotment-root table tbody tr {
+            background-color: #071217 !important;
+            border-bottom-color: rgba(45, 212, 191, 0.12) !important;
+          }
+          .bom-allotment-root table tbody tr:nth-child(even) {
+            background-color: #0a191f !important;
+          }
+          .bom-allotment-root table tbody tr:hover {
+            background-color: rgba(20, 225, 210, 0.08) !important;
+          }
+        `}</style>
+      )}
       {/* ───────────────────────────────────────────────────────────── */}
       {/* HEADER SECTION                                                */}
       {/* ───────────────────────────────────────────────────────────── */}
@@ -634,9 +672,9 @@ export default function BomAllotmentView({
         marginBottom: '20px',
         padding: '18px 22px',
         borderRadius: '16px',
-        background: isDarkMode ? '#0f172a' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+        background: isDarkMode ? 'linear-gradient(135deg, #0b2229 0%, #07151a 100%)' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
         border: `1.5px solid ${theme.border}`,
-        boxShadow: isDarkMode ? '0 4px 16px rgba(0,0,0,0.3)' : '0 6px 20px rgba(136, 189, 242, 0.28)'
+        boxShadow: isDarkMode ? '0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(45, 212, 191, 0.15)' : '0 6px 20px rgba(136, 189, 242, 0.28)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <style>{`
@@ -673,12 +711,12 @@ export default function BomAllotmentView({
             width: '48px',
             height: '48px',
             borderRadius: '12px',
-            backgroundColor: isDarkMode ? '#1e293b' : '#ffffff',
+            backgroundColor: isDarkMode ? '#0d2229' : '#ffffff',
             border: `1.5px solid ${theme.border}`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 4px 12px rgba(15, 41, 66, 0.10)'
+            boxShadow: isDarkMode ? '0 4px 12px rgba(20, 225, 210, 0.15)' : '0 4px 12px rgba(15, 41, 66, 0.10)'
           }}>
             <div className="bom-cube-scene">
               <div className="bom-cube-3d">

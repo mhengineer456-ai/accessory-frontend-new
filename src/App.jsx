@@ -3442,6 +3442,8 @@ export default function App() {
                   stats={getStats()}
                   transactions={getTransactions()}
                   designs={designs}
+                  materials={materials}
+                  issueLogs={issueLogs}
                   onNavigate={setActiveTab}
                   onOpenNewDesignModal={() => setIsNewDesignModalOpen(true)}
                   currencySymbol={currencySymbol}
