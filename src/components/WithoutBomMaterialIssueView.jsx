@@ -1768,13 +1768,11 @@ export default function WithoutBomMaterialIssueView({
       }
       const activeLot = String(lotNo || '').trim();
       if (manual && activeLot) {
-        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?refresh=true`, { cache: 'no-store' });
+        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?headerOnly=true&refresh=true`, { cache: 'no-store' });
         if (freshRes.ok) {
           const freshData = await freshRes.json();
           matrixCacheRef.current[activeLot.toLowerCase()] = freshData;
-          const matrixRows = freshData?.rows || [];
-          const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-          const resolvedTotal = matrixTotal > 0 ? matrixTotal : (Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0);
+          const resolvedTotal = Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0;
           setActiveLotCutting(prev => ({
             ...(prev || {}),
             lotNumber: activeLot,
@@ -1783,10 +1781,9 @@ export default function WithoutBomMaterialIssueView({
             fabric: freshData?.fabric || freshData?.header?.Fabric || prev?.fabric || '',
             brand: freshData?.brand || freshData?.header?.Brand || prev?.brand || '',
             partyName: freshData?.partyName || freshData?.header?.Party_Name || prev?.partyName || '',
-            shades: freshData?.shades || freshData?.header?.Shades || prev?.shades || '',
             sizes: freshData?.sizes || freshData?.header?.Sizes || prev?.sizes || '',
             updatedAt: freshData?.updatedAt || freshData?.header?.updated_at || new Date().toISOString(),
-            rows: matrixRows,
+            rows: [],
             hasDetails: true
           }));
           if (resolvedTotal > 0) setPieces(resolvedTotal);
@@ -1942,16 +1939,12 @@ export default function WithoutBomMaterialIssueView({
     const timer = setTimeout(async () => {
       setLoadingActiveLotCutting(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`, { cache: 'no-store' });
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}?headerOnly=true`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Not found');
         const data = await res.json();
 
         matrixCacheRef.current[cleanLower] = data;
-        const matrixRows = data?.rows || [];
-        const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-        const resolvedTotal = matrixTotal > 0
-          ? matrixTotal
-          : (memoryTotal > 0 ? memoryTotal : (Number(data?.cuttingQty) || Number(data?.header?.Cutting_Qty) || 0));
+        const resolvedTotal = Number(data?.cuttingQty) || Number(data?.header?.Cutting_Qty) || 0;
 
         const styleVal = data?.style || data?.header?.Style || '';
         const fabricVal = data?.fabric || data?.header?.Fabric || '';
@@ -1972,8 +1965,8 @@ export default function WithoutBomMaterialIssueView({
           sizes: prev?.sizes || sizesVal,
           dateOfIssue: prev?.dateOfIssue || dateVal,
           updatedAt: data?.updatedAt || data?.header?.updated_at || prev?.updatedAt || null,
-          rows: matrixRows,
-          hasDetails: Boolean(hasMemoryData || matrixRows.length > 0 || resolvedTotal > 0 || styleVal || fabricVal)
+          rows: [],
+          hasDetails: Boolean(hasMemoryData || resolvedTotal > 0 || styleVal || fabricVal)
         }));
 
         if (brandVal && !brandName) setBrandName(brandVal);
@@ -7344,10 +7337,6 @@ export default function WithoutBomMaterialIssueView({
                       <span style={{ display: 'block', fontSize: '9.5px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Party Name</span>
                       <span style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a' }}>{activeLotCutting?.partyName || '—'}</span>
                     </div>
-                    <div style={{ background: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', gridColumn: 'span 2' }}>
-                      <span style={{ display: 'block', fontSize: '9.5px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Shades</span>
-                      <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#0f172a' }}>{activeLotCutting?.shades || '—'}</span>
-                    </div>
                     <div style={{ background: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                       <span style={{ display: 'block', fontSize: '9.5px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Sizes</span>
                       <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#0f172a' }}>{activeLotCutting?.sizes || '—'}</span>
@@ -7378,71 +7367,6 @@ export default function WithoutBomMaterialIssueView({
                     </div>
                   </div>
                 </div>
-
-                {/* Matrix Toggle Button */}
-                {activeLotCutting?.rows?.length > 0 && (
-                  <div style={{ marginTop: '10px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowActiveCuttingMatrix(prev => !prev)}
-                      style={{
-                        width: '100%',
-                        padding: '7px 12px',
-                        borderRadius: '6px',
-                        border: '1px solid #bae6fd',
-                        background: showActiveCuttingMatrix ? '#0284c7' : '#f0f9ff',
-                        color: showActiveCuttingMatrix ? '#ffffff' : '#0369a1',
-                        fontSize: '11.5px',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Eye size={13} />
-                        <span>Cutting Ratio &amp; Color Matrix Breakdown ({activeLotCutting?.rows?.length || 0} Colors &bull; Total {(Number(activeLotCutting?.totalPieces) || 0).toLocaleString()} Pcs)</span>
-                      </span>
-                      <span>{showActiveCuttingMatrix ? 'Hide Matrix' : 'Show Matrix'}</span>
-                    </button>
-
-                    {/* Expandable Table */}
-                    {showActiveCuttingMatrix && (
-                      <div style={{ marginTop: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', overflowX: 'auto', maxHeight: '200px' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
-                          <thead>
-                            <tr style={{ background: '#f1f5f9', color: '#475569', borderBottom: '1px solid #cbd5e1' }}>
-                              <th style={{ padding: '5px 8px', fontWeight: '800' }}>Color / Shade</th>
-                              <th style={{ padding: '5px 6px', fontWeight: '800', textAlign: 'center' }}>Table</th>
-                              {activeSizes.map(sz => (
-                                <th key={sz} style={{ padding: '5px 6px', fontWeight: '800', textAlign: 'center' }}>{sz}</th>
-                              ))}
-                              <th style={{ padding: '5px 8px', fontWeight: '800', textAlign: 'right' }}>Total Pcs</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {activeLotCutting.rows.map((row, idx) => (
-                              <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
-                                <td style={{ padding: '5px 8px', fontWeight: '700', color: '#0f172a' }}>{row.color || '—'}</td>
-                                <td style={{ padding: '5px 6px', textAlign: 'center', color: '#64748b' }}>{row.cuttingTable || '—'}</td>
-                                {activeSizes.map(sz => (
-                                  <td key={sz} style={{ padding: '5px 6px', textAlign: 'center', fontWeight: '600', color: Number(row.sizes?.[sz]) > 0 ? '#0f172a' : '#cbd5e1' }}>
-                                    {row.sizes?.[sz] || 0}
-                                  </td>
-                                ))}
-                                <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '800', color: '#15803d' }}>
-                                  {(Number(row.totalPcs) || 0).toLocaleString()}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -8646,9 +8570,9 @@ export default function WithoutBomMaterialIssueView({
               </div>
             </div>
 
-            {/* Right Action Buttons */}
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              {/* Preview Button */}
+            {/* Bottom Action Bar: Preview on Left, Reset & Confirm Issue on Right */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', width: '100%' }}>
+              {/* Preview Button (Left Side) */}
               <button
                 type="button"
                 onClick={handlePreviewOnly}
@@ -8670,51 +8594,8 @@ export default function WithoutBomMaterialIssueView({
                 <span>Preview Challan</span>
               </button>
 
-              {/* Direct Print Button */}
-              <button
-                type="button"
-                onClick={handleDirectPrintFromForm}
-                style={{
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f172a',
-                  fontSize: '12.5px',
-                  fontWeight: '800',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-                title="Print official Material Issue Without BOM Challan"
-              >
-                <Printer size={15} style={{ color: '#2563eb' }} />
-                <span>Print Challan</span>
-              </button>
-
-              {/* Direct Save PDF Button */}
-              <button
-                type="button"
-                onClick={handleSavePdfFromForm}
-                style={{
-                  padding: '9px 15px',
-                  borderRadius: '8px',
-                  border: '1.5px solid #dc2626',
-                  background: '#fef2f2',
-                  color: '#dc2626',
-                  fontSize: '12.5px',
-                  fontWeight: '800',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-                title="Save & Download Challan Slip as PDF"
-              >
-                <Download size={15} style={{ color: '#dc2626' }} />
-                <span>Save PDF</span>
-              </button>
+              {/* Right Action Buttons */}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto', justifyContent: 'flex-end' }}>
 
               {/* Error Notice in bottom bar if error exists */}
               {formError && (
@@ -8743,7 +8624,30 @@ export default function WithoutBomMaterialIssueView({
                 </div>
               )}
 
-              {/* Confirm & Issue Button */}
+              {/* Reset / Clear Form */}
+              <button
+                type="button"
+                onClick={handleResetForm}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#475569',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+                title="Clear and refill all columns for a fresh issue"
+              >
+                <RotateCcw size={14} />
+                <span>Reset</span>
+              </button>
+
+              {/* Confirm & Issue Button (Far Right) */}
               <button
                 type="button"
                 disabled={submitting || hasShortageItems}
@@ -8776,29 +8680,7 @@ export default function WithoutBomMaterialIssueView({
                       : '⚡ Confirm Issue & Give Challan / Bill'}
                 </span>
               </button>
-
-              {/* Reset / Clear Form */}
-              <button
-                type="button"
-                onClick={handleResetForm}
-                style={{
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  color: '#475569',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px'
-                }}
-                title="Clear and refill all columns for a fresh issue"
-              >
-                <RotateCcw size={14} />
-                <span>Reset</span>
-              </button>
+              </div>
             </div>
           </div>
         </div>

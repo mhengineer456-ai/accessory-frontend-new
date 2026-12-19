@@ -1355,7 +1355,7 @@ export default function MaterialIssueView({
         multiplier: defaultRate,
         baseQty: basePieces,
         totalRequired: Math.ceil(basePieces * defaultRate),
-        issued: !wasAlreadyIssued, // Unchecked if already issued
+        issued: false, // Unchecked by default — user selects items to issue
         alreadyIssued: wasAlreadyIssued,
         alreadyIssuedQty: priorData ? priorData.totalQty : 0,
         alreadyIssuedChallans: priorData ? priorData.challans : [],
@@ -1765,7 +1765,7 @@ export default function MaterialIssueView({
       return;
     }
 
-    const itemsToIssue = computedItems.filter(item => item.issued);
+    const itemsToIssue = computedItems.filter(item => item.issued && !item.alreadyIssued);
     if (itemsToIssue.length === 0) {
       setFormError('Please select at least one component to issue.');
       return;
@@ -3071,17 +3071,23 @@ export default function MaterialIssueView({
                 </div>
               )}
 
-              {/* Setup Inputs Horizontal Grid */}
+              {/* Step 1A: Top Selective Lot Search Bar (Choose Lot First) */}
               <div style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                gridTemplateColumns: selectedDesign ? 'minmax(0, 1fr) 230px' : '1fr',
                 gap: '14px',
-                alignItems: 'start'
+                alignItems: 'start',
+                marginBottom: selectedDesign ? '16px' : '0'
               }}>
                 {/* Search & Select Approved Lot */}
                 <div className="form-group" style={{ margin: 0, position: 'relative', zIndex: 60 }}>
-                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    Search &amp; Select Approved Lot
+                  <label className="form-label" style={{ fontWeight: '700', fontSize: '12.5px', marginBottom: '5px', color: '#1e3a8a', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span>Search &amp; Select Approved Lot</span>
+                    {selectedDesign && (
+                      <span style={{ fontSize: '11px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 8px', borderRadius: '999px' }}>
+                        Lot #{selectedDesign.id} Selected
+                      </span>
+                    )}
                   </label>
                   <div style={{ position: 'relative' }}>
                     <input
@@ -3271,111 +3277,127 @@ export default function MaterialIssueView({
                   </div>
                 </div>
 
-                {/* Garment Pieces to Manufacture */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    Garment Pieces to Manufacture
-                  </label>
-                  <input
-                    type="number"
-                    className="form-input"
-                    min="1"
-                    placeholder={isLoadingPieces ? "Fetching..." : "e.g. 500"}
-                    value={isLoadingPieces ? "" : pieces}
-                    onChange={(e) => setPieces(Math.max(1, Number(e.target.value)))}
-                    disabled={isSelectedDesignAlreadyIssued || isLoadingPieces}
-                    style={{ height: '38px', fontSize: '13px' }}
-                    required
-                  />
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginTop: '3px' }}>
-                    {isLoadingPieces ? "Retrieving cutting logs..." : "Scales BOM quantities automatically."}
-                  </span>
-                </div>
-
-                {/* Person Name (Issuer) */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    <span>Person Name (Issuer)</span>
-                    <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. John Doe"
-                    value={personName}
-                    onChange={(e) => setPersonName(e.target.value)}
-                    disabled={isSelectedDesignAlreadyIssued}
-                    style={{ height: '38px', fontSize: '13px' }}
-                    required
-                  />
-                </div>
-
-                {/* Received Name (Receiver Person) */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    <span>Received Name (Receiver)</span>
-                    <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. Masterji / Tailor / Line Incharge"
-                    value={receiverName}
-                    onChange={(e) => setReceiverName(e.target.value)}
-                    disabled={isSelectedDesignAlreadyIssued}
-                    style={{ height: '38px', fontSize: '13px' }}
-                    required
-                  />
-                </div>
-
-                {/* Receiver Department / Line */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    Receiver Department / Line
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. Cutting / Stitching / Line 1"
-                    value={receiverDept}
-                    onChange={(e) => setReceiverDept(e.target.value)}
-                    disabled={isSelectedDesignAlreadyIssued}
-                    style={{ height: '38px', fontSize: '13px' }}
-                  />
-                </div>
-
-                {/* Supervisor Name */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    Supervisor Name
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. Floor Supervisor / Master"
-                    value={supervisorName}
-                    onChange={(e) => setSupervisorName(e.target.value)}
-                    disabled={isSelectedDesignAlreadyIssued}
-                    style={{ height: '38px', fontSize: '13px' }}
-                  />
-                </div>
-
-                {/* Remarks / Issue Notes */}
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontWeight: '600', fontSize: '12.5px', marginBottom: '4px' }}>
-                    Remarks / Issue Notes
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. Floor Requisition / Sample Batch"
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    disabled={isSelectedDesignAlreadyIssued}
-                    style={{ height: '38px', fontSize: '13px' }}
-                  />
-                </div>
+                {/* Garment Pieces to Manufacture (shown alongside once lot is selected) */}
+                {selectedDesign && (
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12.5px', marginBottom: '5px', color: '#1e3a8a' }}>
+                      Garment Pieces to Manufacture
+                    </label>
+                    <input
+                      type="number"
+                      className="form-input"
+                      min="1"
+                      placeholder={isLoadingPieces ? "Fetching..." : "e.g. 500"}
+                      value={isLoadingPieces ? "" : pieces}
+                      onChange={(e) => setPieces(Math.max(1, Number(e.target.value)))}
+                      disabled={isSelectedDesignAlreadyIssued || isLoadingPieces}
+                      style={{ height: '38px', fontSize: '13px', fontWeight: '700' }}
+                      required
+                    />
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginTop: '3px' }}>
+                      {isLoadingPieces ? "Retrieving cutting logs..." : "Scales BOM quantities automatically."}
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {/* Step 1B: Issuer, Receiver, Department, Supervisor & Remarks (Shown after Lot selection) */}
+              {selectedDesign && (
+                <div style={{
+                  backgroundColor: '#f8fbff',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                  gap: '12px',
+                  alignItems: 'start'
+                }}>
+                  {/* Person Name (Issuer) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
+                      <span>Person Name (Issuer)</span>
+                      <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. John Doe"
+                      value={personName}
+                      onChange={(e) => setPersonName(e.target.value)}
+                      disabled={isSelectedDesignAlreadyIssued}
+                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                      required
+                    />
+                  </div>
+
+                  {/* Received Name (Receiver Person) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
+                      <span>Received Name (Receiver)</span>
+                      <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Masterji / Tailor / Line Incharge"
+                      value={receiverName}
+                      onChange={(e) => setReceiverName(e.target.value)}
+                      disabled={isSelectedDesignAlreadyIssued}
+                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                      required
+                    />
+                  </div>
+
+                  {/* Receiver Department / Line */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
+                      Receiver Department / Line
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Cutting / Stitching / Line 1"
+                      value={receiverDept}
+                      onChange={(e) => setReceiverDept(e.target.value)}
+                      disabled={isSelectedDesignAlreadyIssued}
+                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                    />
+                  </div>
+
+                  {/* Supervisor Name */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
+                      Supervisor Name
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Floor Supervisor / Master"
+                      value={supervisorName}
+                      onChange={(e) => setSupervisorName(e.target.value)}
+                      disabled={isSelectedDesignAlreadyIssued}
+                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                    />
+                  </div>
+
+                  {/* Remarks / Issue Notes */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
+                      Remarks / Issue Notes
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Floor Requisition / Sample Batch"
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      disabled={isSelectedDesignAlreadyIssued}
+                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Warning alerts placed cleanly below inputs */}
               {isSelectedDesignAlreadyIssued && (
@@ -3737,9 +3759,20 @@ export default function MaterialIssueView({
                     gap: '8px',
                     marginTop: '10px'
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '800' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', fontWeight: '800' }}>
                       <Package size={16} />
                       <span>3. Material Allocation &amp; Stock Deduction Grid</span>
+                      <span style={{
+                        fontSize: '11px',
+                        fontWeight: '800',
+                        backgroundColor: 'rgba(255,255,255,0.16)',
+                        color: '#ffffff',
+                        padding: '2px 9px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(255,255,255,0.28)'
+                      }}>
+                        Selected: {computedItems.filter(i => i.issued && !i.alreadyIssued).length} / {computedItems.filter(i => !i.alreadyIssued).length}
+                      </span>
                     </div>
                     <span style={{ fontSize: '11px', color: '#bfdbfe' }}>
                       Select one or multiple BOM items to issue. Inventory stock will be deducted and recorded on the official Challan / Bill.
@@ -3750,7 +3783,21 @@ export default function MaterialIssueView({
                     <table className="custom-table" style={{ fontSize: '12px', width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                       <thead>
                         <tr style={{ background: '#1e3a8a', color: '#ffffff', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                          <th style={{ padding: '10px 6px', width: '34px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
+                          <th style={{ padding: '10px 6px', width: '56px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              <input
+                                type="checkbox"
+                                checked={computedItems.some(i => !i.alreadyIssued) && computedItems.filter(i => !i.alreadyIssued).every(i => i.issued)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setBomMappings(prev => prev.map(m => m.alreadyIssued ? m : { ...m, issued: checked }));
+                                }}
+                                style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#3b82f6' }}
+                                title="Select / Deselect All Components"
+                              />
+                              <span>#</span>
+                            </div>
+                          </th>
                           <th style={{ padding: '10px 10px', minWidth: '240px', whiteSpace: 'nowrap' }}>
                             Component / Item Map ({computedItems.length})
                           </th>
@@ -3790,6 +3837,7 @@ export default function MaterialIssueView({
                         {computedItems.map((item, idx) => {
                           const isTargeted = scanTargetIdx === idx;
                           const isDone = !!item.alreadyIssued;
+                          const isChecked = Boolean(item.issued && !isDone);
 
                           return (
                             <tr key={idx} style={{
@@ -3798,13 +3846,15 @@ export default function MaterialIssueView({
                                 ? 'rgba(37, 99, 235, 0.08)'
                                 : isDone
                                   ? '#f8fafc'
-                                  : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
+                                  : isChecked
+                                    ? '#eff6ff'
+                                    : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
                               outline: isTargeted ? '2px solid #2563eb' : 'none',
-                              transition: 'background-color 0.15s ease',
-                              opacity: isDone ? 0.85 : 1
+                              transition: 'background-color 0.15s ease, opacity 0.15s ease',
+                              opacity: isDone ? 0.85 : (isChecked ? 1 : 0.65)
                             }}>
-                              {/* 1. Sequence # */}
-                              <td style={{ verticalAlign: 'middle', padding: '8px', textAlign: 'center', fontWeight: '800', color: isDone ? '#15803d' : '#64748b', whiteSpace: 'nowrap' }}>
+                              {/* 1. Selective Checkbox & Sequence # */}
+                              <td style={{ verticalAlign: 'middle', padding: '8px 6px', textAlign: 'center', fontWeight: '800', color: isDone ? '#15803d' : '#64748b', whiteSpace: 'nowrap' }}>
                                 {isDone ? (
                                   <span style={{
                                     display: 'inline-flex',
@@ -3822,7 +3872,19 @@ export default function MaterialIssueView({
                                     ✓
                                   </span>
                                 ) : (
-                                  idx + 1
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setBomMappings(prev => prev.map((m, mIdx) => mIdx === idx ? { ...m, issued: checked } : m));
+                                      }}
+                                      style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#2563eb' }}
+                                      title={isChecked ? 'Uncheck to skip this item' : 'Check to include this item in issue'}
+                                    />
+                                    <span>{idx + 1}</span>
+                                  </div>
                                 )}
                               </td>
 
@@ -4379,7 +4441,7 @@ export default function MaterialIssueView({
                         )}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                        Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>
+                        Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>{supervisorName ? <> &bull; Supervisor: <strong>{supervisorName}</strong></> : ''}{remarks ? <> &bull; Remarks: <strong>{remarks}</strong></> : ''}
                       </div>
                     </div>
 

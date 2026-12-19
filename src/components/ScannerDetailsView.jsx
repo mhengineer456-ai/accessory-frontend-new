@@ -396,7 +396,7 @@ export default function ScannerDetailsView() {
         <div className="table-responsive" style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '10px', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
           <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ textAlign: 'left', backgroundColor: '#451212', color: '#ffffff' }}>
+              <tr style={{ textAlign: 'left', backgroundColor: '#1e3a8a', color: '#ffffff' }}>
                 <th style={{ padding: '12px 12px', fontSize: '11px', fontWeight: '700', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>ID / REF NO.</th>
                 <th style={{ padding: '12px 12px', fontSize: '11px', fontWeight: '700', letterSpacing: '0.04em' }}>MATERIAL & SUPPLIER</th>
                 <th style={{ padding: '12px 10px', fontSize: '11px', fontWeight: '700', letterSpacing: '0.04em', textAlign: 'center', whiteSpace: 'nowrap' }}>GATE OUT</th>
@@ -495,7 +495,7 @@ export default function ScannerDetailsView() {
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: '5px',
                             padding: '4px 10px', borderRadius: '6px', border: '1px solid #d1d5db',
-                            background: isOpen ? '#451212' : '#ffffff', color: isOpen ? '#ffffff' : '#111827',
+                            background: isOpen ? '#1e3a8a' : '#ffffff', color: isOpen ? '#ffffff' : '#111827',
                             fontSize: '11px', fontWeight: '700', cursor: 'pointer'
                           }}
                         >

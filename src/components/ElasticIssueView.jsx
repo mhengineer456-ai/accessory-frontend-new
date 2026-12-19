@@ -332,9 +332,9 @@ function SearchableMaterialSelect({
             <span style={{
               fontSize: '11px',
               fontWeight: '800',
-              color: (Number(selectedMaterial.stock) || 0) > 0 ? '#059669' : '#dc2626',
-              background: (Number(selectedMaterial.stock) || 0) > 0 ? '#ecfdf5' : '#fef2f2',
-              border: `1px solid ${(Number(selectedMaterial.stock) || 0) > 0 ? '#a7f3d0' : '#fecaca'}`,
+              color: (Number(selectedMaterial.stock) || 0) > 0 ? '#1d4ed8' : '#dc2626',
+              background: (Number(selectedMaterial.stock) || 0) > 0 ? '#eff6ff' : '#fef2f2',
+              border: `1px solid ${(Number(selectedMaterial.stock) || 0) > 0 ? '#bfdbfe' : '#fecaca'}`,
               padding: '1px 6px',
               borderRadius: '4px',
               flexShrink: 0
@@ -713,9 +713,9 @@ function SearchableMaterialSelect({
                       <span style={{
                         fontSize: '11px',
                         fontWeight: '800',
-                        color: inStock ? '#059669' : '#dc2626',
-                        background: inStock ? '#ecfdf5' : '#fef2f2',
-                        border: `1px solid ${inStock ? '#a7f3d0' : '#fecaca'}`,
+                        color: inStock ? '#1d4ed8' : '#dc2626',
+                        background: inStock ? '#eff6ff' : '#fef2f2',
+                        border: `1px solid ${inStock ? '#bfdbfe' : '#fecaca'}`,
                         padding: '2px 7px',
                         borderRadius: '5px',
                         display: 'inline-block'
@@ -799,13 +799,11 @@ export default function ElasticIssueView({
       }
       const activeLot = String(searchLotInput || lotDetails?.lotNo || '').trim();
       if (manual && activeLot) {
-        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?refresh=true`);
+        const freshRes = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(activeLot)}?headerOnly=true&refresh=true`);
         if (freshRes.ok) {
           const freshData = await freshRes.json();
           matrixCacheRef.current[activeLot.toLowerCase()] = freshData;
-          const matrixRows = freshData?.rows || [];
-          const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-          const resolvedTotal = matrixTotal > 0 ? matrixTotal : (Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0);
+          const resolvedTotal = Number(freshData?.cuttingQty) || Number(freshData?.header?.Cutting_Qty) || 0;
           setActiveLotCutting(prev => ({
             ...(prev || {}),
             lotNumber: activeLot,
@@ -814,10 +812,9 @@ export default function ElasticIssueView({
             fabric: freshData?.fabric || freshData?.header?.Fabric || prev?.fabric || '',
             brand: freshData?.brand || freshData?.header?.Brand || prev?.brand || '',
             partyName: freshData?.partyName || freshData?.header?.Party_Name || prev?.partyName || '',
-            shades: freshData?.shades || freshData?.header?.Shades || prev?.shades || '',
             sizes: freshData?.sizes || freshData?.header?.Sizes || prev?.sizes || '',
             updatedAt: freshData?.updatedAt || freshData?.header?.updated_at || new Date().toISOString(),
-            rows: matrixRows,
+            rows: [],
             hasDetails: true
           }));
           if (resolvedTotal > 0) {
@@ -975,7 +972,7 @@ export default function ElasticIssueView({
     }
     const numMatch = s.match(/\d+/);
     const num = numMatch ? parseInt(numMatch[0], 10) : 0;
-    return { line: 'standard', label: 'With LOT', seq: num, color: '#059669', bg: '#f0fdf4', border: '#bbf7d0', badgeText: 'WITH LOT' };
+    return { line: 'standard', label: 'With LOT', seq: num, color: '#1d4ed8', bg: '#f0fdf4', border: '#bbf7d0', badgeText: 'WITH LOT' };
   };
 
   // Counts of each line in history (dynamically updates when date filter is chosen)
@@ -2374,99 +2371,43 @@ export default function ElasticIssueView({
 
     const cleanLower = cleanLot.toLowerCase();
 
-    // 1. INSTANT (0ms) In-Memory Lookup from cuttingHeaders & designs
-    const headerMatch = (cuttingHeaders || []).find(ch =>
-      String(ch.Lot_Number || '').trim().toLowerCase() === cleanLower
-    );
-    const designMatch = (designs || []).find(d =>
-      String(d.id || '').trim().toLowerCase() === cleanLower ||
-      String(d.lotNumber || '').trim().toLowerCase() === cleanLower
-    );
-
-    let challanTotal = 0;
-    if (headerMatch?.Challan_History) {
-      try {
-        const chParsed = typeof headerMatch.Challan_History === 'string' ? JSON.parse(headerMatch.Challan_History) : headerMatch.Challan_History;
-        if (Array.isArray(chParsed) && chParsed.length > 0) {
-          challanTotal = Number(chParsed[0]?.totalQty) || 0;
-        }
-      } catch (_) { }
-    }
-
-    const memoryTotal = (challanTotal > 0 && Math.abs(challanTotal - Number(headerMatch?.Cutting_Qty)) > 50)
-      ? challanTotal
-      : (Number(headerMatch?.Cutting_Qty) || Number(designMatch?.quantity) || Number(lotDetails?.quantity) || 0);
-    const hasMemoryData = Boolean(headerMatch || designMatch || lotDetails);
-
-    setActiveLotCutting({
-      lotNumber: cleanLot,
-      totalPieces: memoryTotal,
-      style: headerMatch?.Style || designMatch?.category || lotDetails?.style || '',
-      fabric: headerMatch?.Fabric || lotDetails?.fabric || '',
-      brand: headerMatch?.Brand || designMatch?.brand || lotDetails?.brand || '',
-      partyName: headerMatch?.Party_Name || lotDetails?.partyName || '',
-      garmentType: headerMatch?.Garment_Type || lotDetails?.garmentType || '',
-      dateOfIssue: headerMatch?.Date_of_Issue || headerMatch?.JobOrder_Date || '',
-      shades: headerMatch?.Shades || lotDetails?.shade || '',
-      sizes: headerMatch?.Sizes || lotDetails?.size || '',
-      updatedAt: headerMatch?.updated_at || headerMatch?.Saved_At || null,
-      rows: matrixCacheRef.current[cleanLower]?.rows || [],
-      hasDetails: hasMemoryData
-    });
-
-    if (memoryTotal > 0) {
-      setIssuePcs(memoryTotal);
-      setOtherItems(prev => prev.map(item => {
-        const { factor } = computeEffectiveFactor(item.multiplier, item.multiplierOp);
-        return {
-          ...item,
-          baseQty: memoryTotal,
-          totalQty: Math.ceil(memoryTotal * factor)
-        };
-      }));
-      triggerCalculation(elasticSizeInput, elasticUnit, tapeSizeInput, tapeUnit, { ...lotDetails, quantity: memoryTotal }, memoryTotal);
-    }
-    if (headerMatch?.Style || designMatch?.category) {
-      setWithoutLotStyle(headerMatch?.Style || designMatch?.category);
-    }
-
-    // Always fetch live from indexed database (no frontend cutting cache)
+    // Clear previous lot data immediately when lot changes so old pieces/details never linger while loading
+    setActiveLotCutting(null);
+    setIssuePcs('');
+    setWithoutLotStyle('');
+    setLoadingActiveLotCutting(true);
     let isCancelled = false;
     const timer = setTimeout(async () => {
       setLoadingActiveLotCutting(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`, { cache: 'no-store' });
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}?headerOnly=true`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Not found');
         const data = await res.json();
 
         matrixCacheRef.current[cleanLower] = data;
-        const matrixRows = data?.rows || [];
-        const matrixTotal = matrixRows.reduce((sum, r) => sum + (Number(r.totalPcs) || 0), 0);
-        const resolvedTotal = matrixTotal > 0
-          ? matrixTotal
-          : (memoryTotal > 0 ? memoryTotal : (Number(data?.cuttingQty) || Number(data?.header?.Cutting_Qty) || 0));
+        const resolvedTotal = Number(data?.cuttingQty) || Number(data?.header?.Cutting_Qty) || 0;
 
         const styleVal = data?.style || data?.header?.Style || '';
         const fabricVal = data?.fabric || data?.header?.Fabric || '';
         const brandVal = data?.brand || data?.header?.Brand || '';
         const partyVal = data?.partyName || data?.header?.Party_Name || '';
-        const shadesVal = data?.shades || data?.header?.Shades || '';
         const sizesVal = data?.sizes || data?.header?.Sizes || '';
 
         if (!isCancelled) {
-          setActiveLotCutting(prev => ({
-            ...prev,
+          setActiveLotCutting({
+            lotNumber: cleanLot,
             totalPieces: resolvedTotal,
-            style: prev?.style || styleVal,
-            fabric: prev?.fabric || fabricVal,
-            brand: prev?.brand || brandVal,
-            partyName: prev?.partyName || partyVal,
-            shades: prev?.shades || shadesVal,
-            sizes: prev?.sizes || sizesVal,
-            updatedAt: data?.updatedAt || data?.header?.updated_at || prev?.updatedAt || null,
-            rows: matrixRows,
-            hasDetails: true
-          }));
+            style: styleVal,
+            fabric: fabricVal,
+            brand: brandVal,
+            partyName: partyVal,
+            garmentType: data?.garmentType || data?.header?.Garment_Type || '',
+            dateOfIssue: data?.dateOfIssue || data?.header?.Date_of_Issue || data?.header?.JobOrder_Date || '',
+            sizes: sizesVal,
+            updatedAt: data?.updatedAt || data?.header?.updated_at || null,
+            rows: [],
+            hasDetails: Boolean(resolvedTotal > 0 || styleVal || fabricVal)
+          });
 
           if (resolvedTotal > 0) {
             setIssuePcs(resolvedTotal);
@@ -2478,7 +2419,6 @@ export default function ElasticIssueView({
                 totalQty: Math.ceil(resolvedTotal * factor)
               };
             }));
-            triggerCalculation(elasticSizeInput, elasticUnit, tapeSizeInput, tapeUnit, { ...lotDetails, quantity: resolvedTotal }, resolvedTotal);
           }
           if (styleVal) {
             setWithoutLotStyle(styleVal);
@@ -2500,25 +2440,25 @@ export default function ElasticIssueView({
               fabric: fabricVal || prev?.fabric || '',
               brand: brandVal || prev?.brand || '',
               partyName: partyVal || prev?.partyName || '',
-              shade: shadesVal || prev?.shade || '',
+              shade: data?.shades || data?.header?.Shades || prev?.shade || '',
               size: sizesVal || prev?.size || ''
             };
           });
         }
       } catch (err) {
         if (!isCancelled) {
-          setActiveLotCutting(prev => (prev ? { ...prev, hasDetails: prev.hasDetails || hasMemoryData } : null));
+          setActiveLotCutting(null);
         }
       } finally {
         if (!isCancelled) setLoadingActiveLotCutting(false);
       }
-    }, 300);
+    }, 450);
 
     return () => {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [searchLotInput, prefilledLotNo, cuttingHeaders, designs, cuttingCacheRefreshCount]);
+  }, [searchLotInput, prefilledLotNo]);
 
   // Save new issue to history, deduct stock from inventory & sync to database
   const saveToHistory = async (record) => {
@@ -2673,14 +2613,8 @@ export default function ElasticIssueView({
         realMaterialIssued: true,
         deductedItems: itemsToDeduct,
         issuedAt: issueTimestamp,
-        syncStatus: 'saving'
+        syncStatus: 'confirmed'
       };
-
-      // Cache-first: show immediately in local history & unified cache as 'saving'
-      const current = [...issueHistory];
-      const pendingList = [pendingRecord, ...current.filter(c => c.slipNo !== record.slipNo)];
-      setIssueHistory(pendingList);
-      localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(pendingList.slice(0, 100)));
 
       // Multiplier / Divide support for Other Accessories
       const primaryItem = (Array.isArray(record.otherItems) && record.otherItems.length > 0)
@@ -2762,8 +2696,6 @@ export default function ElasticIssueView({
             } : null
           ].filter(Boolean)
       };
-
-      upsertIssueInCache({ ...unifiedIssueLog, slipNo: record.slipNo }, 'saving');
 
       const confirmedRecord = {
         ...pendingRecord,
@@ -2852,12 +2784,6 @@ export default function ElasticIssueView({
 
       return itemsToDeduct;
     } catch (e) {
-      failIssueInCache({ id: record?.slipNo, slipNo: record?.slipNo }, e?.message || 'Database transaction failed');
-      setIssueHistory(prev => {
-        const failedList = prev.map(c => c.slipNo === record?.slipNo ? { ...c, syncStatus: 'failed', errorMsg: e?.message || 'DB error' } : c);
-        try { localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(failedList.slice(0, 100))); } catch (_) { }
-        return failedList;
-      });
       console.error('Database issue transaction failed:', e);
       throw e;
     }
@@ -4178,7 +4104,7 @@ export default function ElasticIssueView({
               <td><strong>Accessory Material:</strong></td>
               <td style="font-weight: 700;">${meta.badgeText}</td>
               <td><strong>Total Issued:</strong></td>
-              <td style="font-weight: 900; font-size: 12px; color: #047857;">${totalReq}</td>
+              <td style="font-weight: 900; font-size: 12px; color: #1e40af;">${totalReq}</td>
             </tr>
             <tr>
               <td><strong>Issued By:</strong></td>
@@ -4562,7 +4488,7 @@ export default function ElasticIssueView({
         <div style={{
           position: 'fixed', top: '24px', right: '24px', zIndex: 99999,
           padding: '14px 20px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '10px',
-          background: toast.type === 'error' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(16, 185, 129, 0.95)',
+          background: toast.type === 'error' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(37, 99, 235, 0.95)',
           color: '#ffffff', fontWeight: '700', boxShadow: '0 12px 28px rgba(0,0,0,0.18)',
           backdropFilter: 'blur(8px)'
         }}>
@@ -4589,12 +4515,12 @@ export default function ElasticIssueView({
             width: '46px',
             height: '46px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+            background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             color: '#ffffff',
-            boxShadow: '0 6px 16px rgba(5, 150, 105, 0.35)',
+            boxShadow: '0 6px 16px rgba(29, 78, 216, 0.35)',
             flexShrink: 0
           }}>
             <Sliders size={22} />
@@ -4604,7 +4530,7 @@ export default function ElasticIssueView({
               <h1 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
                 Elastic Issue (Internal Roll Issue)
               </h1>
-              <span style={{ fontSize: '11px', fontWeight: '800', padding: '2px 8px', borderRadius: '6px', backgroundColor: 'rgba(5, 150, 105, 0.1)', color: '#059669' }}>
+              <span style={{ fontSize: '11px', fontWeight: '800', padding: '2px 8px', borderRadius: '6px', backgroundColor: 'rgba(29, 78, 216, 0.1)', color: '#1d4ed8' }}>
                 Internal Floor Issue
               </span>
             </div>
@@ -4624,9 +4550,9 @@ export default function ElasticIssueView({
               cursor: 'pointer',
               fontSize: '12.5px',
               fontWeight: '700',
-              background: viewMode === 'generator' ? 'linear-gradient(135deg, #059669 0%, #047857 100%)' : 'transparent',
+              background: viewMode === 'generator' ? 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)' : 'transparent',
               color: viewMode === 'generator' ? '#ffffff' : 'var(--text-muted, #64748b)',
-              boxShadow: viewMode === 'generator' ? '0 2px 8px rgba(5, 150, 105, 0.3)' : 'none',
+              boxShadow: viewMode === 'generator' ? '0 2px 8px rgba(29, 78, 216, 0.3)' : 'none',
               display: 'flex',
               alignItems: 'center',
               gap: '6px'
@@ -4644,9 +4570,9 @@ export default function ElasticIssueView({
               cursor: 'pointer',
               fontSize: '12.5px',
               fontWeight: '700',
-              background: viewMode === 'history' ? 'linear-gradient(135deg, #059669 0%, #047857 100%)' : 'transparent',
+              background: viewMode === 'history' ? 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)' : 'transparent',
               color: viewMode === 'history' ? '#ffffff' : 'var(--text-muted, #64748b)',
-              boxShadow: viewMode === 'history' ? '0 2px 8px rgba(5, 150, 105, 0.3)' : 'none',
+              boxShadow: viewMode === 'history' ? '0 2px 8px rgba(29, 78, 216, 0.3)' : 'none',
               display: 'flex',
               alignItems: 'center',
               gap: '6px'
@@ -4919,7 +4845,7 @@ export default function ElasticIssueView({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span style={{
                       width: '26px', height: '26px', borderRadius: '50%',
-                      background: '#059669', color: '#ffffff', display: 'flex',
+                      background: '#1d4ed8', color: '#ffffff', display: 'flex',
                       alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '800'
                     }}>1</span>
                     <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
@@ -4927,7 +4853,7 @@ export default function ElasticIssueView({
                     </h3>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)' }}>
-                    Voucher No: <strong style={{ color: '#059669' }}>{issueSlipNo || 'Loading...'}</strong>
+                    Voucher No: <strong style={{ color: '#1d4ed8' }}>{issueSlipNo || 'Loading...'}</strong>
                   </div>
                 </div>
 
@@ -4955,7 +4881,7 @@ export default function ElasticIssueView({
                     />
                     <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
                     {searchingLot && (
-                      <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', fontSize: '11.5px', fontWeight: '700', color: '#059669', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', fontSize: '11.5px', fontWeight: '700', color: '#1d4ed8', display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <RefreshCw size={12} className="animate-spin" /> Searching...
                       </span>
                     )}
@@ -4969,12 +4895,12 @@ export default function ElasticIssueView({
                       padding: '0 24px',
                       borderRadius: '10px',
                       border: 'none',
-                      background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                      background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                       color: '#ffffff',
                       fontSize: '13.5px',
                       fontWeight: '700',
                       cursor: searchingLot ? 'wait' : 'pointer',
-                      boxShadow: '0 4px 12px rgba(5, 150, 105, 0.35)',
+                      boxShadow: '0 4px 12px rgba(29, 78, 216, 0.35)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px'
@@ -5198,7 +5124,7 @@ export default function ElasticIssueView({
                             padding: '8px 16px',
                             borderRadius: '8px',
                             border: 'none',
-                            background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                            background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                             color: '#ffffff',
                             fontSize: '12.5px',
                             fontWeight: '800',
@@ -5357,31 +5283,6 @@ export default function ElasticIssueView({
                       </strong>
                     </div>
 
-                    {activeLotCutting?.rows && activeLotCutting.rows.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowActiveCuttingMatrix(!showActiveCuttingMatrix)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '7px 12px',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: '800',
-                          border: showActiveCuttingMatrix ? '1.5px solid #0284c7' : '1px solid #bae6fd',
-                          background: showActiveCuttingMatrix ? '#0284c7' : '#f0f9ff',
-                          color: showActiveCuttingMatrix ? '#ffffff' : '#0369a1',
-                          cursor: 'pointer',
-                          boxShadow: '0 1px 4px rgba(2, 132, 199, 0.15)',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        <Eye size={13} />
-                        {showActiveCuttingMatrix ? 'Hide Matrix' : `Matrix Breakdown (${activeLotCutting.rows.length} Colors)`}
-                      </button>
-                    )}
-
                     {previouslyIssuedForCurrentLot && dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo) && (
                       <button
                         type="button"
@@ -5448,87 +5349,12 @@ export default function ElasticIssueView({
                   </div>
 
                   <div style={{ background: '#ffffff', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>SHADES</div>
-                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#0f172a', marginTop: '2px', wordBreak: 'break-word', maxHeight: '42px', overflowY: 'auto' }}>
-                      {activeLotCutting?.shades || (activeLotCutting?.rows?.map(r => `${r.color} [${r.totalPcs || 0}]`).join(', ')) || lotDetails?.shade || '—'}
-                    </div>
-                  </div>
-
-                  <div style={{ background: '#ffffff', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                     <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>SIZES</div>
                     <div style={{ fontSize: '12px', fontWeight: '800', color: '#0f172a', marginTop: '2px' }}>
                       {activeLotCutting?.sizes || (activeSizes.length > 0 ? activeSizes.join(', ') : (lotDetails?.size || '—'))}
                     </div>
                   </div>
                 </div>
-
-                {/* Expandable Color-Size Cutting Matrix */}
-                {showActiveCuttingMatrix && activeLotCutting?.rows && activeLotCutting.rows.length > 0 && (
-                  <div style={{
-                    marginTop: '12px',
-                    padding: '12px 14px',
-                    background: '#ffffff',
-                    borderRadius: '8px',
-                    border: '1.5px solid #bae6fd',
-                    boxShadow: '0 2px 6px rgba(2, 132, 199, 0.08)'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '12px', fontWeight: '800', color: '#0369a1' }}>
-                        Full Color-Size Cutting Matrix ({activeLotCutting.rows.length} Colors)
-                      </span>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>
-                        Source: MySQL `cutting` / Master Google Sheets
-                      </span>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
-                        <thead>
-                          <tr style={{ background: '#f0f9ff', borderBottom: '2px solid #bae6fd' }}>
-                            <th style={{ padding: '6px 10px', textAlign: 'left', fontWeight: '800', color: '#0369a1' }}>Color / Shade</th>
-                            <th style={{ padding: '6px 8px', textAlign: 'center', fontWeight: '700', color: '#475569' }}>Table</th>
-                            {activeSizes.map(sz => (
-                              <th key={sz} style={{ padding: '6px 8px', textAlign: 'center', fontWeight: '800', color: '#0f172a' }}>{sz}</th>
-                            ))}
-                            <th style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#15803d' }}>Total Pcs</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {activeLotCutting.rows.map((row, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                              <td style={{ padding: '6px 10px', fontWeight: '800', color: '#0f172a' }}>{row.color}</td>
-                              <td style={{ padding: '6px 8px', textAlign: 'center', color: '#64748b', fontSize: '10.5px' }}>{row.cuttingTable || '—'}</td>
-                              {activeSizes.map(sz => (
-                                <td key={sz} style={{ padding: '6px 8px', textAlign: 'center', fontWeight: row.sizes?.[sz] ? '700' : '400', color: row.sizes?.[sz] ? '#0f172a' : '#cbd5e1' }}>
-                                  {row.sizes?.[sz] ? Number(row.sizes[sz]).toLocaleString() : '—'}
-                                </td>
-                              ))}
-                              <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#15803d' }}>
-                                {(Number(row.totalPcs) || 0).toLocaleString()}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1', fontWeight: '900', color: '#0f172a' }}>
-                            <td colSpan={2} style={{ padding: '7px 10px' }}>Grand Total</td>
-                            {activeSizes.map(sz => {
-                              const szSum = activeLotCutting.rows.reduce((sum, r) => sum + (Number(r.sizes?.[sz]) || 0), 0);
-                              return (
-                                <td key={sz} style={{ padding: '7px 8px', textAlign: 'center', fontWeight: '900', color: '#0f172a' }}>
-                                  {szSum.toLocaleString()}
-                                </td>
-                              );
-                            })}
-                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
-                              {(activeLotCutting.totalPieces || 0).toLocaleString()}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 
@@ -5765,7 +5591,7 @@ export default function ElasticIssueView({
                     padding: '6px 12px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: materialMode === 'elastic' ? '#059669' : 'transparent',
+                    background: materialMode === 'elastic' ? '#1d4ed8' : 'transparent',
                     color: materialMode === 'elastic' ? '#ffffff' : '#475569',
                     fontWeight: '800',
                     fontSize: '12px',
@@ -5773,11 +5599,11 @@ export default function ElasticIssueView({
                     display: 'flex',
                     alignItems: 'center',
                     gap: '5px',
-                    boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(5, 150, 105, 0.35)' : 'none',
+                    boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(29, 78, 216, 0.35)' : 'none',
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'elastic' ? '#a7f3d0' : '#059669' }}></span>
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'elastic' ? '#bfdbfe' : '#1d4ed8' }}></span>
                   Elastic Only
                 </button>
 
@@ -6053,7 +5879,7 @@ export default function ElasticIssueView({
                                               onClick={() => commitOtherCustomType(item.id, item.customComponentType)}
                                               title="Save and add to list"
                                               style={{
-                                                background: '#059669',
+                                                background: '#1d4ed8',
                                                 color: '#ffffff',
                                                 border: 'none',
                                                 borderRadius: '5px',
@@ -6668,8 +6494,8 @@ export default function ElasticIssueView({
                     padding: '18px 20px',
                     borderRadius: '14px',
                     background: '#ffffff',
-                    border: materialMode === 'tape' ? '1.5px solid #3b82f6' : materialMode === 'bone' ? '1.5px solid #0284c7' : '1.5px solid #059669',
-                    boxShadow: materialMode === 'tape' ? '0 4px 14px rgba(37, 99, 235, 0.08)' : materialMode === 'bone' ? '0 4px 14px rgba(2, 132, 199, 0.08)' : '0 4px 14px rgba(5, 150, 105, 0.08)'
+                    border: materialMode === 'tape' ? '1.5px solid #3b82f6' : materialMode === 'bone' ? '1.5px solid #0284c7' : '1.5px solid #1d4ed8',
+                    boxShadow: materialMode === 'tape' ? '0 4px 14px rgba(37, 99, 235, 0.08)' : materialMode === 'bone' ? '0 4px 14px rgba(2, 132, 199, 0.08)' : '0 4px 14px rgba(29, 78, 216, 0.08)'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -6679,7 +6505,7 @@ export default function ElasticIssueView({
                             ? 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)'
                             : materialMode === 'bone'
                               ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
-                              : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                              : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                           display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff'
                         }}>
                           {materialMode === 'bone' ? <Layers size={18} /> : <Calculator size={18} />}
@@ -7075,16 +6901,16 @@ export default function ElasticIssueView({
                         <div style={{
                           padding: '14px 16px',
                           borderRadius: '10px',
-                          background: '#ecfdf5',
+                          background: '#eff6ff',
                           border: '1.5px solid #86efac',
-                          boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
+                          boxShadow: '0 2px 6px rgba(29, 78, 216, 0.06)'
                         }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
-                            <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
-                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
+                            <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#1d4ed8' }}></span>
                               ELASTIC ALLOCATION
                             </label>
-                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#047857', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
+                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: '800' }}>
                               Selected: {effectiveWidth} &bull; Rule: Pcs ÷ {effectiveDivisor}
                             </span>
                           </div>
@@ -7116,11 +6942,11 @@ export default function ElasticIssueView({
                                   placeholder="Enter Pcs..."
                                   style={{
                                     width: '100%', boxSizing: 'border-box', padding: '8px 12px', borderRadius: '6px',
-                                    border: '1.5px solid #059669', fontSize: '15px', fontWeight: '800',
+                                    border: '1.5px solid #1d4ed8', fontSize: '15px', fontWeight: '800',
                                     color: '#0f172a', background: '#f8fafc', outline: 'none'
                                   }}
                                 />
-                                <span style={{ fontSize: '12px', fontWeight: '800', color: '#047857' }}>Pcs</span>
+                                <span style={{ fontSize: '12px', fontWeight: '800', color: '#1e40af' }}>Pcs</span>
                               </div>
                             </div>
 
@@ -7130,12 +6956,12 @@ export default function ElasticIssueView({
                                 <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b' }}>
                                   2. INCH DIVISOR ({effectiveWidth}):
                                 </span>
-                                <span style={{ fontSize: '9px', background: '#dcfce7', color: '#047857', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
+                                <span style={{ fontSize: '9px', background: '#dcfce7', color: '#1e40af', padding: '1px 5px', borderRadius: '4px', fontWeight: '800' }}>
                                   Editable
                                 </span>
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', margin: '3px 0' }}>
-                                <span style={{ fontSize: '20px', fontWeight: '900', color: '#047857', lineHeight: '1' }}>÷</span>
+                                <span style={{ fontSize: '20px', fontWeight: '900', color: '#1e40af', lineHeight: '1' }}>÷</span>
                                 <input
                                   type="number"
                                   min="1"
@@ -7148,14 +6974,14 @@ export default function ElasticIssueView({
                                     boxSizing: 'border-box',
                                     padding: '3px 6px',
                                     borderRadius: '6px',
-                                    border: '2px solid #059669',
+                                    border: '2px solid #1d4ed8',
                                     background: '#ffffff',
                                     fontSize: '18px',
                                     fontWeight: '900',
-                                    color: '#047857',
+                                    color: '#1e40af',
                                     textAlign: 'center',
                                     outline: 'none',
-                                    boxShadow: '0 2px 6px rgba(5, 150, 105, 0.15)'
+                                    boxShadow: '0 2px 6px rgba(29, 78, 216, 0.15)'
                                   }}
                                 />
                                 <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>Pcs / Roll</span>
@@ -7180,9 +7006,9 @@ export default function ElasticIssueView({
                                         fontSize: '9.5px',
                                         fontWeight: '800',
                                         borderRadius: '4px',
-                                        border: isSelected ? '1px solid #059669' : '1px solid #cbd5e1',
+                                        border: isSelected ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
                                         background: isSelected ? '#dcfce7' : '#f8fafc',
-                                        color: isSelected ? '#047857' : '#64748b',
+                                        color: isSelected ? '#1e40af' : '#64748b',
                                         cursor: 'pointer'
                                       }}
                                     >
@@ -7195,10 +7021,10 @@ export default function ElasticIssueView({
 
                             {/* 3. Result Amount to Issue */}
                             <div style={{ textAlign: 'right' }}>
-                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#047857', display: 'block', marginBottom: '4px' }}>
+                              <span style={{ fontSize: '10.5px', fontWeight: '800', color: '#1e40af', display: 'block', marginBottom: '4px' }}>
                                 3. TOTAL ROLLS TO ISSUE:
                               </span>
-                              <div style={{ fontSize: '22px', fontWeight: '900', color: '#047857', lineHeight: '1.1' }}>
+                              <div style={{ fontSize: '22px', fontWeight: '900', color: '#1e40af', lineHeight: '1.1' }}>
                                 {Math.ceil(parseInt(issuePcs || lotDetails?.quantity || 0, 10) / effectiveDivisor)} <span style={{ fontSize: '14px', fontWeight: '800' }}>Roll(s)</span>
                               </div>
                               <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginTop: '3px' }}>
@@ -7216,14 +7042,14 @@ export default function ElasticIssueView({
                           borderRadius: '10px',
                           background: '#ffffff',
                           border: '1.5px solid #86efac',
-                          boxShadow: '0 2px 6px rgba(5, 150, 105, 0.06)'
+                          boxShadow: '0 2px 6px rgba(29, 78, 216, 0.06)'
                         }}>
-                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                          <label style={{ fontSize: '12.5px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
+                              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#1d4ed8' }}></span>
                               ELASTIC SIZE INPUT
                             </span>
-                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#059669', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
+                            <span style={{ fontSize: '11px', background: '#dcfce7', color: '#1d4ed8', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
                               Formula: {String(elasticUnit).toLowerCase() === 'cm' ? '÷ 100' : String(elasticUnit).toLowerCase() === 'mtr' ? '× 1' : String(elasticUnit).toLowerCase() === 'yard' ? '× 0.9144' : '× 0.0254'}
                             </span>
                           </label>
@@ -7237,7 +7063,7 @@ export default function ElasticIssueView({
                               placeholder="e.g. 50"
                               style={{
                                 width: '100%', boxSizing: 'border-box', padding: '10px 14px', borderRadius: '8px',
-                                border: '1.5px solid #059669', fontSize: '16px', fontWeight: '800',
+                                border: '1.5px solid #1d4ed8', fontSize: '16px', fontWeight: '800',
                                 color: '#0f172a', background: '#ffffff', outline: 'none'
                               }}
                             />
@@ -7276,9 +7102,9 @@ export default function ElasticIssueView({
                                 }}
                                 style={{
                                   padding: '4px 9px', borderRadius: '6px',
-                                  border: elasticSizeInput === p.size && elasticUnit === p.u ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                                  border: elasticSizeInput === p.size && elasticUnit === p.u ? '1.5px solid #1d4ed8' : '1px solid #cbd5e1',
                                   background: elasticSizeInput === p.size && elasticUnit === p.u ? '#dcfce7' : '#ffffff',
-                                  color: elasticSizeInput === p.size && elasticUnit === p.u ? '#059669' : '#475569',
+                                  color: elasticSizeInput === p.size && elasticUnit === p.u ? '#1d4ed8' : '#475569',
                                   fontSize: '11px', fontWeight: '700', cursor: 'pointer'
                                 }}
                               >
@@ -7461,7 +7287,7 @@ export default function ElasticIssueView({
                               </th>
                               <th style={{ padding: '11px 14px', width: '180px', textAlign: 'center' }}>
                                 <div>ROLL ISSUE</div>
-                                <div style={{ fontSize: '9px', color: '#6ee7b7', fontWeight: '700', textTransform: 'none' }}>(Pieces ÷ Divide)</div>
+                                <div style={{ fontSize: '9px', color: '#93c5fd', fontWeight: '700', textTransform: 'none' }}>(Pieces ÷ Divide)</div>
                               </th>
                             </tr>
                           </thead>
@@ -7518,7 +7344,7 @@ export default function ElasticIssueView({
                                         value={selectedElasticMaterialId}
                                         onChange={handleSelectElasticMaterial}
                                         placeholder="🔍 Choose Elastic Material..."
-                                        themeColor="#059669"
+                                        themeColor="#1d4ed8"
                                         componentHint="Elastic"
                                         compact={true}
                                         showCategoryFilter={false}
@@ -7526,7 +7352,7 @@ export default function ElasticIssueView({
                                       />
                                       {currentElasticMaterial ? (
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', fontSize: '11px' }}>
-                                          <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 7px', borderRadius: '5px', fontWeight: '800' }}>
+                                          <span style={{ background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '2px 7px', borderRadius: '5px', fontWeight: '800' }}>
                                             Stock: {currentElasticMaterial.stock} {currentElasticMaterial.unit || 'Roll'}
                                           </span>
                                           {currentElasticMaterial.location && (
@@ -7617,9 +7443,9 @@ export default function ElasticIssueView({
                                                 fontSize: '10px',
                                                 fontWeight: '800',
                                                 borderRadius: '5px',
-                                                border: active ? '1px solid #059669' : '1px solid #cbd5e1',
+                                                border: active ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
                                                 background: active ? '#dcfce7' : '#f8fafc',
-                                                color: active ? '#047857' : '#64748b',
+                                                color: active ? '#1e40af' : '#64748b',
                                                 cursor: 'pointer'
                                               }}
                                             >
@@ -7633,10 +7459,10 @@ export default function ElasticIssueView({
 
                                   {/* 4. ROLL ISSUE */}
                                   <td style={{ padding: '14px', textAlign: 'center', verticalAlign: 'middle', background: '#f0fdf4' }}>
-                                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#047857', lineHeight: '1.1' }}>
+                                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#1e40af', lineHeight: '1.1' }}>
                                       {calcRolls} <span style={{ fontSize: '13px', fontWeight: '800' }}>Roll{calcRolls === 1 ? '' : 's'}</span>
                                     </div>
-                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#059669', marginTop: '4px' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#1d4ed8', marginTop: '4px' }}>
                                       {effPcs} ÷ {effDiv} = {exactRolls.toFixed(2)}
                                     </div>
                                   </td>
@@ -7699,7 +7525,7 @@ export default function ElasticIssueView({
                                                 width: '56px',
                                                 height: '56px',
                                                 borderRadius: '8px',
-                                                border: cleanImg ? '2px solid #059669' : '1.5px dashed #cbd5e1',
+                                                border: cleanImg ? '2px solid #1d4ed8' : '1.5px dashed #cbd5e1',
                                                 background: cleanImg ? '#ffffff' : '#f8fafc',
                                                 display: 'flex',
                                                 flexDirection: 'column',
@@ -7708,7 +7534,7 @@ export default function ElasticIssueView({
                                                 flexShrink: 0,
                                                 cursor: cleanImg ? 'zoom-in' : 'default',
                                                 overflow: 'hidden',
-                                                boxShadow: cleanImg ? '0 2px 6px rgba(5, 150, 105, 0.2)' : 'none',
+                                                boxShadow: cleanImg ? '0 2px 6px rgba(29, 78, 216, 0.2)' : 'none',
                                                 position: 'relative',
                                                 transition: 'all 0.15s ease',
                                                 marginTop: '2px'
@@ -7729,7 +7555,7 @@ export default function ElasticIssueView({
                                                     bottom: 0,
                                                     left: 0,
                                                     right: 0,
-                                                    background: 'rgba(5, 150, 105, 0.85)',
+                                                    background: 'rgba(29, 78, 216, 0.85)',
                                                     color: '#ffffff',
                                                     fontSize: '8px',
                                                     fontWeight: '800',
@@ -7754,7 +7580,7 @@ export default function ElasticIssueView({
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                           {/* Top: Bullet & Editable Material Name */}
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669', flexShrink: 0 }}></span>
+                                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#1d4ed8', flexShrink: 0 }}></span>
                                             <div style={{ flex: 1, position: 'relative' }}>
                                               <input
                                                 type="text"
@@ -7770,14 +7596,14 @@ export default function ElasticIssueView({
                                                   borderRadius: '6px',
                                                   border: '1.5px solid #86efac',
                                                   background: '#f0fdf4',
-                                                  color: '#047857',
+                                                  color: '#1e40af',
                                                   fontSize: '13px',
                                                   fontWeight: '800',
                                                   outline: 'none',
                                                   transition: 'all 0.15s ease'
                                                 }}
                                               />
-                                              <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#059669', opacity: 0.7 }}>
+                                              <span style={{ position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#1d4ed8', opacity: 0.7 }}>
                                                 <Edit2 size={12} />
                                               </span>
                                             </div>
@@ -7790,7 +7616,7 @@ export default function ElasticIssueView({
                                               value={selectedElasticMaterialId}
                                               onChange={handleSelectElasticMaterial}
                                               placeholder="🔍 Map Elastic Item (with Photos)..."
-                                              themeColor="#059669"
+                                              themeColor="#1d4ed8"
                                               componentHint="Elastic"
                                               compact={true}
                                               showCategoryFilter={false}
@@ -7806,24 +7632,24 @@ export default function ElasticIssueView({
                                               gap: '4px',
                                               alignItems: 'center',
                                               fontSize: '10.5px',
-                                              background: '#ecfdf5',
+                                              background: '#eff6ff',
                                               padding: '5px 7px',
                                               borderRadius: '6px',
-                                              border: '1px dashed #a7f3d0'
+                                              border: '1px dashed #bfdbfe'
                                             }}>
-                                              <span style={{ fontWeight: '800', color: '#065f46', background: '#dcfce7', padding: '1px 5px', borderRadius: '3px' }}>
+                                              <span style={{ fontWeight: '800', color: '#1e3a8a', background: '#dcfce7', padding: '1px 5px', borderRadius: '3px' }}>
                                                 ITEM CODE: {formatItemCode(currentElasticMaterial, null, materials)}
                                               </span>
-                                              <span style={{ fontWeight: '700', color: currentElasticMaterial.stock > 0 ? '#047857' : '#dc2626' }}>
+                                              <span style={{ fontWeight: '700', color: currentElasticMaterial.stock > 0 ? '#1e40af' : '#dc2626' }}>
                                                 Stock: {currentElasticMaterial.stock} {currentElasticMaterial.unit || 'Roll'}
                                               </span>
                                               {currentElasticMaterial.location && (
                                                 <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                                  <MapPin size={10} color="#059669" />
+                                                  <MapPin size={10} color="#1d4ed8" />
                                                   {currentElasticMaterial.location}
                                                 </span>
                                               )}
-                                              <span style={{ color: '#047857', fontWeight: '800' }}>
+                                              <span style={{ color: '#1e40af', fontWeight: '800' }}>
                                                 {effectiveDivisor === 25 ? '÷ 25 (1")' : `÷ ${effectiveDivisor} (${effectiveWidth})`}
                                               </span>
                                               {currentElasticMaterial.packets > 0 && (
@@ -7846,7 +7672,7 @@ export default function ElasticIssueView({
                                                     })}
                                                     style={{
                                                       border: 'none',
-                                                      background: '#059669',
+                                                      background: '#1d4ed8',
                                                       color: '#ffffff',
                                                       fontSize: '9.5px',
                                                       fontWeight: '800',
@@ -7876,21 +7702,21 @@ export default function ElasticIssueView({
                                       {withoutLotActive ? `Direct (${effectiveWidth})` : `${elasticSizeInput || 0} ${elasticUnit === 'cm' ? 'CM' : 'Inch'}`}
                                     </td>
                                     <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'center' }}>
-                                      <code style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
+                                      <code style={{ background: '#eff6ff', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '700' }}>
                                         {withoutLotActive ? `${effPcs} Pcs ÷ ${effectiveDivisor}` : (elasticUnit === 'cm' ? `${elasticSizeInput || 0} ÷ 100` : `${elasticSizeInput || 0} × 0.0254`)}
                                       </code>
                                     </td>
-                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#047857', fontSize: '14px', background: '#f0fdf4' }}>
+                                    <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '900', color: '#1e40af', fontSize: '14px', background: '#f0fdf4' }}>
                                       {withoutLotActive ? `1/${effectiveDivisor} Roll` : `${ePerPc} m`}
                                     </td>
                                     <td style={{ padding: '12px 14px', borderRight: '1px solid #f1f5f9', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>
                                       {effPcs}
                                     </td>
-                                    <td style={{ padding: '12px 16px', textAlign: 'right', background: '#ecfdf5' }}>
-                                      <div style={{ fontSize: '20px', fontWeight: '900', color: '#065f46', lineHeight: '1.1' }}>
+                                    <td style={{ padding: '12px 16px', textAlign: 'right', background: '#eff6ff' }}>
+                                      <div style={{ fontSize: '20px', fontWeight: '900', color: '#1e3a8a', lineHeight: '1.1' }}>
                                         {withoutLotActive ? Math.ceil(effPcs / effectiveDivisor) : Math.ceil(eTotal / effectiveDivisor)} <span style={{ fontSize: '13px', fontWeight: '800' }}>Rolls</span>
                                       </div>
-                                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#047857', marginTop: '3px' }}>
+                                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#1e40af', marginTop: '3px' }}>
                                         {withoutLotActive ? `(${effPcs} ÷ ${effectiveDivisor} = ${(effPcs / effectiveDivisor).toFixed(2)} Rolls)` : `Total: ${eTotal} m • (÷ ${effectiveDivisor} for ${effectiveWidth})`}
                                       </div>
                                     </td>
@@ -8342,7 +8168,7 @@ export default function ElasticIssueView({
                     <div style={{ marginTop: '16px', borderTop: '1px dashed #cbd5e1', paddingTop: '14px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
                         <span style={{ fontSize: '12px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Table size={14} color="#059669" />
+                          <Table size={14} color="#1d4ed8" />
                           <span>Excel Sheet Output Preview ({materialMode === 'elastic' ? 'Elastic' : materialMode === 'tape' ? 'Tape' : materialMode === 'bone' ? 'Bone' : 'All'}):</span>
                         </span>
                         {materialMode !== 'tape' && materialMode !== 'bone' && (
@@ -8379,7 +8205,7 @@ export default function ElasticIssueView({
                             <tr style={{ background: '#ffffff', color: '#0f172a' }}>
                               <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0' }}>{issueDate}</td>
                               {!withoutLotActive && (
-                                <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#059669' }}>
+                                <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800', color: '#1d4ed8' }}>
                                   {lotDetails?.lotNo || searchLotInput || '—'}
                                 </td>
                               )}
@@ -8388,7 +8214,7 @@ export default function ElasticIssueView({
                               </td>
                               <td style={{ padding: '8px 10px', borderRight: '1px solid #e2e8f0', fontWeight: '800' }}>
                                 {materialMode === 'elastic' ? (
-                                  <span style={{ color: '#047857' }}>
+                                  <span style={{ color: '#1e40af' }}>
                                     {cleanMaterialName(elasticMaterialName) || 'Elastic'} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}
                                   </span>
                                 ) : materialMode === 'tape' ? (
@@ -8405,7 +8231,7 @@ export default function ElasticIssueView({
                                   </span>
                                 ) : (
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                    <span style={{ color: '#047857' }}>{cleanMaterialName(elasticMaterialName)} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}</span>
+                                    <span style={{ color: '#1e40af' }}>{cleanMaterialName(elasticMaterialName)} {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials) ? `[${formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}]` : ''}</span>
                                     <span style={{ color: '#1d4ed8', fontSize: '11px' }}>{cleanMaterialName(tapeMaterialName)} {formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials) ? `[${formatItemCode(currentTapeMaterial || selectedTapeMaterialId, null, materials)}]` : ''}</span>
                                   </div>
                                 )}
@@ -8431,7 +8257,7 @@ export default function ElasticIssueView({
                                 );
                               })()}
                               {(materialMode === 'elastic' || materialMode === 'both' || materialMode === 'all') && (
-                                <td style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none', fontWeight: '800', color: '#047857', background: '#f0fdf4' }}>
+                                <td style={{ padding: '8px 10px', borderRight: (materialMode === 'bone' || materialMode === 'all') ? '1px solid #e2e8f0' : 'none', fontWeight: '800', color: '#1e40af', background: '#f0fdf4' }}>
                                   {calcResult.elasticPerPcMtr || 0}
                                 </td>
                               )}
@@ -8466,10 +8292,10 @@ export default function ElasticIssueView({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{
                       width: '28px', height: '28px', borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                      background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                       color: '#ffffff', display: 'flex',
                       alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '800',
-                      boxShadow: '0 2px 8px rgba(5, 150, 105, 0.35)'
+                      boxShadow: '0 2px 8px rgba(29, 78, 216, 0.35)'
                     }}>2</span>
                     <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
                       Issue Details
@@ -8493,7 +8319,7 @@ export default function ElasticIssueView({
                   }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                       <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '7px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-                        <User size={16} color="#059669" />
+                        <User size={16} color="#1d4ed8" />
                         <span>Issue & Requisition Information</span>
                       </div>
 
@@ -8501,7 +8327,7 @@ export default function ElasticIssueView({
                         {/* ISSUER NAME */}
                         <div>
                           <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
-                            <User size={13} color="#059669" />
+                            <User size={13} color="#1d4ed8" />
                             <span>Issuer Name (Store Staff)</span>
                           </label>
                           <SmartSelectWithManual
@@ -8520,7 +8346,7 @@ export default function ElasticIssueView({
                         {/* RECEIVER NAME */}
                         <div>
                           <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
-                            <Scissors size={13} color="#059669" />
+                            <Scissors size={13} color="#1d4ed8" />
                             <span>Receiver Name (Cutting Master)</span>
                           </label>
                           <SmartSelectWithManual
@@ -8539,7 +8365,7 @@ export default function ElasticIssueView({
                         {/* SUPERVISOR NAME */}
                         <div>
                           <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
-                            <ShieldCheck size={13} color="#059669" />
+                            <ShieldCheck size={13} color="#1d4ed8" />
                             <span>Supervisor / Floor Incharge</span>
                           </label>
                           <SmartSelectWithManual
@@ -8558,7 +8384,7 @@ export default function ElasticIssueView({
                         {/* ISSUE DATE */}
                         <div>
                           <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#334155', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '6px' }}>
-                            <Calendar size={13} color="#059669" />
+                            <Calendar size={13} color="#1d4ed8" />
                             <span>Issue Date</span>
                           </label>
                           <input
@@ -8587,14 +8413,14 @@ export default function ElasticIssueView({
                         gap: '10px'
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '12px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Ruler size={14} color="#059669" />
+                          <span style={{ fontSize: '12px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Ruler size={14} color="#1d4ed8" />
                             <span>Elastic Specification & Material Mapping:</span>
                           </span>
                           <span style={{
                             fontSize: '10.5px',
                             background: '#dcfce7',
-                            color: '#065f46',
+                            color: '#1e3a8a',
                             padding: '2px 8px',
                             borderRadius: '4px',
                             fontWeight: '800'
@@ -8605,7 +8431,7 @@ export default function ElasticIssueView({
 
                         {/* 3 Standard Elastic Types Quick Selection */}
                         <div>
-                          <label style={{ fontSize: '11px', fontWeight: '700', color: '#065f46', display: 'block', marginBottom: '4px' }}>
+                          <label style={{ fontSize: '11px', fontWeight: '700', color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>
                             ELASTIC WIDTH TYPE (3 TYPES):
                           </label>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
@@ -8634,16 +8460,16 @@ export default function ElasticIssueView({
                                   style={{
                                     padding: '6px 4px',
                                     borderRadius: '8px',
-                                    border: isActive ? '2px solid #059669' : '1px solid #cbd5e1',
+                                    border: isActive ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
                                     background: isActive ? '#dcfce7' : '#ffffff',
-                                    color: isActive ? '#065f46' : '#334155',
+                                    color: isActive ? '#1e3a8a' : '#334155',
                                     cursor: 'pointer',
                                     textAlign: 'center',
                                     transition: 'all 0.15s ease'
                                   }}
                                 >
                                   <div style={{ fontSize: '12px', fontWeight: '800' }}>{t.label}</div>
-                                  <div style={{ fontSize: '10px', fontWeight: '700', color: isActive ? '#047857' : '#64748b' }}>
+                                  <div style={{ fontSize: '10px', fontWeight: '700', color: isActive ? '#1e40af' : '#64748b' }}>
                                     {t.desc}
                                   </div>
                                 </button>
@@ -8655,10 +8481,10 @@ export default function ElasticIssueView({
                         {/* Mapped Elastic Inventory Material Dropdown (Elastic Category Only) */}
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
-                            <label style={{ fontSize: '11px', fontWeight: '700', color: '#065f46', margin: 0 }}>
+                            <label style={{ fontSize: '11px', fontWeight: '700', color: '#1e3a8a', margin: 0 }}>
                               MATERIAL NAME MAPPING (ELASTIC CATEGORY):
                             </label>
-                            <span style={{ fontSize: '10px', color: '#047857', fontWeight: '700' }}>
+                            <span style={{ fontSize: '10px', color: '#1e40af', fontWeight: '700' }}>
                               {elasticMaterials.length} Items Available
                             </span>
                           </div>
@@ -8699,7 +8525,7 @@ export default function ElasticIssueView({
                         {/* Roll Count Input & Live Division Formula */}
                         <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '8px', alignItems: 'center' }}>
                           <div>
-                            <label style={{ fontSize: '10.5px', fontWeight: '700', color: '#047857', display: 'block', marginBottom: '2px' }}>
+                            <label style={{ fontSize: '10.5px', fontWeight: '700', color: '#1e40af', display: 'block', marginBottom: '2px' }}>
                               ROLLS (AUTO):
                             </label>
                             <input
@@ -8709,7 +8535,7 @@ export default function ElasticIssueView({
                               onChange={(e) => setRollCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
                               style={{
                                 width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '6px',
-                                border: '1.5px solid #059669', fontSize: '13px', fontWeight: '800',
+                                border: '1.5px solid #1d4ed8', fontSize: '13px', fontWeight: '800',
                                 color: '#0f172a', background: '#ffffff', outline: 'none'
                               }}
                             />
@@ -8721,11 +8547,11 @@ export default function ElasticIssueView({
                             border: '1px dashed #86efac',
                             fontSize: '11px',
                             fontWeight: '700',
-                            color: '#047857',
+                            color: '#1e40af',
                             lineHeight: '1.3'
                           }}>
                             <div>Calculation: {calcResult.totalElasticMtr} Mtr ÷ {effectiveDivisor}</div>
-                            <div style={{ color: '#065f46', fontWeight: '800' }}>
+                            <div style={{ color: '#1e3a8a', fontWeight: '800' }}>
                               = {calcResult.recommendedRolls || Math.ceil((calcResult.totalElasticMtr || 0) / effectiveDivisor)} Roll(s) ({effectiveWidth})
                             </div>
                           </div>
@@ -8824,16 +8650,16 @@ export default function ElasticIssueView({
                     padding: '18px 20px',
                     borderRadius: '12px',
                     background: '#ffffff',
-                    border: '1.5px solid #059669',
+                    border: '1.5px solid #1d4ed8',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    boxShadow: '0 4px 14px rgba(5, 150, 105, 0.08)'
+                    boxShadow: '0 4px 14px rgba(29, 78, 216, 0.08)'
                   }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', marginBottom: '12px', gap: '8px' }}>
                         <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Layers size={16} color="#059669" />
+                          <Layers size={16} color="#1d4ed8" />
                           <span>Total Requirement Summary</span>
                         </div>
                         <span style={{
@@ -8994,12 +8820,12 @@ export default function ElasticIssueView({
                           border: '1.5px solid #86efac',
                           marginBottom: '14px'
                         }}>
-                          <label style={{ fontSize: '12px', fontWeight: '800', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                          <label style={{ fontSize: '12px', fontWeight: '800', color: '#1e40af', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <Scissors size={14} color="#059669" />
+                              <Scissors size={14} color="#1d4ed8" />
                               <span>Issue Pcs (Editable):</span>
                             </span>
-                            <span style={{ fontSize: '10.5px', background: '#dcfce7', color: '#047857', padding: '2px 6px', borderRadius: '4px', fontWeight: '700' }}>
+                            <span style={{ fontSize: '10.5px', background: '#dcfce7', color: '#1e40af', padding: '2px 6px', borderRadius: '4px', fontWeight: '700' }}>
                               Live Auto-Calculation
                             </span>
                           </label>
@@ -9022,7 +8848,7 @@ export default function ElasticIssueView({
                                 flex: 1,
                                 padding: '7px 10px',
                                 borderRadius: '6px',
-                                border: '1.5px solid #059669',
+                                border: '1.5px solid #1d4ed8',
                                 background: '#ffffff',
                                 fontSize: '15px',
                                 fontWeight: '800',
@@ -9040,7 +8866,7 @@ export default function ElasticIssueView({
                                   borderRadius: '6px',
                                   border: '1px solid #86efac',
                                   background: '#ffffff',
-                                  color: '#047857',
+                                  color: '#1e40af',
                                   fontSize: '11px',
                                   fontWeight: '700',
                                   cursor: 'pointer'
@@ -9088,20 +8914,20 @@ export default function ElasticIssueView({
                             padding: '14px 16px',
                             borderRadius: '12px',
                             background: '#f0fdf4',
-                            border: '2px solid #059669',
+                            border: '2px solid #1d4ed8',
                             marginBottom: materialMode === 'both' ? '12px' : '16px',
-                            boxShadow: '0 3px 12px rgba(5, 150, 105, 0.08)'
+                            boxShadow: '0 3px 12px rgba(29, 78, 216, 0.08)'
                           }}>
                             {/* Top: Material Name & Per Pc Details */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
                               <div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#059669' }}></span>
-                                  <span style={{ fontSize: '11px', color: '#047857', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#1d4ed8' }}></span>
+                                  <span style={{ fontSize: '11px', color: '#1e40af', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                                     {elasticMaterialName || 'Elastic'} Total Requirement
                                   </span>
                                   {currentElasticMaterial && (
-                                    <span style={{ fontSize: '10px', background: '#dcfce7', color: '#065f46', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
+                                    <span style={{ fontSize: '10px', background: '#dcfce7', color: '#1e3a8a', padding: '1px 5px', borderRadius: '3px', fontWeight: '800' }}>
                                       ITEM CODE: {formatItemCode(currentElasticMaterial || selectedElasticMaterialId, null, materials)}
                                     </span>
                                   )}
@@ -9126,14 +8952,14 @@ export default function ElasticIssueView({
 
                             {/* HERO CALLOUT: TOTAL ISSUE (31 ROLLS) */}
                             <div style={{
-                              background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                              background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                               borderRadius: '10px',
                               padding: '12px 14px',
                               color: '#ffffff',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              boxShadow: '0 4px 14px rgba(5, 150, 105, 0.3)'
+                              boxShadow: '0 4px 14px rgba(29, 78, 216, 0.3)'
                             }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                 <div style={{
@@ -9446,7 +9272,7 @@ export default function ElasticIssueView({
                         </span>
                       ) : bomStatus === 'approved' ? (
                         <span>
-                          Total Requirement: <strong style={{ color: '#059669' }}>{materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${calcResult.totalElasticMtr} Mtr`}</strong> for <strong>LOT #{lotDetails?.lotNo || searchLotInput || '—'}</strong> (BOM Approved ✓)
+                          Total Requirement: <strong style={{ color: '#1d4ed8' }}>{materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${calcResult.totalElasticMtr} Mtr`}</strong> for <strong>LOT #{lotDetails?.lotNo || searchLotInput || '—'}</strong> (BOM Approved ✓)
                         </span>
                       ) : (
                         <span style={{ color: '#dc2626', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -9490,13 +9316,13 @@ export default function ElasticIssueView({
                         borderRadius: '12px',
                         border: 'none',
                         background: (withoutLotActive || bomStatus === 'approved')
-                          ? (withoutLotActive ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #059669 0%, #047857 100%)')
+                          ? (withoutLotActive ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)')
                           : '#94a3b8',
                         color: '#ffffff',
                         fontSize: '15px',
                         fontWeight: '800',
                         cursor: (generating || (!withoutLotActive && bomStatus !== 'approved')) ? 'not-allowed' : 'pointer',
-                        boxShadow: (withoutLotActive || bomStatus === 'approved') ? (withoutLotActive ? '0 6px 18px rgba(234, 88, 12, 0.4)' : '0 6px 18px rgba(5, 150, 105, 0.4)') : 'none',
+                        boxShadow: (withoutLotActive || bomStatus === 'approved') ? (withoutLotActive ? '0 6px 18px rgba(234, 88, 12, 0.4)' : '0 6px 18px rgba(29, 78, 216, 0.4)') : 'none',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '10px',
@@ -9543,7 +9369,7 @@ export default function ElasticIssueView({
                 height: '46px',
                 borderRadius: '12px',
                 background: '#f0fdf4',
-                color: '#059669',
+                color: '#1d4ed8',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -9843,7 +9669,7 @@ export default function ElasticIssueView({
               { id: 'tape_wo', label: 'Tape W/O', count: historyLineCounts.tape_wo, color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
               { id: 'bone_wo', label: 'Bone W/O', count: historyLineCounts.bone_wo, color: '#0369a1', bg: '#f0f9ff', border: '#bae6fd' },
               { id: 'other_wo', label: 'Other Acc W/O', count: historyLineCounts.other_wo, color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
-              { id: 'standard', label: 'With LOT (BOM)', count: historyLineCounts.standard, color: '#059669', bg: '#f0fdf4', border: '#bbf7d0' }
+              { id: 'standard', label: 'With LOT (BOM)', count: historyLineCounts.standard, color: '#1d4ed8', bg: '#f0fdf4', border: '#bbf7d0' }
             ].map(tab => {
               const isActive = historyLineFilter === tab.id;
               return (
@@ -10080,7 +9906,7 @@ export default function ElasticIssueView({
                         )}
 
                         {/* Total Issue */}
-                        <td style={{ padding: '10px 12px', fontWeight: '900', color: '#047857', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '10px 12px', fontWeight: '900', color: '#1e40af', whiteSpace: 'nowrap' }}>
                           {String(item.slipNo || '').toLowerCase().includes('other-')
                             ? `${item.otherRollCount || item.rolls || 1} ${item.otherUnit || 'Roll'}(s)`
                             : String(item.slipNo || '').toLowerCase().includes('tape-') || item.tapeRolls
@@ -10174,7 +10000,7 @@ export default function ElasticIssueView({
             {/* Modal Header */}
             <div style={{
               background: generatedSlipData.isSaved
-                ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
+                ? 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)'
                 : 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
               padding: '18px 24px',
               color: '#ffffff',
@@ -10187,8 +10013,8 @@ export default function ElasticIssueView({
                   width: '38px',
                   height: '38px',
                   borderRadius: '10px',
-                  background: generatedSlipData.isSaved ? 'rgba(255,255,255,0.2)' : 'rgba(16, 185, 129, 0.2)',
-                  color: generatedSlipData.isSaved ? '#ffffff' : '#34d399',
+                  background: generatedSlipData.isSaved ? 'rgba(255,255,255,0.2)' : 'rgba(37, 99, 235, 0.2)',
+                  color: generatedSlipData.isSaved ? '#ffffff' : '#3b82f6',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center'
@@ -10281,7 +10107,7 @@ export default function ElasticIssueView({
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '600' }}>TOTAL ISSUE ON BILL</span>
-                    <strong style={{ color: '#059669', fontSize: '16px' }}>
+                    <strong style={{ color: '#1d4ed8', fontSize: '16px' }}>
                       {materialMode === 'tape' || String(generatedSlipData.slipNo || '').toLowerCase().includes('tape-')
                         ? `${generatedSlipData.tapeRolls || generatedSlipData.rolls || Math.ceil((generatedSlipData.issuePcs || generatedSlipData.quantity || 0) / 45)} Roll(s)`
                         : materialMode === 'bone' || String(generatedSlipData.slipNo || '').toLowerCase().includes('bone-')
@@ -10295,7 +10121,7 @@ export default function ElasticIssueView({
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontSize: '11px', display: 'block', fontWeight: '600' }}>PER PC REQUIREMENT</span>
-                    <strong style={{ color: '#047857' }}>
+                    <strong style={{ color: '#1e40af' }}>
                       {materialMode === 'tape' || String(generatedSlipData.slipNo || '').toLowerCase().includes('tape-')
                         ? '1/45 Roll / Pc (Pcs ÷ 45 Rule)'
                         : materialMode === 'bone' || String(generatedSlipData.slipNo || '').toLowerCase().includes('bone-')
@@ -10341,7 +10167,7 @@ export default function ElasticIssueView({
                         padding: '14px 18px',
                         borderRadius: '10px',
                         border: 'none',
-                        background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                        background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
                         color: '#ffffff',
                         fontSize: '14px',
                         fontWeight: '800',
@@ -10350,7 +10176,7 @@ export default function ElasticIssueView({
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '8px',
-                        boxShadow: '0 4px 14px rgba(5, 150, 105, 0.4)',
+                        boxShadow: '0 4px 14px rgba(29, 78, 216, 0.4)',
                         opacity: savingSlip ? 0.8 : 1
                       }}
                     >
@@ -10443,9 +10269,9 @@ export default function ElasticIssueView({
                         flex: 1,
                         padding: '13px',
                         borderRadius: '10px',
-                        border: '1.5px solid #059669',
+                        border: '1.5px solid #1d4ed8',
                         background: '#ffffff',
-                        color: '#059669',
+                        color: '#1d4ed8',
                         fontSize: '13.5px',
                         fontWeight: '800',
                         cursor: 'pointer',
@@ -10470,7 +10296,7 @@ export default function ElasticIssueView({
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: '#059669',
+                        color: '#1d4ed8',
                         fontSize: '13px',
                         fontWeight: '800',
                         cursor: 'pointer',

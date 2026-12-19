@@ -2817,16 +2817,16 @@ export default function DoriOrder({
             id: 'zip',
             label: 'Zip Purcharge Orders',
             subtitle: 'Manage and track all zipper material requirements',
-            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-            glow: 'rgba(88, 28, 135, 0.28)',
+            gradient: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+            glow: 'rgba(30, 64, 175, 0.28)',
             icon: <FiPackage />
         },
         {
             id: 'dori',
             label: 'Dori Purcharge Orders',
             subtitle: 'Manage and track all dori material requirements',
-            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-            glow: 'rgba(88, 28, 135, 0.28)',
+            gradient: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+            glow: 'rgba(30, 64, 175, 0.28)',
             icon: <FiScissors />
         }
     ];
@@ -2837,11 +2837,11 @@ export default function DoriOrder({
             {/* Generator Paper Box Header */}
             <div style={{
                 background: '#ffffff',
-                border: '1px solid #e9d5ff',
+                border: '1px solid #bfdbfe',
                 borderRadius: '18px',
                 padding: '20px 24px',
                 marginBottom: '24px',
-                boxShadow: '0 6px 24px -4px rgba(88, 28, 135, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
+                boxShadow: '0 6px 24px -4px rgba(30, 64, 175, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
                 position: 'relative',
                 overflow: 'hidden',
                 display: 'flex',
@@ -2856,7 +2856,7 @@ export default function DoriOrder({
                     left: 0,
                     right: 0,
                     height: '4px',
-                    background: 'linear-gradient(90deg, #4c1d95, #6b21a8, #7c3aed, #4c1d95)',
+                    background: 'linear-gradient(90deg, #1e3a8a, #1d4ed8, #2563eb, #1e3a8a)',
                     backgroundSize: '200% 100%'
                 }} />
 
@@ -2872,11 +2872,11 @@ export default function DoriOrder({
                             gap: '6px',
                             fontSize: '13px',
                             fontWeight: '700',
-                            border: '1.5px solid #ddd6fe',
-                            background: '#f5f3ff',
-                            color: '#581c87',
+                            border: '1.5px solid #bfdbfe',
+                            background: '#eff6ff',
+                            color: '#1e40af',
                             cursor: 'pointer',
-                            boxShadow: '0 1px 2px rgba(88, 28, 135, 0.06)'
+                            boxShadow: '0 1px 2px rgba(30, 64, 175, 0.06)'
                         }}
                     >
                         <FiArrowLeft /> Back to Dashboard
@@ -2885,13 +2885,13 @@ export default function DoriOrder({
                         width: '44px',
                         height: '44px',
                         borderRadius: '12px',
-                        background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                        background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         color: '#fff',
                         fontSize: '20px',
-                        boxShadow: '0 6px 16px rgba(88, 28, 135, 0.30)',
+                        boxShadow: '0 6px 16px rgba(30, 64, 175, 0.30)',
                         flexShrink: 0
                     }}>
                         <FiScissors />
@@ -2912,7 +2912,7 @@ export default function DoriOrder({
                     padding: '5px',
                     background: '#eff6ff',
                     borderRadius: '12px',
-                    border: '1px solid #ddd6fe',
+                    border: '1px solid #bfdbfe',
                     flexShrink: 0
                 }}>
                     {displayTabs.map(tab => {
@@ -2932,7 +2932,7 @@ export default function DoriOrder({
                                     cursor: 'pointer',
                                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                     background: isActive ? tab.gradient : 'transparent',
-                                    color: isActive ? '#ffffff' : '#4c1d95',
+                                    color: isActive ? '#ffffff' : '#1e3a8a',
                                     fontWeight: isActive ? '700' : '600',
                                     fontSize: '13px',
                                     boxShadow: isActive ? `0 4px 12px ${tab.glow}` : 'none',
@@ -2973,17 +2973,17 @@ export default function DoriOrder({
 
         /* Scoped Purple + Ice-Blue + White Palette */
         .Wrap {
-          --accent-color: #6b21a8;
-          --accent-hover: #581c87;
-          --accent-light: rgba(107, 33, 168, 0.10);
-          --bg-primary: #f5f3ff;
+          --accent-color: #1d4ed8;
+          --accent-hover: #1e40af;
+          --accent-light: rgba(29, 78, 216, 0.10);
+          --bg-primary: #eff6ff;
           --bg-secondary: #ffffff;
-          --border-color: #e9d5ff;
+          --border-color: #bfdbfe;
           --text-main: #1e1b4b;
           --text-muted: #64748b;
           --text-light: #94a3b8;
-          --shadow-sm: 0 2px 8px rgba(88, 28, 135, 0.05);
-          --shadow-md: 0 6px 20px rgba(88, 28, 135, 0.08);
+          --shadow-sm: 0 2px 8px rgba(30, 64, 175, 0.05);
+          --shadow-md: 0 6px 20px rgba(30, 64, 175, 0.08);
           max-width: 100%;
           margin: 0;
           padding: 12px 16px 41px;
@@ -2991,7 +2991,7 @@ export default function DoriOrder({
           font-family: 'Inter', system-ui, sans-serif;
           color: var(--text-main);
           min-height: 100vh;
-          background: linear-gradient(180deg, #f5f3ff 0%, #eff6ff 220px, #f8fafc 100%);
+          background: linear-gradient(180deg, #eff6ff 0%, #eff6ff 220px, #f8fafc 100%);
         }
 
         .HeaderPaper {
@@ -3256,8 +3256,8 @@ export default function DoriOrder({
           background: #ffffff;
           border-radius: 18px;
           padding: 24px 26px;
-          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
-          border: 1px solid #e9d5ff;
+          box-shadow: 0 6px 24px -4px rgba(30, 64, 175, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #bfdbfe;
           display: flex;
           flex-direction: column;
           height: fit-content;
@@ -3267,8 +3267,8 @@ export default function DoriOrder({
           background: #ffffff;
           border-radius: 18px;
           padding: 24px 26px;
-          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
-          border: 1px solid #e9d5ff;
+          box-shadow: 0 6px 24px -4px rgba(30, 64, 175, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #bfdbfe;
           overflow: hidden;
           display: flex;
           flex-direction: column;
@@ -3291,8 +3291,8 @@ export default function DoriOrder({
           background: #ffffff;
           border-radius: 18px;
           padding: 24px 26px;
-          box-shadow: 0 6px 24px -4px rgba(88, 28, 135, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
-          border: 1px solid #e9d5ff;
+          box-shadow: 0 6px 24px -4px rgba(30, 64, 175, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+          border: 1px solid #bfdbfe;
           margin-top: 24px;
         }
 
@@ -3302,7 +3302,7 @@ export default function DoriOrder({
           gap: 12px;
           margin-bottom: 20px;
           padding-bottom: 16px;
-          border-bottom: 1.5px solid #ede9fe;
+          border-bottom: 1.5px solid #dbeafe;
         }
 
         .PanelHeader h3 {
@@ -3314,7 +3314,7 @@ export default function DoriOrder({
         }
 
         .PanelHeader svg {
-          color: #6b21a8;
+          color: #1d4ed8;
           font-size: 1.2rem;
         }
 
@@ -3332,13 +3332,13 @@ export default function DoriOrder({
           padding: 13px 15px;
           background: #fafaff;
           border-radius: 13px;
-          border: 1px solid #e9d5ff;
+          border: 1px solid #bfdbfe;
           transition: all 0.2s ease;
         }
 
         .InfoItem:hover {
-          background: #f5f3ff;
-          border-color: #c4b5fd;
+          background: #eff6ff;
+          border-color: #93c5fd;
           transform: translateY(-1px);
         }
 
@@ -3349,10 +3349,10 @@ export default function DoriOrder({
           width: 42px;
           height: 42px;
           border-radius: 11px;
-          background: linear-gradient(135deg, #581c87, #6b21a8);
+          background: linear-gradient(135deg, #1e40af, #1d4ed8);
           color: white;
           font-size: 1.05rem;
-          box-shadow: 0 4px 12px rgba(88, 28, 135, 0.25);
+          box-shadow: 0 4px 12px rgba(30, 64, 175, 0.25);
           flex-shrink: 0;
         }
 
@@ -3430,7 +3430,7 @@ export default function DoriOrder({
         .Table thead th {
           position: sticky;
           top: 0;
-          background: linear-gradient(180deg, #581c87 0%, #4c1d95 100%);
+          background: linear-gradient(180deg, #1e40af 0%, #1e3a8a 100%);
           text-align: center;
           padding: 14px 16px;
           border-bottom: 2px solid #3b0764;
@@ -3444,7 +3444,7 @@ export default function DoriOrder({
 
         .Table tbody td, .Table tfoot td {
           padding: 13px 16px;
-          border-bottom: 1px solid #ede9fe;
+          border-bottom: 1px solid #dbeafe;
           color: #1e293b;
         }
 
@@ -3458,7 +3458,7 @@ export default function DoriOrder({
         }
 
         .Table tbody tr:hover {
-          background: #f5f3ff;
+          background: #eff6ff;
         }
 
         .Table td.num {
@@ -3472,11 +3472,11 @@ export default function DoriOrder({
         }
 
         .Table tfoot td {
-          background: linear-gradient(135deg, #f5f3ff, #eff6ff);
+          background: linear-gradient(135deg, #eff6ff, #eff6ff);
           font-weight: 800;
           color: #1e1b4b;
           font-size: 0.95rem;
-          border-top: 2px solid #6b21a8;
+          border-top: 2px solid #1d4ed8;
         }
 
         .ZipSelect {
@@ -3950,9 +3950,9 @@ export default function DoriOrder({
                             padding: '22px 20px',
                             marginBottom: '20px',
                             borderRadius: '14px',
-                            background: 'linear-gradient(135deg, #fffbeb 0%, #f5f3ff 100%)',
-                            border: '1px solid #fde68a',
-                            boxShadow: '0 8px 24px rgba(217, 119, 6, 0.10)',
+                            background: 'linear-gradient(135deg, #f0f7ff 0%, #eff6ff 100%)',
+                            border: '1px solid #bfdbfe',
+                            boxShadow: '0 8px 24px rgba(37, 99, 235, 0.10)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
@@ -3970,9 +3970,9 @@ export default function DoriOrder({
                                     position: 'absolute',
                                     inset: 0,
                                     borderRadius: '50%',
-                                    border: '4px solid #fef3c7',
-                                    borderTopColor: '#d97706',
-                                    borderRightColor: '#6d28d9',
+                                    border: '4px solid #dbeafe',
+                                    borderTopColor: '#1d4ed8',
+                                    borderRightColor: '#2563eb',
                                     animation: 'doriSearchSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
                                 }} />
                                 <div style={{
@@ -3980,17 +3980,17 @@ export default function DoriOrder({
                                     inset: '10px',
                                     borderRadius: '50%',
                                     border: '3px solid transparent',
-                                    borderBottomColor: '#f59e0b',
-                                    borderLeftColor: '#8b5cf6',
+                                    borderBottomColor: '#1e40af',
+                                    borderLeftColor: '#3b82f6',
                                     animation: 'doriSearchSpinRev 1.2s linear infinite'
                                 }} />
                                 <div style={{
                                     width: '12px',
                                     height: '12px',
                                     borderRadius: '50%',
-                                    background: 'linear-gradient(135deg, #f59e0b, #7c3aed)',
+                                    background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
                                     animation: 'doriSearchPulse 1.2s ease-in-out infinite',
-                                    boxShadow: '0 0 10px rgba(217, 119, 6, 0.4)'
+                                    boxShadow: '0 0 10px rgba(37, 99, 235, 0.4)'
                                 }} />
                             </div>
                             <div>
@@ -4001,8 +4001,8 @@ export default function DoriOrder({
                                     Querying cutting sheets, Dori purchase logs &amp; matching shades
                                 </div>
                             </div>
-                            <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#fef3c7' }}>
-                                <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #d97706, #7c3aed, transparent)', animation: 'doriSearchBar 1.4s infinite ease-in-out' }} />
+                            <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#dbeafe' }}>
+                                <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #1d4ed8, #3b82f6, transparent)', animation: 'doriSearchBar 1.4s infinite ease-in-out' }} />
                             </div>
                         </div>
                     )}
@@ -4274,18 +4274,18 @@ export default function DoriOrder({
                                 padding: '14px 16px',
                                 background: '#eff6ff',
                                 borderRadius: '13px',
-                                border: '1.5px solid #ddd6fe'
+                                border: '1.5px solid #bfdbfe'
                             }}>
                                 <label style={{
                                     fontSize: '12px',
                                     fontWeight: '700',
-                                    color: '#4c1d95',
+                                    color: '#1e3a8a',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '6px',
                                     marginBottom: '8px'
                                 }}>
-                                    <FiTruck size={14} color="#6b21a8" /> Supplier Name
+                                    <FiTruck size={14} color="#1d4ed8" /> Supplier Name
                                 </label>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6 }}>
                                     <input
@@ -4297,7 +4297,7 @@ export default function DoriOrder({
                                             width: '100%',
                                             padding: '9px 12px',
                                             borderRadius: '9px',
-                                            border: '1.5px solid #ddd6fe',
+                                            border: '1.5px solid #bfdbfe',
                                             fontSize: '13px',
                                             fontWeight: '600',
                                             outline: 'none',
@@ -4313,9 +4313,9 @@ export default function DoriOrder({
                                             style={{
                                                 padding: '6px 10px',
                                                 borderRadius: '8px',
-                                                border: '1.5px solid #ddd6fe',
-                                                background: '#f5f3ff',
-                                                color: '#581c87',
+                                                border: '1.5px solid #bfdbfe',
+                                                background: '#eff6ff',
+                                                color: '#1e40af',
                                                 fontWeight: '700',
                                                 fontSize: '11px',
                                                 cursor: 'pointer'
@@ -4353,22 +4353,22 @@ export default function DoriOrder({
                                 <div style={{
                                     margin: '0 0 16px 0',
                                     padding: '12px 18px',
-                                    background: 'linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%)',
-                                    border: '1px solid #ddd6fe',
+                                    background: 'linear-gradient(135deg, #eff6ff 0%, #eff6ff 100%)',
+                                    border: '1px solid #bfdbfe',
                                     borderRadius: '12px',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     flexWrap: 'wrap',
                                     gap: '12px',
-                                    boxShadow: '0 2px 8px rgba(88, 28, 135, 0.08)'
+                                    boxShadow: '0 2px 8px rgba(30, 64, 175, 0.08)'
                                 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                         <div style={{
                                             width: '36px',
                                             height: '36px',
                                             borderRadius: '50%',
-                                            background: '#581c87',
+                                            background: '#1e40af',
                                             color: '#fff',
                                             display: 'flex',
                                             alignItems: 'center',
@@ -4379,7 +4379,7 @@ export default function DoriOrder({
                                             ℹ
                                         </div>
                                         <div>
-                                            <div style={{ fontWeight: 700, color: '#4c1d95', fontSize: '0.95rem' }}>
+                                            <div style={{ fontWeight: 700, color: '#1e3a8a', fontSize: '0.95rem' }}>
                                                 Notice: Lot #{matrix.lotNumber} has {previousOrders.length} previous purchase order(s).
                                             </div>
                                             <div style={{ color: '#475569', fontSize: '0.85rem', marginTop: '2px' }}>
@@ -4392,14 +4392,14 @@ export default function DoriOrder({
                                         onClick={() => setShowPreviousOrderModal(true)}
                                         style={{
                                             padding: '7px 16px',
-                                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                                            background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
                                             color: '#ffffff',
                                             border: 'none',
                                             borderRadius: '8px',
                                             fontSize: '0.85rem',
                                             fontWeight: 600,
                                             cursor: 'pointer',
-                                            boxShadow: '0 2px 6px rgba(88, 28, 135, 0.25)',
+                                            boxShadow: '0 2px 6px rgba(30, 64, 175, 0.25)',
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '6px'
@@ -4427,9 +4427,9 @@ export default function DoriOrder({
                                                                 style={{
                                                                     padding: '2px 8px',
                                                                     borderRadius: '12px',
-                                                                    background: '#f5f3ff',
-                                                                    color: '#581c87',
-                                                                    border: '1px solid #ddd6fe',
+                                                                    background: '#eff6ff',
+                                                                    color: '#1e40af',
+                                                                    border: '1px solid #bfdbfe',
                                                                     fontSize: '0.75rem',
                                                                     fontWeight: 600,
                                                                     display: 'inline-flex',
@@ -4562,7 +4562,7 @@ export default function DoriOrder({
                                                 {selectedPlacements.map((placement) => (
                                                     <div key={placement} className="PlacementItem">
                                                         <div className="PlacementHeader">
-                                                            <FiTag style={{ color: '#8b5cf6' }} />
+                                                            <FiTag style={{ color: '#3b82f6' }} />
                                                             <span style={{ fontWeight: '600', color: '#1e293b' }}>{placement}</span>
                                                         </div>
                                                         <div className="PlacementContent">
@@ -5847,7 +5847,7 @@ export function DoriDashboard({
                 alignItems: 'center',
                 justifyContent: 'center',
                 padding: '60px 20px',
-                background: 'linear-gradient(180deg, #f8fafc 0%, #fffbeb 100%)',
+                background: 'linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%)',
                 minHeight: '65vh'
             }}>
                 <style>{`
@@ -5864,8 +5864,8 @@ export function DoriDashboard({
                     padding: '34px 28px',
                     borderRadius: '18px',
                     backgroundColor: '#ffffff',
-                    border: '1px solid #fde68a',
-                    boxShadow: '0 14px 36px rgba(217, 119, 6, 0.12)',
+                    border: '1px solid #bfdbfe',
+                    boxShadow: '0 14px 36px rgba(37, 99, 235, 0.12)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -5877,9 +5877,9 @@ export function DoriDashboard({
                             position: 'absolute',
                             inset: 0,
                             borderRadius: '50%',
-                            border: '4px solid #fef3c7',
-                            borderTopColor: '#d97706',
-                            borderRightColor: '#f59e0b',
+                            border: '4px solid #dbeafe',
+                            borderTopColor: '#1d4ed8',
+                            borderRightColor: '#3b82f6',
                             animation: 'doriLoadSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite'
                         }} />
                         <div style={{
@@ -5887,17 +5887,17 @@ export function DoriDashboard({
                             inset: '11px',
                             borderRadius: '50%',
                             border: '3px solid transparent',
-                            borderBottomColor: '#b45309',
-                            borderLeftColor: '#fbbf24',
+                            borderBottomColor: '#1e40af',
+                            borderLeftColor: '#60a5fa',
                             animation: 'doriLoadSpinRev 1.2s linear infinite'
                         }} />
                         <div style={{
                             width: '14px',
                             height: '14px',
                             borderRadius: '50%',
-                            background: 'linear-gradient(135deg, #f59e0b, #b45309)',
+                            background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
                             animation: 'doriLoadPulse 1.2s ease-in-out infinite',
-                            boxShadow: '0 0 10px rgba(217, 119, 6, 0.4)'
+                            boxShadow: '0 0 10px rgba(37, 99, 235, 0.4)'
                         }} />
                     </div>
                     <div>
@@ -5908,8 +5908,8 @@ export function DoriDashboard({
                             Syncing orders, gate entries &amp; material status
                         </div>
                     </div>
-                    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#fef3c7' }}>
-                        <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #d97706, #f59e0b, transparent)', animation: 'doriLoadBar 1.4s infinite ease-in-out' }} />
+                    <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '3px', backgroundColor: '#dbeafe' }}>
+                        <div style={{ width: '42%', height: '100%', background: 'linear-gradient(90deg, transparent, #1d4ed8, #3b82f6, transparent)', animation: 'doriLoadBar 1.4s infinite ease-in-out' }} />
                     </div>
                 </div>
             </div>
@@ -5921,16 +5921,16 @@ export function DoriDashboard({
             id: 'zip',
             label: 'Zip Purcharge Orders',
             subtitle: 'Manage and track all zipper material requirements',
-            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-            glow: 'rgba(88, 28, 135, 0.28)',
+            gradient: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+            glow: 'rgba(30, 64, 175, 0.28)',
             icon: <FiPackage />
         },
         {
             id: 'dori',
             label: 'Dori Purcharge Orders',
             subtitle: 'Manage and track all dori material requirements',
-            gradient: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
-            glow: 'rgba(88, 28, 135, 0.28)',
+            gradient: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+            glow: 'rgba(30, 64, 175, 0.28)',
             icon: <FiScissors />
         }
     ];
@@ -5970,20 +5970,20 @@ export function DoriDashboard({
                 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
                 .dashboard-card {
                     background: #ffffff;
-                    border: 1px solid #e9d5ff;
+                    border: 1px solid #bfdbfe;
                     border-radius: 16px;
                     padding: 20px 22px;
                     display: flex;
                     align-items: center;
                     gap: 18px;
-                    box-shadow: 0 4px 14px -2px rgba(88, 28, 135, 0.06), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
+                    box-shadow: 0 4px 14px -2px rgba(30, 64, 175, 0.06), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
                     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
                     position: relative;
                 }
                 .dashboard-card:hover {
                     transform: translateY(-3px);
-                    border-color: #c4b5fd;
-                    box-shadow: 0 12px 24px -4px rgba(88, 28, 135, 0.12), 0 4px 8px -2px rgba(59, 130, 246, 0.06);
+                    border-color: #93c5fd;
+                    box-shadow: 0 12px 24px -4px rgba(30, 64, 175, 0.12), 0 4px 8px -2px rgba(59, 130, 246, 0.06);
                 }
                 .dashboard-card-icon {
                     width: 50px;
@@ -5999,14 +5999,14 @@ export function DoriDashboard({
                 .filter-label {
                     font-size: 11px;
                     font-weight: 700;
-                    color: #4c1d95;
+                    color: #1e3a8a;
                     text-transform: uppercase;
                     letter-spacing: 0.06em;
                     margin-bottom: 6px;
                 }
                 .filter-select {
                     padding: 9px 12px;
-                    border: 1.5px solid #ddd6fe;
+                    border: 1.5px solid #bfdbfe;
                     border-radius: 10px;
                     background: #ffffff;
                     color: #1e1b4b;
@@ -6017,11 +6017,11 @@ export function DoriDashboard({
                     width: 100%;
                     box-sizing: border-box;
                     transition: all 0.2s;
-                    box-shadow: 0 1px 2px rgba(88, 28, 135, 0.03);
+                    box-shadow: 0 1px 2px rgba(30, 64, 175, 0.03);
                 }
                 .filter-select:focus {
-                    border-color: #6b21a8;
-                    box-shadow: 0 0 0 3px rgba(107, 33, 168, 0.14);
+                    border-color: #1d4ed8;
+                    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
                 }
                 .po-table {
                     width: 100%;
@@ -6030,7 +6030,7 @@ export function DoriDashboard({
                     text-align: left;
                 }
                 .po-table th {
-                    background: linear-gradient(180deg, #581c87 0%, #4c1d95 100%);
+                    background: linear-gradient(180deg, #1e40af 0%, #1e3a8a 100%);
                     padding: 13px 12px;
                     color: #ffffff;
                     font-weight: 700;
@@ -6042,7 +6042,7 @@ export function DoriDashboard({
                 }
                 .po-table td {
                     padding: 13px 12px;
-                    border-bottom: 1px solid #ede9fe;
+                    border-bottom: 1px solid #dbeafe;
                     vertical-align: middle;
                     color: #1e293b;
                     transition: background 0.15s;
@@ -6051,7 +6051,7 @@ export function DoriDashboard({
                     background: #fafcff;
                 }
                 .po-table tbody tr:hover td {
-                    background: #f5f3ff;
+                    background: #eff6ff;
                 }
                 .status-subtext {
                     font-size: 10px;
@@ -6072,11 +6072,11 @@ export function DoriDashboard({
             {/* ── Paper Box Header: Branding, Tabs & Quick Actions ── */}
             <div style={{
                 background: '#ffffff',
-                border: '1px solid #e9d5ff',
+                border: '1px solid #bfdbfe',
                 borderRadius: '18px',
                 padding: '22px 26px',
                 marginBottom: '22px',
-                boxShadow: '0 6px 24px -4px rgba(88, 28, 135, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
+                boxShadow: '0 6px 24px -4px rgba(30, 64, 175, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
                 position: 'relative',
                 overflow: 'hidden',
                 display: 'flex',
@@ -6090,7 +6090,7 @@ export function DoriDashboard({
                     left: 0,
                     right: 0,
                     height: '4px',
-                    background: 'linear-gradient(90deg, #4c1d95, #6b21a8, #7c3aed, #4c1d95)',
+                    background: 'linear-gradient(90deg, #1e3a8a, #1d4ed8, #2563eb, #1e3a8a)',
                     backgroundSize: '200% 100%'
                 }} />
 
@@ -6107,13 +6107,13 @@ export function DoriDashboard({
                             width: '46px',
                             height: '46px',
                             borderRadius: '13px',
-                            background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                            background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             color: '#ffffff',
                             fontSize: '22px',
-                            boxShadow: '0 6px 16px rgba(88, 28, 135, 0.30)',
+                            boxShadow: '0 6px 16px rgba(30, 64, 175, 0.30)',
                             flexShrink: 0
                         }}>
                             <FiScissors />
@@ -6147,7 +6147,7 @@ export function DoriDashboard({
                         padding: '5px',
                         background: '#eff6ff',
                         borderRadius: '12px',
-                        border: '1px solid #ddd6fe',
+                        border: '1px solid #bfdbfe',
                         flexShrink: 0
                     }}>
                         {displayTabs.map(tab => {
@@ -6167,7 +6167,7 @@ export function DoriDashboard({
                                         cursor: 'pointer',
                                         transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                         background: isActive ? tab.gradient : 'transparent',
-                                        color: isActive ? '#ffffff' : '#4c1d95',
+                                        color: isActive ? '#ffffff' : '#1e3a8a',
                                         fontWeight: isActive ? '700' : '600',
                                         fontSize: '13px',
                                         letterSpacing: '0.2px',
@@ -6185,7 +6185,7 @@ export function DoriDashboard({
                 </div>
 
                 {/* Soft Divider */}
-                <div style={{ height: '1px', background: '#ede9fe', width: '100%' }} />
+                <div style={{ height: '1px', background: '#dbeafe', width: '100%' }} />
 
                 {/* Bottom Row: Actions Bar */}
                 <div style={{
@@ -6200,7 +6200,7 @@ export function DoriDashboard({
                             onClick={onCompileNewPO}
                             className="BaseBtn PrimaryBtn"
                             style={{
-                                background: 'linear-gradient(135deg, #581c87 0%, #6b21a8 100%)',
+                                background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
                                 color: '#ffffff',
                                 fontWeight: '700',
                                 fontSize: '13px',
@@ -6211,7 +6211,7 @@ export function DoriDashboard({
                                 alignItems: 'center',
                                 gap: '8px',
                                 cursor: 'pointer',
-                                boxShadow: '0 4px 14px rgba(88, 28, 135, 0.30)',
+                                boxShadow: '0 4px 14px rgba(30, 64, 175, 0.30)',
                                 transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
                             }}
                         >
@@ -6223,29 +6223,29 @@ export function DoriDashboard({
                             gap: '8px',
                             padding: '8px 14px',
                             borderRadius: '10px',
-                            background: '#f5f3ff',
-                            border: '1.5px solid #ddd6fe',
-                            color: '#4c1d95',
+                            background: '#eff6ff',
+                            border: '1.5px solid #bfdbfe',
+                            color: '#1e3a8a',
                             fontSize: '12.5px',
                             fontWeight: '700'
                         }}>
                             <span style={{ color: '#64748b', fontWeight: '600', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
                                 Next Dori PO No:
                             </span>
-                            <span style={{ fontFamily: 'monospace', fontSize: '13.5px', fontWeight: '800', color: '#581c87' }}>
+                            <span style={{ fontFamily: 'monospace', fontSize: '13.5px', fontWeight: '800', color: '#1e40af' }}>
                                 {nextPoPreview || fallbackNextDooriPo}
                             </span>
                         </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #ddd6fe', background: '#f5f3ff', color: '#581c87', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(88, 28, 135, 0.07)' }}>
+                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1e40af', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(30, 64, 175, 0.07)' }}>
                             <FiPrinter size={15} /> PDF Report
                         </button>
                         <button onClick={downloadCSV} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(37, 99, 235, 0.07)' }}>
                             <FiDownload size={15} /> Excel/CSV
                         </button>
-                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #e2e8f0', background: '#ffffff', color: '#4c1d95', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)' }}>
+                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #e2e8f0', background: '#ffffff', color: '#1e3a8a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)' }}>
                             <FiRefreshCw size={14} /> Refresh
                         </button>
                     </div>
@@ -6255,7 +6255,7 @@ export function DoriDashboard({
             {/* Stats Cards */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '22px' }}>
                 <div className="dashboard-card">
-                    <div className="dashboard-card-icon" style={{ background: '#f3e8ff', color: '#581c87', border: '1px solid #ddd6fe' }}><FiPackage /></div>
+                    <div className="dashboard-card-icon" style={{ background: '#f3e8ff', color: '#1e40af', border: '1px solid #bfdbfe' }}><FiPackage /></div>
                     <div>
                         <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.total}</div>
                         <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Total Orders</div>
@@ -6276,7 +6276,7 @@ export function DoriDashboard({
                     </div>
                 </div>
                 <div className="dashboard-card">
-                    <div className="dashboard-card-icon" style={{ background: '#f5f3ff', color: '#6b21a8', border: '1px solid #e9d5ff' }}><FiUser /></div>
+                    <div className="dashboard-card-icon" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}><FiUser /></div>
                     <div>
                         <div style={{ fontSize: '26px', fontWeight: '800', color: '#1e1b4b', fontFamily: "'Outfit', 'Inter', sans-serif" }}>{stats.supplierEntryCount}</div>
                         <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>Supplier Entry</div>
@@ -6285,10 +6285,10 @@ export function DoriDashboard({
             </div>
 
             {/* Filter Panel */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '16px', padding: '18px 20px', marginBottom: '20px', boxShadow: '0 4px 14px -2px rgba(88, 28, 135, 0.05)' }}>
+            <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: '16px', padding: '18px 20px', marginBottom: '20px', boxShadow: '0 4px 14px -2px rgba(30, 64, 175, 0.05)' }}>
                 {/* Search */}
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginBottom: '16px' }}>
-                    <FiSearch style={{ position: 'absolute', left: '14px', color: '#6b21a8', fontSize: '16px' }} />
+                    <FiSearch style={{ position: 'absolute', left: '14px', color: '#1d4ed8', fontSize: '16px' }} />
                     <input
                         type="text"
                         placeholder="Search across all orders by lot, style, supervisor..."
@@ -6297,7 +6297,7 @@ export function DoriDashboard({
                         style={{
                             width: '100%',
                             padding: '10px 14px 10px 40px',
-                            border: '1.5px solid #ddd6fe',
+                            border: '1.5px solid #bfdbfe',
                             borderRadius: '10px',
                             background: '#fafaff',
                             color: '#1e1b4b',
@@ -6358,10 +6358,10 @@ export function DoriDashboard({
                             style={{
                                 width: '100%',
                                 padding: '8px 12px',
-                                border: '1.5px solid #ddd6fe',
+                                border: '1.5px solid #bfdbfe',
                                 borderRadius: '10px',
-                                background: '#f5f3ff',
-                                color: '#581c87',
+                                background: '#eff6ff',
+                                color: '#1e40af',
                                 fontWeight: '700',
                                 cursor: 'pointer',
                                 fontSize: '13px',
@@ -6377,7 +6377,7 @@ export function DoriDashboard({
             </div>
 
             {/* Table Area */}
-            <div style={{ background: '#ffffff', border: '1px solid #e9d5ff', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 6px 20px -4px rgba(88, 28, 135, 0.07)' }}>
+            <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 6px 20px -4px rgba(30, 64, 175, 0.07)' }}>
                 <div style={{ overflowX: 'auto' }}>
                     <table className="po-table">
                         <thead>
@@ -6430,16 +6430,16 @@ export function DoriDashboard({
                                                         ? (po.version === 1 ? '#eff6ff' : '#f3e8ff')
                                                         : '#f8fafc',
                                                     color: isMultiVersion
-                                                        ? (po.version === 1 ? '#1d4ed8' : '#581c87')
+                                                        ? (po.version === 1 ? '#1d4ed8' : '#1e40af')
                                                         : '#64748b',
-                                                    border: `1px solid ${isMultiVersion ? (po.version === 1 ? '#bfdbfe' : '#ddd6fe') : '#e2e8f0'}`
+                                                    border: `1px solid ${isMultiVersion ? (po.version === 1 ? '#bfdbfe' : '#bfdbfe') : '#e2e8f0'}`
                                                 }}>
                                                     V{po.version}
                                                 </span>
                                             </td>
                                             <td style={{ whiteSpace: 'nowrap' }}>
                                                 {po.poNumber
-                                                    ? <span style={{ display: 'inline-block', whiteSpace: 'nowrap', background: '#f5f3ff', color: '#4c1d95', border: '1px solid #ddd6fe', padding: '4px 9px', borderRadius: '7px', fontFamily: 'monospace', fontWeight: '700', fontSize: '11.5px' }}>{po.poNumber}</span>
+                                                    ? <span style={{ display: 'inline-block', whiteSpace: 'nowrap', background: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe', padding: '4px 9px', borderRadius: '7px', fontFamily: 'monospace', fontWeight: '700', fontSize: '11.5px' }}>{po.poNumber}</span>
                                                     : <span style={{ color: '#94a3b8', fontSize: '11px' }}>—</span>
                                                 }
                                             </td>
@@ -6529,19 +6529,19 @@ export function DoriDashboard({
                                                         gap: '5px',
                                                         padding: '5px 11px',
                                                         borderRadius: '7px',
-                                                        border: '1px solid #ddd6fe',
-                                                        background: downloadingPoId === po.id ? '#f1f5f9' : '#f5f3ff',
-                                                        color: '#581c87',
+                                                        border: '1px solid #bfdbfe',
+                                                        background: downloadingPoId === po.id ? '#f1f5f9' : '#eff6ff',
+                                                        color: '#1e40af',
                                                         fontSize: '11px',
                                                         fontWeight: '700',
                                                         cursor: downloadingPoId === po.id ? 'wait' : 'pointer',
                                                         transition: 'all 0.15s',
-                                                        boxShadow: '0 1px 2px rgba(88, 28, 135, 0.06)',
+                                                        boxShadow: '0 1px 2px rgba(30, 64, 175, 0.06)',
                                                         whiteSpace: 'nowrap'
                                                     }}
                                                 >
                                                     {downloadingPoId === po.id ? (
-                                                        <div style={{ width: '11px', height: '11px', border: '2px solid #ddd6fe', borderTopColor: '#581c87', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                                                        <div style={{ width: '11px', height: '11px', border: '2px solid #bfdbfe', borderTopColor: '#1e40af', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                                                     ) : (
                                                         <FiDownload style={{ fontSize: '12px' }} />
                                                     )}
@@ -6649,7 +6649,7 @@ const calculateAging = (issueDateStr, gateDateStr, matDateStr, supDateStr) => {
     } else if (diffDays <= 5) {
         color = '#0d9488';
     } else if (diffDays <= 10) {
-        color = '#8b5cf6';
+        color = '#3b82f6';
     } else {
         color = '#ef4444';
     }

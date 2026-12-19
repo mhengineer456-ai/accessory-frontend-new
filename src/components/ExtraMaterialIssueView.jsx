@@ -1035,6 +1035,7 @@ export default function ExtraMaterialIssueView({
   // Main UI states
   const [selectedDesignId, setSelectedDesignId] = useState('');
   const [searchLotQuery, setSearchLotQuery] = useState('');
+  const [showWithBomLotDropdown, setShowWithBomLotDropdown] = useState(false);
   const [pieces, setPieces] = useState(100);
   const [isLoadingPieces, setIsLoadingPieces] = useState(false);
   const [bomMappings, setBomMappings] = useState([]);
@@ -4572,235 +4573,251 @@ export default function ExtraMaterialIssueView({
 
           {issueMethod === 'with_bom' ? (
             <div style={{
-              display: 'grid',
-              gridTemplateColumns: '280px minmax(0, 1fr)',
+              display: 'flex',
+              flexDirection: 'column',
               gap: '16px',
-              alignItems: 'start',
               width: '100%',
               minWidth: 0
             }}>
           
-          {/* Left Column: Approved Lots Browser with Search Bar */}
+          {/* Top Selective Search Bar for Issued Lots (Full-Width, matching Without BOM flow) */}
           <div style={{
-            backgroundColor: 'var(--bg-secondary, #f8fafc)',
-            borderRadius: '12px',
-            border: '1.5px solid var(--border-color, #cbd5e1)',
-            padding: '14px',
+            backgroundColor: '#ffffff',
+            borderRadius: '14px',
+            border: '1.5px solid #bfdbfe',
+            padding: '16px 18px',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
-            maxHeight: 'calc(100vh - 120px)',
-            position: 'sticky',
-            top: '12px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.03)'
+            boxShadow: '0 4px 16px rgba(37, 99, 235, 0.06)',
+            position: 'relative',
+            zIndex: 20
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <CheckCircle size={16} style={{ color: '#10b981' }} />
-                <h3 style={{ margin: 0, fontSize: '13.5px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                  Issued Lots ({filteredDesigns.length})
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CheckCircle size={17} style={{ color: '#2563eb' }} />
+                <h3 style={{ margin: 0, fontSize: '14.5px', fontWeight: '800', color: '#1e3a8a' }}>
+                  Select Issued Production Lot
                 </h3>
+                <span style={{ fontSize: '11px', color: '#1d4ed8', fontWeight: '700', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '2px 9px', borderRadius: '999px' }}>
+                  {filteredDesigns.length} of {alreadyIssuedDesigns.length} Issued Lots
+                </span>
               </div>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '700', backgroundColor: '#e2e8f0', padding: '2px 8px', borderRadius: '10px' }}>
-                Total: {alreadyIssuedDesigns.length}
-              </span>
+              {selectedDesign && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDesignId('');
+                    setSearchLotQuery('');
+                    setShowWithBomLotDropdown(true);
+                  }}
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    color: '#1d4ed8',
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '7px',
+                    padding: '4px 10px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Change Lot
+                </button>
+              )}
             </div>
 
-            {/* Search Approved & Issued Lots */}
             <div style={{ position: 'relative', width: '100%' }}>
-              <Search size={15} style={{
+              <Search size={16} style={{
                 position: 'absolute',
-                left: '10px',
+                left: '12px',
                 top: '50%',
                 transform: 'translateY(-50%)',
-                color: 'var(--text-muted)'
+                color: '#2563eb'
               }} />
               <input
                 type="text"
-                placeholder="Search Issued Lot, Brand, Style..."
+                placeholder={selectedDesign ? `Selected: Lot ${selectedDesign.id}${selectedDesign.brand ? ` (${selectedDesign.brand})` : ''} — Type here to search another lot...` : "Search & choose Issued Lot # (e.g. 12091, Brand, Style, Fabric)..."}
                 value={searchLotQuery}
-                onChange={(e) => setSearchLotQuery(e.target.value)}
+                onFocus={() => setShowWithBomLotDropdown(true)}
+                onChange={(e) => {
+                  setSearchLotQuery(e.target.value);
+                  setShowWithBomLotDropdown(true);
+                }}
                 className="form-input"
                 style={{
                   width: '100%',
-                  height: '38px',
-                  paddingLeft: '32px',
-                  paddingRight: '28px',
-                  fontSize: '12.5px',
+                  height: '42px',
+                  paddingLeft: '36px',
+                  paddingRight: '110px',
+                  fontSize: '13.5px',
                   fontWeight: '600',
                   boxSizing: 'border-box',
-                  borderRadius: '8px',
-                  border: '1.5px solid #cbd5e1'
+                  borderRadius: '10px',
+                  border: '1.5px solid #93c5fd',
+                  backgroundColor: '#f8fbff'
                 }}
               />
-              {searchLotQuery && (
+              <div style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {searchLotQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchLotQuery('');
+                      setShowWithBomLotDropdown(true);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                      fontSize: '16px',
+                      padding: '0 4px'
+                    }}
+                    title="Clear search"
+                  >
+                    &times;
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSearchLotQuery('')}
+                  onClick={() => setShowWithBomLotDropdown(prev => !prev)}
                   style={{
-                    position: 'absolute',
-                    right: '8px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    fontSize: '14px'
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    color: '#1e40af',
+                    background: '#dbeafe',
+                    border: '1px solid #93c5fd',
+                    borderRadius: '7px',
+                    padding: '5px 10px',
+                    cursor: 'pointer'
                   }}
                 >
-                  &times;
+                  {showWithBomLotDropdown ? 'Hide List ▲' : 'Browse Lots ▼'}
                 </button>
+              </div>
+
+              {showWithBomLotDropdown && (
+                <div style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  left: 0,
+                  right: 0,
+                  maxHeight: '320px',
+                  overflowY: 'auto',
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #93c5fd',
+                  borderRadius: '12px',
+                  boxShadow: '0 14px 32px rgba(30, 64, 175, 0.14)',
+                  padding: '8px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))',
+                  gap: '8px',
+                  zIndex: 50
+                }}>
+                  {filteredDesigns.length === 0 ? (
+                    <div style={{
+                      gridColumn: '1 / -1',
+                      padding: '20px 12px',
+                      textAlign: 'center',
+                      color: 'var(--text-muted)',
+                      fontSize: '12.5px'
+                    }}>
+                      {alreadyIssuedDesigns.length === 0
+                        ? 'No issued lots found. Complete initial material issue first.'
+                        : 'No issued lots match your search.'}
+                    </div>
+                  ) : (
+                    filteredDesigns.map(d => {
+                      const isSelected = String(d.id) === String(selectedDesignId);
+                      const bomCount = d.bom ? d.bom.filter(b => String(b.status).toLowerCase() === 'yes').length : 0;
+                      return (
+                        <div
+                          key={d.id}
+                          onClick={() => {
+                            setSelectedDesignId(d.id);
+                            setSearchLotQuery('');
+                            setShowWithBomLotDropdown(false);
+                          }}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            border: isSelected ? '2px solid #2563eb' : '1px solid #dbeafe',
+                            backgroundColor: isSelected ? '#eff6ff' : '#ffffff',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '4px'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: '900', fontSize: '13px', color: isSelected ? '#1d4ed8' : '#0f172a' }}>
+                                Lot {d.id}
+                              </span>
+                              {d.lotNo2 && (
+                                <span style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#eff6ff', color: '#1d4ed8', borderRadius: '4px', fontWeight: '800' }}>
+                                  MH: {d.lotNo2}
+                                </span>
+                              )}
+                            </div>
+                            <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 7px', borderRadius: '6px', backgroundColor: '#dbeafe', color: '#1e40af', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                              <CheckCircle size={10} /> Issued
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontWeight: '600' }}>
+                              {d.brand || 'No Brand'} • {d.category}
+                            </span>
+                            <span style={{ fontWeight: '800', fontSize: '10.5px', color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '2px 6px', borderRadius: '6px', flexShrink: 0 }}>
+                              {bomCount} BOM
+                            </span>
+                          </div>
+                          {d.fabricType && (
+                            <div style={{ fontSize: '10.5px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              Fabric: <strong>{d.fabricType}</strong>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               )}
             </div>
 
             {previouslyIssuedForCurrentLot && (
               <div style={{
-                fontSize: '11px',
-                color: '#b45309',
+                fontSize: '11.5px',
+                color: '#1e40af',
                 fontWeight: '700',
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                borderRadius: '6px',
-                padding: '4px 8px',
-                display: 'flex',
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '8px',
+                padding: '6px 10px',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '5px'
+                gap: '6px',
+                alignSelf: 'flex-start'
               }}>
                 <span>📦</span>
                 <span>{previouslyIssuedForCurrentLot.materials.length} item(s) already issued ({previouslyIssuedForCurrentLot.totalChallans} challans)</span>
               </div>
             )}
-
-            {/* Lots List */}
-            <div style={{
-              overflowY: 'auto',
-              maxHeight: 'calc(100vh - 270px)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              paddingRight: '2px'
-            }}>
-              {filteredDesigns.length === 0 ? (
-                <div style={{
-                  padding: '24px 12px',
-                  textAlign: 'center',
-                  color: 'var(--text-muted)',
-                  fontSize: '12px',
-                  backgroundColor: 'var(--bg-primary)',
-                  borderRadius: '8px',
-                  border: '1.5px dashed var(--border-color)',
-                  lineHeight: 1.5
-                }}>
-                  {alreadyIssuedDesigns.length === 0 ? (
-                    <>
-                      <AlertTriangle size={24} style={{ color: '#f59e0b', margin: '0 auto 8px auto', display: 'block' }} />
-                      <strong style={{ display: 'block', color: 'var(--text-main)', marginBottom: '4px' }}>No Issued Lots Found</strong>
-                      Extra material issue is only available for lots where initial material issue has already been completed in <strong>Material Issue</strong>.
-                    </>
-                  ) : (
-                    'No issued lots match your search.'
-                  )}
-                </div>
-              ) : (
-                filteredDesigns.map(d => {
-                  const isSelected = String(d.id) === String(selectedDesignId);
-                  const bomCount = d.bom ? d.bom.filter(b => String(b.status).toLowerCase() === 'yes').length : 0;
-                  
-                  return (
-                    <div
-                      key={d.id}
-                      onClick={() => setSelectedDesignId(d.id)}
-                      style={{
-                        padding: '11px 13px',
-                        borderRadius: '10px',
-                        border: isSelected ? '2px solid #3b82f6' : '1.5px solid var(--border-color, #cbd5e1)',
-                        backgroundColor: isSelected ? '#eff6ff' : 'var(--bg-primary, #ffffff)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        boxShadow: isSelected ? '0 4px 12px rgba(59, 130, 246, 0.12)' : '0 2px 4px rgba(0,0,0,0.02)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '4px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{
-                            fontWeight: '900',
-                            fontSize: '13px',
-                            color: isSelected ? '#1d4ed8' : 'var(--text-main, #0f172a)'
-                          }}>
-                            Lot {d.id}
-                          </span>
-                          {d.lotNo2 && (
-                            <span style={{
-                              fontSize: '10px',
-                              padding: '2px 6px',
-                              backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                              color: '#4f46e5',
-                              borderRadius: '4px',
-                              fontWeight: '800'
-                            }}>
-                              MH: {d.lotNo2}
-                            </span>
-                          )}
-                        </div>
-                        <span style={{
-                          fontSize: '10px',
-                          fontWeight: '800',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          backgroundColor: '#d1fae5',
-                          color: '#065f46',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '3px'
-                        }}>
-                          <CheckCircle size={11} /> Issued
-                        </span>
-                      </div>
-
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted, #64748b)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontWeight: '600' }}>
-                          {d.brand || 'No Brand'} • {d.category}
-                        </span>
-                        <span style={{
-                          fontWeight: '800',
-                          fontSize: '11px',
-                          color: '#4f46e5',
-                          backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                          padding: '2px 7px',
-                          borderRadius: '6px',
-                          flexShrink: 0
-                        }}>
-                          {bomCount} BOM
-                        </span>
-                      </div>
-
-                      {d.fabricType && (
-                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          Fabric: <strong>{d.fabricType}</strong>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
           </div>
 
-          {/* Right Column: Selected Lot Header & BOM Components Table */}
+          {/* Full-Width Selected Lot Header & BOM Components Table */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, width: '100%', overflow: 'hidden' }}>
             
             {!selectedDesign ? (
               <div style={{
-                backgroundColor: 'var(--bg-secondary, #f8fafc)',
+                backgroundColor: '#f8fbff',
                 borderRadius: '12px',
-                border: '1.5px dashed var(--border-color, #cbd5e1)',
+                border: '1.5px dashed #93c5fd',
                 padding: '48px 24px',
                 textAlign: 'center',
-                color: 'var(--text-muted, #64748b)',
+                color: '#64748b',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -4810,19 +4827,19 @@ export default function ExtraMaterialIssueView({
                   width: '54px',
                   height: '54px',
                   borderRadius: '50%',
-                  backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                  backgroundColor: '#dbeafe',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#6366f1'
+                  color: '#2563eb'
                 }}>
                   <Layers size={28} />
                 </div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: 'var(--text-main)' }}>
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#1e3a8a' }}>
                   No Lot Selected
                 </h3>
-                <p style={{ margin: 0, fontSize: '13px', maxWidth: '420px', lineHeight: '1.5' }}>
-                  Please select an already-issued production lot from the left sidebar to view BOM components and generate extra material requisitions.
+                <p style={{ margin: 0, fontSize: '13px', maxWidth: '460px', lineHeight: '1.5' }}>
+                  Search and choose an already-issued production lot from the selective search bar above to autofill lot details and view mapped BOM components.
                 </p>
                 <button
                   type="button"
@@ -5239,10 +5256,10 @@ export default function ExtraMaterialIssueView({
                     boxSizing: 'border-box',
                     WebkitOverflowScrolling: 'touch'
                   }}>
-                    <table style={{ width: '100%', minWidth: '1080px', borderCollapse: 'collapse', fontSize: '12px', backgroundColor: '#ffffff' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', backgroundColor: '#ffffff' }}>
                       <thead>
-                        <tr style={{ backgroundColor: '#1e293b', color: '#ffffff', textAlign: 'left' }}>
-                          <th style={{ width: '36px', minWidth: '36px', padding: '11px 6px', textAlign: 'center' }}>
+                        <tr style={{ backgroundColor: '#1e3a8a', color: '#ffffff', textAlign: 'left' }}>
+                          <th style={{ width: '32px', padding: '10px 4px', textAlign: 'center' }}>
                             <input
                               type="checkbox"
                               checked={displayedBomMappings.length > 0 && displayedBomMappings.every(m => m.selectedForExtra)}
@@ -5251,18 +5268,18 @@ export default function ExtraMaterialIssueView({
                                 const displayedIds = new Set(displayedBomMappings.map(m => m.id));
                                 setBomMappings(prev => prev.map(m => displayedIds.has(m.id) ? { ...m, selectedForExtra: checked } : m));
                               }}
-                              style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#6366f1' }}
+                              style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#2563eb' }}
                               title="Select All"
                             />
                           </th>
-                          <th style={{ width: '160px', minWidth: '160px', padding: '11px 10px', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>BOM Component</th>
-                          <th style={{ minWidth: '280px', padding: '11px 10px', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Assigned Inventory Item Map</th>
-                          <th style={{ width: '115px', minWidth: '115px', padding: '11px 8px', textAlign: 'center', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>Stock</th>
-                          <th style={{ width: '100px', minWidth: '100px', padding: '11px 8px', textAlign: 'center', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Prev Issued</th>
-                          <th style={{ width: '105px', minWidth: '105px', padding: '11px 8px', textAlign: 'center', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Multiplier</th>
-                          <th style={{ width: '150px', minWidth: '150px', padding: '11px 8px', textAlign: 'center', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Extra Qty</th>
-                          <th style={{ width: '180px', minWidth: '180px', padding: '11px 10px', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Reason / Remarks</th>
-                          <th style={{ width: '90px', minWidth: '90px', padding: '11px 8px', textAlign: 'center', fontWeight: '800', fontSize: '12px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Action</th>
+                          <th style={{ width: '125px', padding: '10px 6px', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>BOM Component</th>
+                          <th style={{ padding: '10px 6px', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Assigned Inventory Item Map</th>
+                          <th style={{ width: '90px', padding: '10px 6px', textAlign: 'center', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>Stock</th>
+                          <th style={{ width: '74px', padding: '10px 6px', textAlign: 'center', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Prev Issued</th>
+                          <th style={{ width: '82px', padding: '10px 6px', textAlign: 'center', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Multiplier</th>
+                          <th style={{ width: '126px', padding: '10px 6px', textAlign: 'center', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Extra Qty</th>
+                          <th style={{ width: '140px', padding: '10px 6px', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Reason / Remarks</th>
+                          <th style={{ width: '74px', padding: '10px 6px', textAlign: 'center', fontWeight: '800', fontSize: '11px', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Action</th>
                         </tr>
                       </thead>
                       <tbody>
