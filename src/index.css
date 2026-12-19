@@ -158,11 +158,23 @@ body.dark-theme .without-bom-container textarea::placeholder {
 }
 
 body.dark-theme .without-bom-container .panel,
+body.dark-theme .rgp-dark-root .rgp-summary-card,
+body.dark-theme .rgp-dark-root [style*="background-color: white"],
+body.dark-theme .rgp-dark-root [style*="background: white"],
 body.dark-theme .rgp-dark-root [style*="background-color: rgb(255, 255, 255)"],
 body.dark-theme .rgp-dark-root [style*="background: rgb(255, 255, 255)"],
 body.dark-theme .rgp-dark-root [style*="background-color: rgb(248, 250, 252)"],
+body.dark-theme .rgp-dark-root [style*="background: rgb(248, 250, 252)"],
 body.dark-theme .rgp-dark-root [style*="background-color: rgb(250, 248, 255)"],
+body.dark-theme .rgp-dark-root [style*="background: rgb(250, 248, 255)"],
 body.dark-theme .rgp-dark-root [style*="background-color: rgb(245, 243, 255)"],
+body.dark-theme .rgp-dark-root [style*="background: rgb(245, 243, 255)"],
+body.dark-theme .rgp-dark-root [style*="background-color: rgb(246, 243, 238)"],
+body.dark-theme .rgp-dark-root [style*="background: rgb(246, 243, 238)"],
+body.dark-theme .rgp-dark-root [style*="background-color: rgb(241, 245, 249)"],
+body.dark-theme .rgp-dark-root [style*="background-color: rgb(238, 242, 255)"],
+body.dark-theme .rgp-dark-root [style*="linear-gradient(180deg, rgb(255, 255, 255)"],
+body.dark-theme .rgp-dark-root [style*="linear-gradient(135deg, rgb(245, 243, 255)"],
 body.dark-theme .without-bom-container [style*="background-color: rgb(255, 255, 255)"],
 body.dark-theme .without-bom-container [style*="background: rgb(255, 255, 255)"],
 body.dark-theme .without-bom-container [style*="background-color: rgb(248, 250, 252)"],
@@ -173,6 +185,101 @@ body.dark-theme .without-bom-container [style*="background: rgb(241, 245, 249)"]
   background-color: #081419 !important;
   border-color: rgba(45, 212, 191, 0.20) !important;
   color: #f8fafc !important;
+}
+
+body.dark-theme .rgp-dark-root button[style*="color: rgb(76, 29, 149)"],
+body.dark-theme .rgp-dark-root button[style*="color: rgb(88, 28, 135)"] {
+  color: #e2e8f0 !important;
+}
+
+body.dark-theme .rgp-dark-root label,
+body.dark-theme .rgp-dark-root [style*="color: rgb(76, 29, 149)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(91, 33, 182)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(15, 43, 61)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(15, 23, 42)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(30, 41, 59)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(51, 65, 85)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(71, 85, 105)"] {
+  color: #e2e8f0 !important;
+}
+
+body.dark-theme .rgp-dark-root [style*="color: rgb(109, 40, 217)"],
+body.dark-theme .rgp-dark-root [style*="color: rgb(79, 70, 229)"] {
+  color: #c4b5fd !important;
+}
+
+/* Zip & Dori Purchase Orders Dashboard (.dashboard-container & .Wrap) Dark Theme */
+body.dark-theme .dashboard-container,
+body.dark-theme .Wrap {
+  background-color: transparent !important;
+  color: #f8fafc !important;
+}
+
+body.dark-theme .dashboard-container h1,
+body.dark-theme .dashboard-container h2,
+body.dark-theme .dashboard-container h3,
+body.dark-theme .Wrap h1,
+body.dark-theme .Wrap h2,
+body.dark-theme .Wrap h3 {
+  color: #f8fafc !important;
+}
+
+body.dark-theme .dashboard-container .dashboard-card,
+body.dark-theme .dashboard-container [style*="background: rgb(255, 255, 255)"],
+body.dark-theme .dashboard-container [style*="background-color: rgb(255, 255, 255)"],
+body.dark-theme .dashboard-container [style*="background: rgb(248, 250, 252)"],
+body.dark-theme .dashboard-container [style*="background-color: rgb(248, 250, 252)"],
+body.dark-theme .dashboard-container [style*="background: rgb(239, 246, 255)"],
+body.dark-theme .dashboard-container [style*="background-color: rgb(239, 246, 255)"],
+body.dark-theme .dashboard-container [style*="background: rgb(245, 243, 255)"],
+body.dark-theme .dashboard-container [style*="background-color: rgb(245, 243, 255)"],
+body.dark-theme .Wrap [style*="background: rgb(255, 255, 255)"],
+body.dark-theme .Wrap [style*="background-color: rgb(255, 255, 255)"],
+body.dark-theme .Wrap .InfoPanel,
+body.dark-theme .Wrap .LotCard,
+body.dark-theme .Wrap .SearchBox {
+  background: #081419 !important;
+  background-color: #081419 !important;
+  border-color: rgba(45, 212, 191, 0.22) !important;
+  color: #f8fafc !important;
+}
+
+body.dark-theme .dashboard-container .filter-label,
+body.dark-theme .dashboard-container [style*="color: rgb(76, 29, 149)"],
+body.dark-theme .dashboard-container [style*="color: rgb(30, 27, 75)"],
+body.dark-theme .dashboard-container [style*="color: rgb(15, 23, 42)"],
+body.dark-theme .dashboard-container [style*="color: rgb(30, 41, 59)"],
+body.dark-theme .Wrap [style*="color: rgb(30, 27, 75)"],
+body.dark-theme .Wrap [style*="color: rgb(15, 23, 42)"] {
+  color: #e2e8f0 !important;
+}
+
+body.dark-theme .dashboard-container .filter-select,
+body.dark-theme .dashboard-container input,
+body.dark-theme .dashboard-container select,
+body.dark-theme .Wrap input,
+body.dark-theme .Wrap select {
+  background-color: #0b1d24 !important;
+  color: #f8fafc !important;
+  border-color: rgba(45, 212, 191, 0.28) !important;
+}
+
+body.dark-theme .dashboard-container .po-table tbody tr td {
+  background: #071217 !important;
+  color: #e2e8f0 !important;
+  border-bottom-color: rgba(45, 212, 191, 0.12) !important;
+}
+
+body.dark-theme .dashboard-container .po-table tbody tr:nth-child(even) td {
+  background: #0a181e !important;
+}
+
+body.dark-theme .dashboard-container .po-table tbody tr:hover td {
+  background: #0f252e !important;
+}
+
+body.dark-theme .dashboard-container .status-subtext {
+  color: #94a3b8 !important;
 }
 
 body.dark-theme .without-bom-container table thead tr {

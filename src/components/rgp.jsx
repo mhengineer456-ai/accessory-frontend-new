@@ -2565,7 +2565,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         )}
       </div>
 
-      <div style={{
+      <div className="rgp-summary-card" style={{
         ...styles.designSummaryCard,
         background: 'linear-gradient(180deg, #ffffff 0%, #f8f7ff 100%)',
         border: '1.5px solid #e0e7ff',

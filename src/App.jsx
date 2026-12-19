@@ -571,9 +571,7 @@ export default function App() {
   const [defaultTax, setDefaultTax] = useState(() => {
     return Number(localStorage.getItem('gpdms_tax') || '18');
   });
-  const [isDarkTheme, setIsDarkTheme] = useState(() => {
-    return localStorage.getItem('gpdms_darktheme') === 'true';
-  });
+  const [isDarkTheme, setIsDarkTheme] = useState(false); // Light mode by default
   const [allowMaterialPhotoEdit, setAllowMaterialPhotoEdit] = useState(true);
   const [allowWarehouseAddRack, setAllowWarehouseAddRack] = useState(() => {
     const saved = localStorage.getItem('gpdms_allow_warehouse_add_rack');
@@ -644,7 +642,7 @@ export default function App() {
     localStorage.setItem('gpdms_tax', defaultTax.toString());
   }, [defaultTax]);
   useEffect(() => {
-    localStorage.setItem('gpdms_darktheme', isDarkTheme.toString());
+    localStorage.removeItem('gpdms_darktheme');
     if (isDarkTheme) {
       document.body.classList.add('dark-theme');
     } else {
