@@ -956,6 +956,39 @@ export default function ConeItemCodeView({ currentUser }) {
       minHeight: '100vh',
       color: 'var(--text-main, #0f172a)'
     }}>
+      <style>{`
+        body.dark-theme .yarn-tablet-container {
+          --card-bg: #111a2b;
+          --bg-primary: #111a2b;
+          --bg-secondary: #1e293b;
+          --border-color: #334155;
+          --text-main: #f1f5f9;
+          --text-muted: #94a3b8;
+        }
+        body.dark-theme .yarn-tablet-container .yarn-tablet-header {
+          background: linear-gradient(135deg, rgba(30, 58, 138, 0.35) 0%, rgba(17, 26, 43, 0.95) 100%) !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .yarn-tablet-container .yarn-header-title {
+          color: #f1f5f9 !important;
+        }
+        body.dark-theme .yarn-tablet-container input,
+        body.dark-theme .yarn-tablet-container select,
+        body.dark-theme .yarn-tablet-container textarea {
+          background-color: #1e293b !important;
+          color: #f1f5f9 !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .yarn-tablet-container input::placeholder {
+          color: #64748b !important;
+        }
+        body.dark-theme .yarn-tablet-container table thead tr {
+          background: #1e293b !important;
+        }
+        body.dark-theme .yarn-tablet-container table tbody tr:hover td {
+          background-color: rgba(59, 130, 246, 0.08) !important;
+        }
+      `}</style>
       {/* ── HEADER SECTION ──────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
         background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.05) 100%)',

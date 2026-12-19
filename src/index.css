@@ -60,6 +60,8 @@ body.dark-theme {
   --bg-primary: #040b0e;
   --bg-secondary: #081419;
   --bg-card: #081419;
+  --panel-bg: #081419;
+  --card-bg: #081419;
   --bg-card-hover: #0d1f26;
   --bg-glass: rgba(8, 20, 25, 0.94);
 

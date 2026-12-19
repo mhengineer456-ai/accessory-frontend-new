@@ -869,86 +869,166 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
   };
 
   return (
-    <div className="redownload-burgundy-shell" style={{ padding: '12px 18px 40px 18px', background: '#FFFFFF', minHeight: '100vh', fontFamily: 'var(--font-family-body, sans-serif)' }}>
+    <div className="redownload-burgundy-shell" style={{ padding: '12px 18px 40px 18px', minHeight: '100vh', fontFamily: 'var(--font-family-body, sans-serif)' }}>
       <style>{`
         .redownload-burgundy-shell {
-          --primary: #4A181F;
-          --primary-hover: #361015;
-          --primary-light: #F8F1F2;
-          --accent-color: #4A181F;
-          --accent-hover: #361015;
+          background: #FFFFFF;
+          --primary: #1E3A8A;
+          --primary-hover: #1E40AF;
+          --primary-light: #EFF6FF;
+          --accent-color: #1E3A8A;
+          --accent-hover: #1E40AF;
           --taupe-accent: #9E8B76;
-          --taupe-border: #E2D9CE;
-          --taupe-surface: #FAF8F5;
-          --taupe-bg: #F6F3EE;
+          --taupe-border: #BFDBFE;
+          --taupe-surface: #F8FBFF;
+          --taupe-bg: #EFF6FF;
+        }
+        body.dark-theme .redownload-burgundy-shell {
+          background: #0b1220 !important;
+          color: #e2e8f0 !important;
+          --surface: #111a2b;
+          --surface-subtle: #1e293b;
+          --border-color: #334155;
+          --text-main: #f1f5f9;
+          --text-muted: #94a3b8;
+          --primary: #3b82f6;
+          --primary-hover: #2563eb;
+          --primary-light: rgba(59, 130, 246, 0.16);
+          --accent-color: #60a5fa;
+          --taupe-border: #334155;
+          --taupe-surface: #1e293b;
+          --taupe-bg: #0f172a;
+        }
+        body.dark-theme .redownload-burgundy-shell .rd-header-card {
+          background: #111a2b !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rd-header-card h2 {
+          color: #60a5fa !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rd-tab-switcher {
+          background: #1e293b !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rd-tab-switcher button:not(.rd-tab-active) {
+          color: #cbd5e1 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .po-dash-stat-card,
+        body.dark-theme .redownload-burgundy-shell .po-dash-kpi-card,
+        body.dark-theme .redownload-burgundy-shell .rgp-kpi-card {
+          background: #111a2b !important;
+          border-color: #334155 !important;
+          border-top: 3px solid #3b82f6 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .po-dash-stat-value,
+        body.dark-theme .redownload-burgundy-shell .po-dash-pane-title,
+        body.dark-theme .redownload-burgundy-shell .po-dash-detail-title,
+        body.dark-theme .redownload-burgundy-shell .po-dash-detail-empty-title,
+        body.dark-theme .redownload-burgundy-shell .po-dash-card-po-no,
+        body.dark-theme .redownload-burgundy-shell .rgp-card-title,
+        body.dark-theme .redownload-burgundy-shell .rgp-detail-title {
+          color: #f1f5f9 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .po-dash-filter-bar,
+        body.dark-theme .redownload-burgundy-shell .po-dash-panel,
+        body.dark-theme .redownload-burgundy-shell .rgp-panel,
+        body.dark-theme .redownload-burgundy-shell .po-dash-list-pane,
+        body.dark-theme .redownload-burgundy-shell .po-dash-detail-pane,
+        body.dark-theme .redownload-burgundy-shell .po-dash-detail-card,
+        body.dark-theme .redownload-burgundy-shell .po-dash-record-card {
+          background: #111a2b !important;
+          border-color: #334155 !important;
+          color: #e2e8f0 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .po-dash-record-card:hover {
+          background: rgba(59, 130, 246, 0.12) !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .po-dash-record-card.active,
+        body.dark-theme .redownload-burgundy-shell .po-dash-card.active,
+        body.dark-theme .redownload-burgundy-shell .rgp-card.active,
+        body.dark-theme .redownload-burgundy-shell .rgp-list-item.active {
+          background: rgba(59, 130, 246, 0.18) !important;
+          border-color: #3b82f6 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell input,
+        body.dark-theme .redownload-burgundy-shell select,
+        body.dark-theme .redownload-burgundy-shell textarea,
+        body.dark-theme .redownload-burgundy-shell .po-dash-search-input,
+        body.dark-theme .redownload-burgundy-shell .po-dash-filter-select,
+        body.dark-theme .redownload-burgundy-shell .po-dash-config-toggle,
+        body.dark-theme .redownload-burgundy-shell .po-dash-btn-secondary,
+        body.dark-theme .redownload-burgundy-shell .btn-rgp-action {
+          background: #1e293b !important;
+          color: #e2e8f0 !important;
+          border-color: #334155 !important;
         }
         .redownload-burgundy-shell .po-dash-btn-primary,
         .redownload-burgundy-shell .btn-rgp-primary {
-          background: linear-gradient(135deg, #4A181F 0%, #361015 100%) !important;
+          background: linear-gradient(135deg, #1E3A8A 0%, #1E40AF 100%) !important;
           color: #FFFFFF !important;
           border: none !important;
-          box-shadow: 0 4px 12px rgba(74, 24, 31, 0.24) !important;
+          box-shadow: 0 4px 12px rgba(30, 58, 138, 0.24) !important;
         }
         .redownload-burgundy-shell .po-dash-btn-primary:hover:not(:disabled),
         .redownload-burgundy-shell .btn-rgp-primary:hover:not(:disabled) {
-          background: linear-gradient(135deg, #5E2129 0%, #4A181F 100%) !important;
-          box-shadow: 0 6px 16px rgba(74, 24, 31, 0.32) !important;
+          background: linear-gradient(135deg, #2563EB 0%, #1E3A8A 100%) !important;
+          box-shadow: 0 6px 16px rgba(30, 58, 138, 0.32) !important;
         }
         .redownload-burgundy-shell .btn-rgp-action:hover:not(:disabled),
         .redownload-burgundy-shell .po-dash-btn-secondary:hover:not(:disabled) {
-          border-color: #4A181F !important;
-          color: #4A181F !important;
-          background: #F8F1F2 !important;
+          border-color: #1E3A8A !important;
+          color: #1E3A8A !important;
+          background: #EFF6FF !important;
         }
         .redownload-burgundy-shell .po-dash-record-card.active,
         .redownload-burgundy-shell .po-dash-card.active,
         .redownload-burgundy-shell .rgp-card.active,
         .redownload-burgundy-shell .rgp-list-item.active {
-          border-color: #4A181F !important;
-          background: #F8F1F2 !important;
-          box-shadow: 0 4px 12px rgba(74, 24, 31, 0.1) !important;
+          border-color: #1E3A8A !important;
+          background: #EFF6FF !important;
+          box-shadow: 0 4px 12px rgba(30, 58, 138, 0.1) !important;
         }
         .redownload-burgundy-shell .po-dash-record-card:hover,
         .redownload-burgundy-shell .po-dash-search-input:focus,
         .redownload-burgundy-shell .po-dash-filter-select:focus,
         .redownload-burgundy-shell .rgp-input-text:focus,
         .redownload-burgundy-shell .rgp-select-input:focus {
-          border-color: #4A181F !important;
+          border-color: #1E3A8A !important;
         }
         .redownload-burgundy-shell .po-dash-card-title,
         .redownload-burgundy-shell .po-dash-detail-title,
         .redownload-burgundy-shell .rgp-card-title,
         .redownload-burgundy-shell .rgp-detail-title {
-          color: #4A181F !important;
+          color: #1E3A8A !important;
         }
         .redownload-burgundy-shell .po-dash-stat-card,
         .redownload-burgundy-shell .po-dash-kpi-card,
         .redownload-burgundy-shell .rgp-kpi-card {
-          border-color: #E2D9CE !important;
-          border-top: 3px solid #4A181F !important;
-          background: #FAF8F5 !important;
+          border-color: #BFDBFE !important;
+          border-top: 3px solid #1E3A8A !important;
+          background: #F8FBFF !important;
         }
         .redownload-burgundy-shell .po-dash-panel,
         .redownload-burgundy-shell .rgp-panel {
-          border-color: #E2D9CE !important;
+          border-color: #BFDBFE !important;
         }
         .redownload-burgundy-shell .po-dash-table th,
         .redownload-burgundy-shell table thead tr {
-          background: #4A181F !important;
-          color: #FAF8F5 !important;
+          background: #1E3A8A !important;
+          color: #F8FBFF !important;
         }
         .redownload-burgundy-shell table thead th {
-          color: #FAF8F5 !important;
+          color: #F8FBFF !important;
         }
       `}</style>
-      {/* Executive Header & Unified Tab Bar (Burgundy & Warm Taupe) */}
-      <div style={{
+      {/* Executive Header & Unified Tab Bar */}
+      <div className="rd-header-card" style={{
         background: '#FFFFFF',
-        border: '1px solid #E2D9CE',
+        border: '1px solid #BFDBFE',
         borderRadius: '14px',
         padding: '14px 20px',
         marginBottom: '14px',
-        boxShadow: '0 2px 10px rgba(74, 24, 31, 0.05)',
+        boxShadow: '0 2px 10px rgba(30, 58, 138, 0.05)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -961,17 +1041,17 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
             width: '40px',
             height: '40px',
             borderRadius: '10px',
-            background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
-            color: '#FAF8F5',
+            background: 'linear-gradient(135deg, #1E3A8A 0%, #1E40AF 100%)',
+            color: '#F8FBFF',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 3px 10px rgba(74, 24, 31, 0.2)'
+            boxShadow: '0 3px 10px rgba(30, 58, 138, 0.2)'
           }}>
             <Download size={20} />
           </div>
           <div>
-            <h2 style={{ fontSize: '18px', fontWeight: '800', margin: 0, color: '#361015', letterSpacing: '-0.3px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: '800', margin: 0, color: '#1E40AF', letterSpacing: '-0.3px' }}>
               Re-Download &amp; Reports Center
             </h2>
 
@@ -979,12 +1059,12 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         </div>
 
         {/* Clean Single-Line Segmented Switcher */}
-        <div style={{
+        <div className="rd-tab-switcher" style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
-          background: '#F6F3EE',
-          border: '1px solid #E2D9CE',
+          background: '#EFF6FF',
+          border: '1px solid #BFDBFE',
           borderRadius: '10px',
           padding: '4px',
           gap: '4px'
@@ -1001,6 +1081,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
               <button
                 key={tab.id}
                 type="button"
+                className={isActive ? 'rd-tab-active' : ''}
                 onClick={() => setActiveSubTab(tab.id)}
                 style={{
                   display: 'inline-flex',
@@ -1015,13 +1096,13 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                   whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
                   border: '1px solid transparent',
-                  background: isActive ? 'linear-gradient(135deg, #4A181F 0%, #361015 100%)' : 'transparent',
+                  background: isActive ? 'linear-gradient(135deg, #1E3A8A 0%, #1E40AF 100%)' : 'transparent',
                   color: isActive ? '#FFFFFF' : '#5E4E48',
-                  boxShadow: isActive ? '0 3px 10px rgba(74, 24, 31, 0.22)' : 'none'
+                  boxShadow: isActive ? '0 3px 10px rgba(30, 58, 138, 0.22)' : 'none'
                 }}
                 onMouseEnter={e => {
                   if (!isActive) {
-                    e.currentTarget.style.color = '#361015';
+                    e.currentTarget.style.color = '#1E40AF';
                     e.currentTarget.style.background = '#EDE7DF';
                   }
                 }}
@@ -1312,11 +1393,11 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                         zIndex: 1000,
                         overflow: 'hidden'
                       }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #E2D9CE', background: '#FAF8F5' }}>
-                          <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#4A181F', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #BFDBFE', background: '#F8FBFF' }}>
+                          <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#1E3A8A', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
                             All Years (Clear)
                           </button>
-                          <button type="button" onClick={() => setIsYearDropdownOpen(false)} style={{ border: 'none', background: '#4A181F', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
+                          <button type="button" onClick={() => setIsYearDropdownOpen(false)} style={{ border: 'none', background: '#1E3A8A', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '5px', cursor: 'pointer' }}>
                             Done
                           </button>
                         </div>
@@ -1324,8 +1405,8 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                           {availableArchiveYears.map(yr => {
                             const checked = draftYears.includes(yr);
                             return (
-                              <label key={yr} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#F8F1F2' : 'transparent', color: checked ? '#4A181F' : '#24181A' }}>
-                                <input type="checkbox" checked={checked} onChange={() => toggleDraftYear(yr)} style={{ accentColor: '#4A181F', cursor: 'pointer' }} />
+                              <label key={yr} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: checked ? '700' : '500', background: checked ? '#EFF6FF' : 'transparent', color: checked ? '#1E3A8A' : '#24181A' }}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleDraftYear(yr)} style={{ accentColor: '#1E3A8A', cursor: 'pointer' }} />
                                 <span>{yr}</span>
                               </label>
                             );

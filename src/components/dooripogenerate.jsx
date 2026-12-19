@@ -6069,31 +6069,18 @@ export function DoriDashboard({
                 }
             `}</style>
 
-            {/* ── Paper Box Header: Branding, Tabs & Quick Actions ── */}
+            {/* ── Simple Flat Header: Branding, Tabs & Quick Actions ── */}
             <div style={{
                 background: '#ffffff',
-                border: '1px solid #bfdbfe',
-                borderRadius: '18px',
-                padding: '22px 26px',
-                marginBottom: '22px',
-                boxShadow: '0 6px 24px -4px rgba(30, 64, 175, 0.08), 0 2px 6px -1px rgba(59, 130, 246, 0.05)',
-                position: 'relative',
-                overflow: 'hidden',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '18px 22px',
+                marginBottom: '20px',
+                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '18px'
+                gap: '14px'
             }}>
-                {/* Decorative top accent line */}
-                <div style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: '4px',
-                    background: 'linear-gradient(90deg, #1e3a8a, #1d4ed8, #2563eb, #1e3a8a)',
-                    backgroundSize: '200% 100%'
-                }} />
-
                 {/* Top Row: Title, Icon, Subtitle & Tab Switcher */}
                 <div style={{
                     display: 'flex',
@@ -6102,18 +6089,18 @@ export function DoriDashboard({
                     flexWrap: 'wrap',
                     gap: '16px'
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <div style={{
-                            width: '46px',
-                            height: '46px',
-                            borderRadius: '13px',
-                            background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+                            width: '42px',
+                            height: '42px',
+                            borderRadius: '10px',
+                            background: '#eff6ff',
+                            border: '1px solid #bfdbfe',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: '#ffffff',
-                            fontSize: '22px',
-                            boxShadow: '0 6px 16px rgba(30, 64, 175, 0.30)',
+                            color: '#1d4ed8',
+                            fontSize: '20px',
                             flexShrink: 0
                         }}>
                             <FiScissors />
@@ -6121,11 +6108,11 @@ export function DoriDashboard({
                         <div>
                             <h1 style={{
                                 margin: 0,
-                                fontSize: '20px',
-                                fontWeight: '800',
-                                color: '#1e1b4b',
-                                letterSpacing: '-0.3px',
-                                fontFamily: "'Outfit', 'Inter', sans-serif"
+                                fontSize: '19px',
+                                fontWeight: '700',
+                                color: '#0f172a',
+                                letterSpacing: '-0.2px',
+                                fontFamily: "'Inter', sans-serif"
                             }}>
                                 Dori Purcharge Orders Dashboard
                             </h1>
@@ -6143,11 +6130,11 @@ export function DoriDashboard({
                     {/* Right Tab Switcher Pills */}
                     <div style={{
                         display: 'flex',
-                        gap: '6px',
-                        padding: '5px',
-                        background: '#eff6ff',
-                        borderRadius: '12px',
-                        border: '1px solid #bfdbfe',
+                        gap: '4px',
+                        padding: '4px',
+                        background: '#f8fafc',
+                        borderRadius: '10px',
+                        border: '1px solid #e2e8f0',
                         flexShrink: 0
                     }}>
                         {displayTabs.map(tab => {
@@ -6157,26 +6144,22 @@ export function DoriDashboard({
                                     key={tab.id}
                                     onClick={() => setActiveSubTab(tab.id)}
                                     style={{
-                                        position: 'relative',
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: '8px',
-                                        padding: '8px 18px',
-                                        borderRadius: '9px',
+                                        gap: '7px',
+                                        padding: '7px 14px',
+                                        borderRadius: '7px',
                                         border: 'none',
                                         cursor: 'pointer',
-                                        transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                                        background: isActive ? tab.gradient : 'transparent',
-                                        color: isActive ? '#ffffff' : '#1e3a8a',
-                                        fontWeight: isActive ? '700' : '600',
+                                        transition: 'background-color 0.15s ease, color 0.15s ease',
+                                        background: isActive ? '#1d4ed8' : 'transparent',
+                                        color: isActive ? '#ffffff' : '#334155',
+                                        fontWeight: isActive ? '600' : '500',
                                         fontSize: '13px',
-                                        letterSpacing: '0.2px',
-                                        boxShadow: isActive ? `0 4px 12px ${tab.glow}` : 'none',
-                                        transform: isActive ? 'translateY(-1px)' : 'translateY(0)',
                                         whiteSpace: 'nowrap'
                                     }}
                                 >
-                                    <span style={{ display: 'flex', alignItems: 'center', fontSize: '15px' }}>{tab.icon}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', fontSize: '14px' }}>{tab.icon}</span>
                                     <span>{tab.label}</span>
                                 </button>
                             );
@@ -6184,8 +6167,8 @@ export function DoriDashboard({
                     </div>
                 </div>
 
-                {/* Soft Divider */}
-                <div style={{ height: '1px', background: '#dbeafe', width: '100%' }} />
+                {/* Simple Divider */}
+                <div style={{ height: '1px', background: '#e2e8f0', width: '100%' }} />
 
                 {/* Bottom Row: Actions Bar */}
                 <div style={{
@@ -6195,57 +6178,55 @@ export function DoriDashboard({
                     flexWrap: 'wrap',
                     gap: '12px'
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <button
                             onClick={onCompileNewPO}
                             className="BaseBtn PrimaryBtn"
                             style={{
-                                background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
+                                background: '#1d4ed8',
                                 color: '#ffffff',
-                                fontWeight: '700',
+                                fontWeight: '600',
                                 fontSize: '13px',
-                                padding: '10px 20px',
-                                borderRadius: '10px',
-                                border: 'none',
+                                padding: '8px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid #1d4ed8',
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: '8px',
-                                cursor: 'pointer',
-                                boxShadow: '0 4px 14px rgba(30, 64, 175, 0.30)',
-                                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
+                                gap: '7px',
+                                cursor: 'pointer'
                             }}
                         >
-                            <FiPlus size={16} /> Compile New Purchase Order
+                            <FiPlus size={15} /> Compile New Purchase Order
                         </button>
                         <div style={{
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '8px',
-                            padding: '8px 14px',
-                            borderRadius: '10px',
-                            background: '#eff6ff',
-                            border: '1.5px solid #bfdbfe',
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
                             color: '#1e3a8a',
                             fontSize: '12.5px',
-                            fontWeight: '700'
+                            fontWeight: '600'
                         }}>
-                            <span style={{ color: '#64748b', fontWeight: '600', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.4px' }}>
+                            <span style={{ color: '#64748b', fontWeight: '600', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.3px' }}>
                                 Next Dori PO No:
                             </span>
-                            <span style={{ fontFamily: 'monospace', fontSize: '13.5px', fontWeight: '800', color: '#1e40af' }}>
+                            <span style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: '700', color: '#1d4ed8' }}>
                                 {nextPoPreview || fallbackNextDooriPo}
                             </span>
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1e40af', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(30, 64, 175, 0.07)' }}>
-                            <FiPrinter size={15} /> PDF Report
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button onClick={downloadPDF} className="BaseBtn" style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
+                            <FiPrinter size={14} /> PDF Report
                         </button>
-                        <button onClick={downloadCSV} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(37, 99, 235, 0.07)' }}>
-                            <FiDownload size={15} /> Excel/CSV
+                        <button onClick={downloadCSV} className="BaseBtn" style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
+                            <FiDownload size={14} /> Excel/CSV
                         </button>
-                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '9px 15px', borderRadius: '10px', border: '1.5px solid #e2e8f0', background: '#ffffff', color: '#1e3a8a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)' }}>
+                        <button onClick={fetchDashboardData} className="BaseBtn" style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
                             <FiRefreshCw size={14} /> Refresh
                         </button>
                     </div>

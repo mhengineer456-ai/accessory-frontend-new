@@ -2138,27 +2138,32 @@ export default function POVerificationView({ currencySymbol = 'R', currentUser }
 
         {/* View switching */}
         {activeViewTab === 'report' ? (
-          <div className="table-responsive" style={{
+          <div style={{
             backgroundColor: 'var(--bg-primary)',
             border: '1px solid var(--border-color)',
             borderRadius: '8px',
-            boxShadow: '0 1px 4px rgba(0,0,0,0.03)',
-            overflow: 'hidden'
+            boxShadow: '0 1px 4px rgba(0,0,0,0.03)'
           }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1.5px solid var(--border-color)' }}>
-                  <th style={{ padding: '12px 12px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '130px', whiteSpace: 'nowrap' }}>PO Number</th>
-                  <th style={{ padding: '12px 10px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '110px', whiteSpace: 'nowrap' }}>Type</th>
-                  <th style={{ padding: '12px 12px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '140px' }}>Supplier / Vendor</th>
-                  <th style={{ padding: '12px 10px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '95px', whiteSpace: 'nowrap' }}>Ordered</th>
-                  <th style={{ padding: '12px 10px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '120px', whiteSpace: 'nowrap' }}>Received</th>
-                  <th style={{ padding: '12px 10px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '120px', whiteSpace: 'nowrap' }}>Balance / Extra</th>
-                  <th style={{ padding: '12px 12px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '240px' }}>Inward Receipts (Bill & Date)</th>
-                  <th style={{ padding: '12px 10px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '130px', whiteSpace: 'nowrap' }}>PO Status</th>
-                  <th style={{ padding: '12px 12px', fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right', minWidth: '140px', whiteSpace: 'nowrap' }}>Actions</th>
-                </tr>
-              </thead>
+            <div className="table-responsive" style={{
+              width: '100%',
+              overflowX: 'auto',
+              overflowY: 'visible',
+              WebkitOverflowScrolling: 'touch'
+            }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1.5px solid var(--border-color)' }}>
+                    <th style={{ padding: '11px 10px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '110px', whiteSpace: 'nowrap' }}>PO Number</th>
+                    <th style={{ padding: '11px 8px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '85px', whiteSpace: 'nowrap' }}>Type</th>
+                    <th style={{ padding: '11px 10px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '125px' }}>Supplier / Vendor</th>
+                    <th style={{ padding: '11px 8px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '80px', whiteSpace: 'nowrap' }}>Ordered</th>
+                    <th style={{ padding: '11px 8px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '85px', whiteSpace: 'nowrap' }}>Received</th>
+                    <th style={{ padding: '11px 8px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '105px', whiteSpace: 'nowrap' }}>Balance / Extra</th>
+                    <th style={{ padding: '11px 10px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '175px' }}>Inward Receipts (Bill & Date)</th>
+                    <th style={{ padding: '11px 8px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'center', minWidth: '115px', whiteSpace: 'nowrap' }}>PO Status</th>
+                    <th style={{ padding: '11px 10px', fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right', minWidth: '165px', whiteSpace: 'nowrap' }}>Actions</th>
+                  </tr>
+                </thead>
               <tbody>
                 {loading ? (
                   <tr>
@@ -2440,13 +2445,16 @@ export default function POVerificationView({ currencySymbol = 'R', currentUser }
                 )}
               </tbody>
             </table>
-            <PaginationBar
-              page={allPoPage}
-              setPage={setAllPoPage}
-              rpp={allPoRpp}
-              setRpp={setAllPoRpp}
-              totalItems={displayPOs.length}
-            />
+            </div>
+            <div style={{ padding: '0 12px 12px 12px' }}>
+              <PaginationBar
+                page={allPoPage}
+                setPage={setAllPoPage}
+                rpp={allPoRpp}
+                setRpp={setAllPoRpp}
+                totalItems={displayPOs.length}
+              />
+            </div>
           </div>
         ) : activeViewTab === 'accepted' ? (
           <div>

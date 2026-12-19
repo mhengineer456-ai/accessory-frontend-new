@@ -13,22 +13,22 @@ import { buildStandardPoPdfDoc, downloadPdfBlob } from './GeneratePOView';
 import { buildZipPoPdfDoc } from './pogenerate';
 import { buildDoriPoPdfDoc } from './dooripogenerate';
 
-// Executive Burgundy & Warm Taupe Theme Palette
+// Executive Blue & White Theme Palette (auto-adapts to body.dark-theme via CSS variables)
 const THEME = {
-  burgundy: '#4A181F',
-  burgundyDark: '#361015',
-  burgundyLight: '#63222B',
-  burgundyTint: '#F8F1F2',
-  burgundyBorder: '#DEC8CB',
-  taupe: '#9E8B76',
-  taupeDark: '#7C6A57',
-  taupeLight: '#B8A896',
-  taupeBg: '#F6F3EE',
-  taupeSurface: '#FAF8F5',
-  taupeBorder: '#E2D9CE',
-  ink: '#24181A',
-  inkMuted: '#6A5B56',
-  white: '#FFFFFF'
+  burgundy: 'var(--cth-primary, #1E3A8A)',
+  burgundyDark: 'var(--cth-primary-dark, #1E40AF)',
+  burgundyLight: 'var(--cth-primary-light, #2563EB)',
+  burgundyTint: 'var(--cth-primary-tint, #EFF6FF)',
+  burgundyBorder: 'var(--cth-primary-border, #BFDBFE)',
+  taupe: 'var(--cth-accent, #3B82F6)',
+  taupeDark: 'var(--cth-accent-dark, #1D4ED8)',
+  taupeLight: 'var(--cth-accent-light, #93C5FD)',
+  taupeBg: 'var(--cth-bg, #F4F8FF)',
+  taupeSurface: 'var(--cth-surface, #F8FBFF)',
+  taupeBorder: 'var(--cth-border, #CBD5E1)',
+  ink: 'var(--cth-ink, #0F172A)',
+  inkMuted: 'var(--cth-ink-muted, #64748B)',
+  white: 'var(--cth-card, #FFFFFF)'
 };
 
 // Extract concise Material Title & Description lines from any normalized transaction
@@ -1790,7 +1790,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
   };
 
   return (
-    <div style={{
+    <div className="cth-root" style={{
       padding: '16px 18px',
       maxWidth: '100%',
       margin: '0 auto',
@@ -1799,6 +1799,53 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       minHeight: '100vh',
       boxSizing: 'border-box'
     }}>
+      <style>{`
+        .cth-root {
+          --cth-primary: #1E3A8A;
+          --cth-primary-dark: #1E40AF;
+          --cth-primary-light: #2563EB;
+          --cth-primary-tint: #EFF6FF;
+          --cth-primary-border: #BFDBFE;
+          --cth-accent: #3B82F6;
+          --cth-accent-dark: #1D4ED8;
+          --cth-accent-light: #93C5FD;
+          --cth-bg: #F4F8FF;
+          --cth-surface: #F8FBFF;
+          --cth-border: #CBD5E1;
+          --cth-ink: #0F172A;
+          --cth-ink-muted: #64748B;
+          --cth-card: #FFFFFF;
+        }
+        body.dark-theme .cth-root {
+          --cth-primary: #1E3A8A;
+          --cth-primary-dark: #60A5FA;
+          --cth-primary-light: #3B82F6;
+          --cth-primary-tint: rgba(59, 130, 246, 0.16);
+          --cth-primary-border: #1E3A8A;
+          --cth-accent: #3B82F6;
+          --cth-accent-dark: #93C5FD;
+          --cth-accent-light: #93C5FD;
+          --cth-bg: #0B1220;
+          --cth-surface: #1E293B;
+          --cth-border: #334155;
+          --cth-ink: #E2E8F0;
+          --cth-ink-muted: #94A3B8;
+          --cth-card: #111A2B;
+        }
+        body.dark-theme .cth-root input,
+        body.dark-theme .cth-root select,
+        body.dark-theme .cth-root textarea {
+          background-color: #1E293B !important;
+          color: #E2E8F0 !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .cth-root input::placeholder {
+          color: #64748B !important;
+        }
+        body.dark-theme .cth-root tr:hover td {
+          background-color: rgba(59, 130, 246, 0.08) !important;
+        }
+      `}</style>
       {/* Page Title & Controls */}
       <div style={{
         display: 'flex',

@@ -907,7 +907,7 @@ export default function StandardPoRedownload() {
       </section>
 
       {/* Date-wise & Month-wise Filter + Report Download Toolbar */}
-      <div style={{
+      <div className="po-dash-filter-bar" style={{
         background: "#ffffff",
         border: "1px solid #e2e8f0",
         borderRadius: "12px",

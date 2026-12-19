@@ -4565,7 +4565,9 @@ export default function MaterialDetailsView({
             className="panel animate-scale"
             style={{
               maxWidth: '680px', width: '92%', padding: '24px',
-              borderRadius: '16px', background: 'var(--panel-bg, #ffffff)',
+              borderRadius: '16px', background: 'var(--panel-bg, var(--bg-primary, #ffffff))',
+              border: '1px solid var(--border-color, #e2e8f0)',
+              color: 'var(--text-main, #0f172a)',
               boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
               position: 'relative', display: 'flex', flexDirection: 'column', gap: '16px',
               maxHeight: '90vh', overflowY: 'auto'

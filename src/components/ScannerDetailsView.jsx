@@ -249,9 +249,9 @@ export default function ScannerDetailsView() {
         }}>
           ✓ Done
         </span>
-        <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#111827', marginTop: '2px' }}>{person}</span>
+        <span style={{ fontSize: '11.5px', fontWeight: '700', color: 'var(--sd-text, #111827)', marginTop: '2px' }}>{person}</span>
         {time && (
-          <span style={{ fontSize: '10px', color: '#6b7280', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: '10px', color: 'var(--sd-muted, #6b7280)', whiteSpace: 'nowrap' }}>
             {formatDate(time)}
           </span>
         )}
@@ -260,16 +260,52 @@ export default function ScannerDetailsView() {
   };
 
   return (
-    <div style={{ padding: '20px', maxWidth: '100%' }}>
+    <div className="scanner-details-root" style={{ padding: '20px', maxWidth: '100%' }}>
+      <style>{`
+        .scanner-details-root {
+          --sd-card: #ffffff;
+          --sd-surface: #f8fafc;
+          --sd-surface-2: #f1f5f9;
+          --sd-border: #e5e7eb;
+          --sd-border-strong: #cbd5e1;
+          --sd-text: #111827;
+          --sd-kpi: #1e3a8a;
+          --sd-muted: #6b7280;
+          --sd-row-open: #f9fafb;
+        }
+        body.dark-theme .scanner-details-root {
+          --sd-card: #111a2b;
+          --sd-surface: #1e293b;
+          --sd-surface-2: #1e293b;
+          --sd-border: #334155;
+          --sd-border-strong: #475569;
+          --sd-text: #f1f5f9;
+          --sd-kpi: #60a5fa;
+          --sd-muted: #94a3b8;
+          --sd-row-open: #162238;
+        }
+        body.dark-theme .scanner-details-root input,
+        body.dark-theme .scanner-details-root select {
+          background-color: #1e293b !important;
+          color: #f1f5f9 !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .scanner-details-root input::placeholder {
+          color: #64748b !important;
+        }
+        body.dark-theme .scanner-details-root tbody tr:hover td {
+          background-color: rgba(59, 130, 246, 0.08);
+        }
+      `}</style>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <QrCode size={22} style={{ color: '#004b87' }} />
+          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: 'var(--sd-text)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <QrCode size={22} style={{ color: 'var(--sd-kpi)' }} />
             Scanner Details
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-            Live mobile scanner checkpoints from <code style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontWeight: '700', color: '#0f172a' }}>scanner_details_app</code>
+          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: 'var(--sd-muted)' }}>
+            Live mobile scanner checkpoints from <code style={{ background: 'var(--sd-surface-2)', padding: '1px 6px', borderRadius: '4px', fontWeight: '700', color: 'var(--sd-text)' }}>scanner_details_app</code>
           </p>
         </div>
 
@@ -277,7 +313,7 @@ export default function ScannerDetailsView() {
           <button
             type="button"
             onClick={fetchDetails}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: '#0f172a', fontSize: '12.5px', fontWeight: '700', cursor: 'pointer' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--sd-border)', background: 'var(--sd-card)', color: 'var(--sd-text)', fontSize: '12.5px', fontWeight: '700', cursor: 'pointer' }}
           >
             <RefreshCw size={14} />
             Refresh
@@ -286,7 +322,7 @@ export default function ScannerDetailsView() {
             type="button"
             onClick={handleExportExcel}
             disabled={filteredRows.length === 0}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: '1px solid #86efac', background: '#f0fdf4', color: '#15803d', fontSize: '12.5px', fontWeight: '700', cursor: filteredRows.length ? 'pointer' : 'not-allowed', opacity: filteredRows.length ? 1 : 0.6 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.35)', background: 'rgba(34, 197, 94, 0.12)', color: '#16a34a', fontSize: '12.5px', fontWeight: '700', cursor: filteredRows.length ? 'pointer' : 'not-allowed', opacity: filteredRows.length ? 1 : 0.6 }}
           >
             <Download size={14} />
             Excel
@@ -295,7 +331,7 @@ export default function ScannerDetailsView() {
             type="button"
             onClick={handleExportPDF}
             disabled={filteredRows.length === 0}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#004b87', color: '#ffffff', fontSize: '12.5px', fontWeight: '700', cursor: filteredRows.length ? 'pointer' : 'not-allowed', opacity: filteredRows.length ? 1 : 0.6 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#1e3a8a', color: '#ffffff', fontSize: '12.5px', fontWeight: '700', cursor: filteredRows.length ? 'pointer' : 'not-allowed', opacity: filteredRows.length ? 1 : 0.6 }}
           >
             <FileText size={14} />
             PDF Report
@@ -312,30 +348,30 @@ export default function ScannerDetailsView() {
           { label: 'PENDING', value: stats.pending },
           { label: 'FILTERED', value: stats.filtered }
         ].map((card) => (
-          <div key={card.label} style={{ padding: '14px 16px', borderRadius: '8px', background: '#ffffff', border: '1px solid #e5e7eb' }}>
-            <div style={{ fontSize: '22px', fontWeight: '800', color: '#451212' }}>{card.value}</div>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginTop: '2px', letterSpacing: '0.03em' }}>{card.label}</div>
+          <div key={card.label} style={{ padding: '14px 16px', borderRadius: '8px', background: 'var(--sd-card)', border: '1px solid var(--sd-border)' }}>
+            <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--sd-kpi)' }}>{card.value}</div>
+            <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--sd-muted)', marginTop: '2px', letterSpacing: '0.03em' }}>{card.label}</div>
           </div>
         ))}
       </div>
 
       {/* Search & Filter Bar */}
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap', alignItems: 'center', padding: '12px', background: 'var(--bg-primary)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap', alignItems: 'center', padding: '12px', background: 'var(--sd-card)', borderRadius: '8px', border: '1px solid var(--sd-border)' }}>
         <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '180px' }}>
-          <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--sd-muted)' }} />
           <input
             type="text"
             className="form-input"
             placeholder="Search PO No, Material, Supervisor, Person, Stage..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            style={{ paddingLeft: '32px', height: '36px', fontSize: '12.5px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text-main)', width: '100%', outline: 'none' }}
+            style={{ paddingLeft: '32px', height: '36px', fontSize: '12.5px', borderRadius: '6px', border: '1px solid var(--sd-border)', background: 'var(--sd-surface)', color: 'var(--sd-text)', width: '100%', outline: 'none' }}
           />
         </div>
         <select
           value={billTypeFilter}
           onChange={(e) => setBillTypeFilter(e.target.value)}
-          style={{ height: '36px', fontSize: '12.5px', padding: '0 10px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text-main)', cursor: 'pointer', outline: 'none' }}
+          style={{ height: '36px', fontSize: '12.5px', padding: '0 10px', borderRadius: '6px', border: '1px solid var(--sd-border)', background: 'var(--sd-surface)', color: 'var(--sd-text)', cursor: 'pointer', outline: 'none' }}
         >
           <option value="all">All Bill Types</option>
           {billTypes.map((bt) => (
@@ -345,7 +381,7 @@ export default function ScannerDetailsView() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{ height: '36px', fontSize: '12.5px', padding: '0 10px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text-main)', cursor: 'pointer', outline: 'none' }}
+          style={{ height: '36px', fontSize: '12.5px', padding: '0 10px', borderRadius: '6px', border: '1px solid var(--sd-border)', background: 'var(--sd-surface)', color: 'var(--sd-text)', cursor: 'pointer', outline: 'none' }}
         >
           <option value="all">All Status</option>
           <option value="complete">Complete</option>
@@ -356,14 +392,14 @@ export default function ScannerDetailsView() {
           type="date"
           value={dateFrom}
           onChange={(e) => setDateFrom(e.target.value)}
-          style={{ height: '36px', fontSize: '12px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text-main)', outline: 'none' }}
+          style={{ height: '36px', fontSize: '12px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--sd-border)', background: 'var(--sd-surface)', color: 'var(--sd-text)', outline: 'none' }}
           title="From Date"
         />
         <input
           type="date"
           value={dateTo}
           onChange={(e) => setDateTo(e.target.value)}
-          style={{ height: '36px', fontSize: '12px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text-main)', outline: 'none' }}
+          style={{ height: '36px', fontSize: '12px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--sd-border)', background: 'var(--sd-surface)', color: 'var(--sd-text)', outline: 'none' }}
           title="To Date"
         />
         {(searchTerm || billTypeFilter !== 'all' || statusFilter !== 'all' || dateFrom || dateTo) && (
@@ -393,7 +429,7 @@ export default function ScannerDetailsView() {
           <div style={{ fontSize: '12px' }}>Entries added to the <code>scanner_details_app</code> table will appear here automatically.</div>
         </div>
       ) : (
-        <div className="table-responsive" style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: '10px', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+        <div className="table-responsive" style={{ overflowX: 'auto', border: '1px solid var(--sd-border)', borderRadius: '10px', background: 'var(--sd-card)', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
           <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
             <thead>
               <tr style={{ textAlign: 'left', backgroundColor: '#1e3a8a', color: '#ffffff' }}>
@@ -421,9 +457,9 @@ export default function ScannerDetailsView() {
                     <tr
                       onClick={() => setExpandedRowIdx(isOpen ? null : rowKey)}
                       style={{
-                        borderBottom: isOpen ? 'none' : '1px solid #f1f5f9',
+                        borderBottom: isOpen ? 'none' : '1px solid var(--sd-border)',
                         cursor: 'pointer',
-                        backgroundColor: isOpen ? '#f9fafb' : '#ffffff',
+                        backgroundColor: isOpen ? 'var(--sd-row-open)' : 'var(--sd-card)',
                         transition: 'background-color 0.15s'
                       }}
                     >
@@ -432,14 +468,14 @@ export default function ScannerDetailsView() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{
                             padding: '3px 9px', borderRadius: '6px', fontSize: '12px', fontWeight: '700',
-                            background: '#ffffff', color: '#111827', border: '1px solid #d1d5db'
+                            background: 'var(--sd-surface)', color: 'var(--sd-text)', border: '1px solid var(--sd-border-strong)'
                           }}>
                             {row.po_no || '—'}
                           </span>
                           {row.bill_type && (
                             <span style={{
                               padding: '2px 6px', borderRadius: '5px', fontSize: '10px', fontWeight: '700',
-                              background: '#f3f4f6', color: '#374151', border: '1px solid #e5e7eb'
+                              background: 'var(--sd-surface-2)', color: 'var(--sd-text)', border: '1px solid var(--sd-border)'
                             }}>
                               {row.bill_type}
                             </span>
@@ -449,10 +485,10 @@ export default function ScannerDetailsView() {
 
                       {/* Material & Supplier */}
                       <td style={{ padding: '12px', maxWidth: '250px' }}>
-                        <div style={{ fontWeight: '700', color: '#111827', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.material_name || ''}>
+                        <div style={{ fontWeight: '700', color: 'var(--sd-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.material_name || ''}>
                           {row.material_name || '—'}
                         </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: '#6b7280' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: 'var(--sd-muted)' }}>
                           {row.supplier_name && <span>{row.supplier_name}</span>}
                           {row.assigned_supervisor && <span>• Sup: {row.assigned_supervisor}</span>}
                           {!row.supplier_name && !row.assigned_supervisor && <span>{formatStageLabel(row.current_stage)}</span>}
@@ -481,7 +517,7 @@ export default function ScannerDetailsView() {
                           }}>
                             {statusBadge.icon} {statusBadge.label}
                           </span>
-                          <span style={{ fontSize: '10px', fontWeight: '600', color: '#6b7280' }}>
+                          <span style={{ fontSize: '10px', fontWeight: '600', color: 'var(--sd-muted)' }}>
                             {formatStageLabel(row.current_stage)}
                           </span>
                         </div>
@@ -494,8 +530,8 @@ export default function ScannerDetailsView() {
                           onClick={(e) => { e.stopPropagation(); setExpandedRowIdx(isOpen ? null : rowKey); }}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: '5px',
-                            padding: '4px 10px', borderRadius: '6px', border: '1px solid #d1d5db',
-                            background: isOpen ? '#1e3a8a' : '#ffffff', color: isOpen ? '#ffffff' : '#111827',
+                            padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--sd-border-strong)',
+                            background: isOpen ? '#1e3a8a' : 'var(--sd-surface)', color: isOpen ? '#ffffff' : 'var(--sd-text)',
                             fontSize: '11px', fontWeight: '700', cursor: 'pointer'
                           }}
                         >
@@ -505,9 +541,9 @@ export default function ScannerDetailsView() {
                     </tr>
 
                     {isOpen && (
-                      <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #cbd5e1' }}>
+                      <tr style={{ backgroundColor: 'var(--sd-row-open)', borderBottom: '1.5px solid var(--sd-border-strong)' }}>
                         <td colSpan={8} style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 14px', fontSize: '12px' }}>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', background: 'var(--sd-card)', border: '1px solid var(--sd-border-strong)', borderRadius: '8px', padding: '12px 14px', fontSize: '12px', color: 'var(--sd-text)' }}>
                             <div><strong>ID:</strong> {row.id ?? '—'}</div>
                             <div><strong>PO / Ref No:</strong> {row.po_no || '—'}</div>
                             <div><strong>Bill Type:</strong> {row.bill_type || '—'}</div>
