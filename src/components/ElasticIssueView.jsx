@@ -1151,12 +1151,17 @@ export default function ElasticIssueView({
     let totalLineItems = 0;
     const challanIds = new Set();
 
-    const findCatalogInfo = (name, matId) => {
+    const findCatalogInfo = (name, matId, itemCode) => {
       if (!materials || !Array.isArray(materials)) return { code: '', cat: '' };
-      const matched = materials.find(mat =>
-        (matId && String(mat.id) === String(matId)) ||
-        (mat.name && String(mat.name).trim().toLowerCase() === String(name).trim().toLowerCase())
-      );
+      const cleanCode = String(itemCode || '').trim().toUpperCase();
+      const matched =
+        (matId && materials.find(mat => String(mat.id) === String(matId))) ||
+        (cleanCode && materials.find(mat =>
+          String(mat.itemCode || '').trim().toUpperCase() === cleanCode ||
+          String(mat.stCode || '').trim().toUpperCase() === cleanCode ||
+          String(mat.materialCode || '').trim().toUpperCase() === cleanCode
+        )) ||
+        materials.find(mat => mat.name && String(mat.name).trim().toLowerCase() === String(name).trim().toLowerCase());
       if (!matched) return { code: '', cat: '' };
       const rawCode = matched.itemCode || matched.stCode || matched.materialCode || '';
       const code = String(rawCode).toUpperCase().startsWith('MT') ? '' : rawCode;
@@ -1175,10 +1180,11 @@ export default function ElasticIssueView({
       const isPc = uUpper === 'PCS' || uUpper === 'PC' || uUpper === 'PIECE' || uUpper === 'PIECES';
       const normUnit = isPc ? 'Pcs' : normalizeAccUnit(rawUnit);
 
-      const catalog = findCatalogInfo(name, item.materialId);
-      const cat = String(item.category || item.componentType || catalog.cat || '').trim();
+      const catalog = findCatalogInfo(name, item.materialId, item.itemCode);
+      const cat = String(item.category || item.componentType || item.bomItemName || catalog.cat || '').trim();
       const code = String(formatItemCode(item.itemCode || catalog.code, null, materials) || item.itemCode || catalog.code || '').trim();
-      const key = `${name.toLowerCase()}___${normUnit.toLowerCase()}`;
+      const keyScope = code ? code.toLowerCase() : (cat ? cat.toLowerCase() : '');
+      const key = `${name.toLowerCase()}___${normUnit.toLowerCase()}___${keyScope}`;
 
       if (!matMap[key]) {
         matMap[key] = {
@@ -1238,7 +1244,7 @@ export default function ElasticIssueView({
           unit: m.unit,
           materialId: m.materialId,
           itemCode: m.itemCode || m.stCode,
-          category: m.category || m.componentType,
+          category: m.category || m.componentType || m.bomItemName || '',
           challanId: chId,
           date: chDate,
           issuer,
