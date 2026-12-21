@@ -430,10 +430,6 @@ export default function ZipDoriIssueView({ currentUser }) {
       setError('Please choose a Zip PO or Dori PO first.');
       return;
     }
-    if (!selectedPo.scanInfo?.isScanned) {
-      setError(`Cannot issue ${selectedPo.poNumber}: Material is not scanned at Gate or Store yet. Please scan first!`);
-      return;
-    }
     if (!receiverName.trim()) {
       setError('Please enter Receiver Name.');
       return;
@@ -1313,24 +1309,24 @@ export default function ZipDoriIssueView({ currentUser }) {
             )}
           </div>
 
-          {/* Scan Required Warning Banner */}
+          {/* Scan Status Info Notice (Non-blocking) */}
           {!selectedPo.scanInfo?.isScanned && (
             <div style={{
               marginBottom: '16px',
-              padding: '12px 16px',
+              padding: '10px 14px',
               borderRadius: '10px',
-              backgroundColor: '#fef2f2',
-              border: '1.5px solid #fecaca',
-              color: '#b91c1c',
-              fontSize: '13px',
+              backgroundColor: '#fffbeb',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              fontSize: '12.5px',
               fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
-              gap: '10px'
+              gap: '8px'
             }}>
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
               <span>
-                Material Not Scanned Yet! Please scan this {selectedPo.poType} PO at Gate or Store (Scan App / Google Sheet) first before issuing.
+                Not scanned at Gate / Store yet — you can still issue this {selectedPo.poType} PO directly.
               </span>
             </div>
           )}
@@ -1557,30 +1553,26 @@ export default function ZipDoriIssueView({ currentUser }) {
 
               <button
                 type="submit"
-                disabled={submitting || !selectedPo.scanInfo?.isScanned}
+                disabled={submitting}
                 style={{
                   padding: '12px 26px',
                   borderRadius: '10px',
-                  border: '1.5px solid #5fa2e6',
-                  background: !selectedPo.scanInfo?.isScanned
-                    ? '#e2e8f0'
-                    : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
-                  color: !selectedPo.scanInfo?.isScanned ? '#64748b' : '#0f2942',
+                  border: '1.5px solid #1e3a8a',
+                  background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+                  color: '#ffffff',
                   fontSize: '14px',
                   fontWeight: 800,
-                  cursor: (submitting || !selectedPo.scanInfo?.isScanned) ? 'not-allowed' : 'pointer',
+                  cursor: submitting ? 'not-allowed' : 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '8px',
-                  boxShadow: !selectedPo.scanInfo?.isScanned ? 'none' : '0 6px 18px rgba(136, 189, 242, 0.35)',
+                  boxShadow: '0 4px 14px rgba(30, 58, 138, 0.25)',
                   opacity: submitting ? 0.75 : 1,
                   whiteSpace: 'nowrap'
                 }}
               >
-                {!selectedPo.scanInfo?.isScanned
-                  ? 'Scan Required First (Gate / Store)'
-                  : (submitting ? 'Saving Issue...' : `Issue ${selectedPo.poType} PO Pieces`)}
+                {submitting ? 'Saving Issue...' : `Issue ${selectedPo.poType} PO Pieces`}
                 <ArrowRight size={16} />
               </button>
             </div>

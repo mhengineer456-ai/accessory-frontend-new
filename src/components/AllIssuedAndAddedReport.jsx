@@ -4251,8 +4251,9 @@ export default function AllIssuedAndAddedReport({
                             padding: '3px 8px',
                             borderRadius: '12px',
                             fontSize: '10.5px',
+
                             fontWeight: '700',
-                            backgroundColor: isManual ? '#eff6ff' : '#f0fdf4',
+                            backgroundColor: isManual ? '#ff6ff' : '#f0fdf4',
                             color: isManual ? '#2563eb' : '#059669',
                             border: `1px solid ${isManual ? '#bfdbfe' : '#bbf7d0'}`
                           }}>
