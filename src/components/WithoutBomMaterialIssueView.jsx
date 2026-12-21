@@ -2715,9 +2715,15 @@ export default function WithoutBomMaterialIssueView({
 
     const filteredRaw = logs.filter(l => {
       const vid = String(l.id || '').toUpperCase();
+      const isReturn = l.isReturn === true || l.isReturn === 1 || String(l.isReturn).toLowerCase() === 'true' || vid.startsWith('MR') || String(l.type || '').toLowerCase() === 'return';
+      if (isReturn) return false;
       // STRICT: Exclude Extra Material & Re-Issues
       if (l.isReissue || vid.startsWith('EMI-') || vid.startsWith('RI-') || String(l.personName || '').toLowerCase().includes('extra')) {
         return false;
+      }
+      // In Movement Report (All Issues), include both With-BOM (MI...) and Without-BOM issues
+      if (isMovementReport) {
+        return true;
       }
       return Boolean(
         l.isWithoutBom ||
@@ -2742,7 +2748,7 @@ export default function WithoutBomMaterialIssueView({
       if (numA !== numB) return numB - numA;
       return String(b.id || '').localeCompare(String(a.id || ''));
     });
-  }, [issueLogs]);
+  }, [issueLogs, isMovementReport]);
 
   // Standardize / normalize component category into core category key (e.g. "6. LABEL", "Labels" -> "LABEL")
   const normalizeCategoryKey = (rawCat, rawName = '') => {
@@ -10428,9 +10434,15 @@ export default function WithoutBomMaterialIssueView({
                                               LOT #{log.lotId}
                                             </span>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                                              <span style={{ fontSize: '9px', background: '#f1f5f9', padding: '0px 4px', borderRadius: '3px', color: '#475569', fontWeight: '800' }}>
-                                                W/O BOM
-                                              </span>
+                                              {(!log.isWithoutBom && /^MI\d+/i.test(String(log.id || '').trim())) ? (
+                                                <span style={{ fontSize: '9px', background: '#dbeafe', padding: '0px 5px', borderRadius: '3px', color: '#1e40af', border: '1px solid #bfdbfe', fontWeight: '800' }}>
+                                                  WITH BOM
+                                                </span>
+                                              ) : (
+                                                <span style={{ fontSize: '9px', background: '#f1f5f9', padding: '0px 4px', borderRadius: '3px', color: '#475569', fontWeight: '800' }}>
+                                                  W/O BOM
+                                                </span>
+                                              )}
                                               {(log.brand || log.brandName) && (
                                                 <span style={{ fontSize: '9.5px', color: '#64748b', fontWeight: '700' }}>
                                                   {log.brand || log.brandName}
@@ -10500,9 +10512,19 @@ export default function WithoutBomMaterialIssueView({
                                               🏷️ Pooled {batch.catKey}
                                             </span>
                                           )}
-                                          <span style={{ fontSize: '11.5px', color: '#0f172a' }}>
-                                            <strong>{m.name || m.bomItemName || 'Material'}:</strong> {m.qty} {m.unit || 'pcs'}
-                                          </span>
+                                          {(() => {
+                                            const resolvedMat = m.materialId ? (materials || []).find(mat => String(mat.id) === String(m.materialId)) : null;
+                                            const isUnmappedLabel = !m.name || /\(Unmapped\)/i.test(String(m.name));
+                                            const displayMatName = (resolvedMat && isUnmappedLabel)
+                                              ? (resolvedMat.color && resolvedMat.color !== 'Default' ? `${resolvedMat.name} (${resolvedMat.color})` : resolvedMat.name)
+                                              : (m.name || m.bomItemName || 'Material');
+                                            const displayCode = m.itemCode || resolvedMat?.itemCode || resolvedMat?.stCode || '';
+                                            return (
+                                              <span style={{ fontSize: '11.5px', color: '#0f172a' }}>
+                                                <strong>{displayMatName}{displayCode ? ` [${displayCode}]` : ''}:</strong> {m.qty} {m.unit || 'pcs'}
+                                              </span>
+                                            );
+                                          })()}
                                           {loc && (
                                             <span style={{
                                               fontSize: '9px',

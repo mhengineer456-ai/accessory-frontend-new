@@ -789,7 +789,7 @@ export default function AllIssuedAndAddedReport({
             itemCode: mat.itemCode || mat.stCode || mat.id || 'ACC-MAT',
             materialName: matName,
             category: mat.category || mat.bomItemName || l.category || 'Trims',
-            qty: Number(mat.qty || mat.issuedQty || mat.volume || l.volume || 1),
+            qty: Number(mat.totalRequired || mat.qty || mat.issuedQty || mat.volume || l.volume || 1),
             unit: mat.unit || 'Pcs',
             rate: resolveItemRate(mat.itemCode || mat.stCode || mat.id, matName, mat.rate || mat.price || mat.cost, mat),
             extraDetails: {
@@ -971,7 +971,7 @@ export default function AllIssuedAndAddedReport({
     });
 
     return list;
-  }, [boneIssues, elasticIssues, extraIssues, issueLogs, weightCaptures, materialPhotoMap, itemCodesList, effectiveMaterials, materialsList]);
+  }, [boneIssues, elasticIssues, extraIssues, issueLogs, effectiveIssueLogs, weightCaptures, materialPhotoMap, itemCodesList, effectiveMaterials, materialsList]);
 
   // ── Apply Filtering (DAILY WISE, DATE WISE, TYPE, SEARCH) ──────────────────────
 

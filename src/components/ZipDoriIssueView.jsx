@@ -596,7 +596,7 @@ export default function ZipDoriIssueView({ currentUser }) {
   }
 
   return (
-    <div className="animate-fade" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+    <div className="animate-fade zip-dori-issue-root" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Top Header & Animated Material-Filling Box Track */}
       <div style={{
         borderRadius: '14px',
@@ -633,6 +633,67 @@ export default function ZipDoriIssueView({ currentUser }) {
             0%, 15% { width: 10%; background-color: #88BDF2; }
             35% { width: 55%; background-color: #BDDDFC; }
             52%, 100% { width: 100%; background-color: #34d399; }
+          }
+          body.dark-theme .zip-dori-issue-root .zd-card {
+            background-color: #111a2b !important;
+            border-color: #334155 !important;
+            color: #e2e8f0 !important;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-kpi-label {
+            color: #94a3b8 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-kpi-val,
+          body.dark-theme .zip-dori-issue-root .zd-title {
+            color: #f1f5f9 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-filter-bar {
+            background-color: #1e293b !important;
+            border-color: #334155 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-filter-btn:not(.zd-active) {
+            color: #cbd5e1 !important;
+          }
+          body.dark-theme .zip-dori-issue-root input,
+          body.dark-theme .zip-dori-issue-root select,
+          body.dark-theme .zip-dori-issue-root textarea {
+            background-color: #1e293b !important;
+            color: #f1f5f9 !important;
+            border-color: #334155 !important;
+          }
+          body.dark-theme .zip-dori-issue-root input::placeholder {
+            color: #64748b !important;
+          }
+          body.dark-theme .zip-dori-issue-root table tbody tr {
+            background-color: #111a2b !important;
+            border-bottom-color: #1e293b !important;
+          }
+          body.dark-theme .zip-dori-issue-root table tbody tr:hover {
+            background-color: rgba(59, 130, 246, 0.1) !important;
+          }
+          body.dark-theme .zip-dori-issue-root table tbody td,
+          body.dark-theme .zip-dori-issue-root table tbody td div:not([style*="color: rgb(4, 120, 87)"]) {
+            color: #e2e8f0 !important;
+            border-bottom-color: #1e293b !important;
+          }
+          body.dark-theme .zip-dori-issue-root table tbody button {
+            background-color: #1e293b !important;
+            color: #f1f5f9 !important;
+            border-color: #475569 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-select-btn {
+            background-color: #1e293b !important;
+            color: #f1f5f9 !important;
+            border-color: #475569 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-details-box {
+            background: #162238 !important;
+            border-color: #334155 !important;
+          }
+          body.dark-theme .zip-dori-issue-root .zd-details-cell {
+            background-color: #111a2b !important;
+            border-color: #334155 !important;
+            color: #f1f5f9 !important;
           }
         `}</style>
         <div style={{
@@ -875,7 +936,7 @@ export default function ZipDoriIssueView({ currentUser }) {
           { label: 'Issue Slips Logged', value: issues.length },
           { label: 'Total Pieces Issued', value: `${totalPiecesIssuedAll.toLocaleString()} Pcs` }
         ].map((kpi, i) => (
-          <div key={i} style={{
+          <div key={i} className="zd-card" style={{
             backgroundColor: '#ffffff',
             border: '1.5px solid #bfdbfe',
             borderRadius: '12px',
@@ -886,8 +947,8 @@ export default function ZipDoriIssueView({ currentUser }) {
             boxShadow: '0 3px 10px rgba(30, 58, 138, 0.06)'
           }}>
             <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>{kpi.label}</div>
-              <div style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a', marginTop: '4px' }}>{kpi.value}</div>
+              <div className="zd-kpi-label" style={{ fontSize: '11px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>{kpi.label}</div>
+              <div className="zd-kpi-val" style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a', marginTop: '4px' }}>{kpi.value}</div>
             </div>
             <div style={{ width: '8px', height: '38px', borderRadius: '999px', background: 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
           </div>
@@ -931,7 +992,7 @@ export default function ZipDoriIssueView({ currentUser }) {
       )}
 
       {/* Step 1: Search & Select Zip / Dori PO */}
-      <div style={{
+      <div className="zd-card" style={{
         backgroundColor: '#ffffff',
         border: '1.5px solid #bfdbfe',
         borderRadius: '16px',
@@ -956,7 +1017,7 @@ export default function ZipDoriIssueView({ currentUser }) {
               1
             </span>
             <div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#1e3a8a' }}>
+              <div className="zd-title" style={{ fontSize: '15px', fontWeight: 800, color: '#1e3a8a' }}>
                 Search &amp; Select Zip or Dori PO ({filteredPos.length})
               </div>
               <div style={{ fontSize: '11.5px', color: '#475569' }}>
@@ -965,7 +1026,7 @@ export default function ZipDoriIssueView({ currentUser }) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px', borderRadius: '10px' }}>
+          <div className="zd-filter-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px', borderRadius: '10px' }}>
             {[
               { key: 'ALL', label: `All (${combinedPos.length})` },
               { key: 'LATEST', label: `Latest (${combinedPos.filter((p) => !p.isOld).length})` },
@@ -979,6 +1040,7 @@ export default function ZipDoriIssueView({ currentUser }) {
                 <button
                   key={t.key}
                   type="button"
+                  className={`zd-filter-btn ${active ? 'zd-active' : ''}`}
                   onClick={() => setPoTypeFilter(t.key)}
                   style={{
                     padding: '6px 12px',
@@ -1206,7 +1268,7 @@ export default function ZipDoriIssueView({ currentUser }) {
 
       {/* Step 2: All Selected PO Details + Receiver Name + Department + Issue Pieces */}
       {selectedPo && (
-        <div style={{
+        <div className="zd-card" style={{
           backgroundColor: '#ffffff',
           border: '1.5px solid #88BDF2',
           borderRadius: '16px',
@@ -1581,7 +1643,7 @@ export default function ZipDoriIssueView({ currentUser }) {
       )}
 
       {/* Bottom: Zip & Dori Issue History */}
-      <div style={{
+      <div className="zd-card" style={{
         backgroundColor: '#ffffff',
         border: '1.5px solid #88BDF2',
         borderRadius: '14px',
@@ -1589,7 +1651,7 @@ export default function ZipDoriIssueView({ currentUser }) {
         boxShadow: '0 4px 16px rgba(136, 189, 242, 0.14)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-          <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0f2942', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="zd-title" style={{ fontSize: '14.5px', fontWeight: 800, color: '#0f2942', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Layers size={17} style={{ color: '#1e3a5f' }} />
             Zip &amp; Dori Issue History ({filteredIssues.length})
           </div>

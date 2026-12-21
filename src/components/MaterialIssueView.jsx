@@ -1825,6 +1825,41 @@ export default function MaterialIssueView({
         throw new Error('Database confirmation failed.');
       }
 
+      // Persist any newly chosen material mappings (for originally unmapped BOM items) back to Design BOM for next time
+      if (design && Array.isArray(design.bom)) {
+        let bomChanged = false;
+        const updatedBom = design.bom.map(b => {
+          if (b.materialId) return b;
+          const newlyMapped = items.find(
+            it => it.materialId && String(it.bomItemName || '').trim().toLowerCase() === String(b.name || '').trim().toLowerCase()
+          );
+          if (newlyMapped) {
+            bomChanged = true;
+            const mat = materials.find(m => String(m.id) === String(newlyMapped.materialId));
+            return {
+              ...b,
+              materialId: newlyMapped.materialId,
+              status: 'yes',
+              isMapped: true,
+              materialName: mat ? mat.name : newlyMapped.materialName,
+              itemCode: mat ? (mat.itemCode || mat.stCode || '') : (newlyMapped.itemCode || '')
+            };
+          }
+          return b;
+        });
+        if (bomChanged) {
+          design.bom = updatedBom;
+          fetch(`${getBackendUrl()}/api/designs/${encodeURIComponent(design.id)}/mapping`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bom: updatedBom,
+              actorName: pName || currentUser?.name || 'Store'
+            })
+          }).catch(() => {});
+        }
+      }
+
       playFeedbackSound('success');
       setFormSuccess(`✓ Saved in DB: Successfully issued materials for Lot ${design.id} production batch of ${p} units!`);
 
