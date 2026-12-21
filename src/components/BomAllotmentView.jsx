@@ -614,14 +614,14 @@ export default function BomAllotmentView({
 
   // Styles based on Dark / Light Mode
   const theme = {
-    bg: isDarkMode ? 'transparent' : '#f4f9ff',
+    bg: isDarkMode ? 'transparent' : '#f4f8ff',
     cardBg: isDarkMode ? '#081419' : '#ffffff',
-    cardBorder: isDarkMode ? 'rgba(45, 212, 191, 0.22)' : '#BDDDFC',
-    tableBg: isDarkMode ? '#071217' : '#f4f9ff',
-    textMain: isDarkMode ? '#f8fafc' : '#0f2942',
-    textMuted: isDarkMode ? '#94a3b8' : '#3b5978',
-    border: isDarkMode ? 'rgba(45, 212, 191, 0.25)' : '#88BDF2',
-    headerBg: isDarkMode ? '#0b2229' : '#BDDDFC'
+    cardBorder: isDarkMode ? 'rgba(45, 212, 191, 0.22)' : '#bfdbfe',
+    tableBg: isDarkMode ? '#071217' : '#f4f8ff',
+    textMain: isDarkMode ? '#f8fafc' : '#0f172a',
+    textMuted: isDarkMode ? '#94a3b8' : '#475569',
+    border: isDarkMode ? 'rgba(45, 212, 191, 0.25)' : '#93c5fd',
+    headerBg: isDarkMode ? '#0b2229' : '#1e3a8a'
   };
 
   return (
@@ -671,10 +671,10 @@ export default function BomAllotmentView({
         gap: '16px',
         marginBottom: '20px',
         padding: '18px 22px',
-        borderRadius: '16px',
-        background: isDarkMode ? 'linear-gradient(135deg, #0b2229 0%, #07151a 100%)' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
-        border: `1.5px solid ${theme.border}`,
-        boxShadow: isDarkMode ? '0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(45, 212, 191, 0.15)' : '0 6px 20px rgba(136, 189, 242, 0.28)'
+        borderRadius: '14px',
+        background: isDarkMode ? 'linear-gradient(135deg, #0b2229 0%, #07151a 100%)' : 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+        border: isDarkMode ? `1.5px solid ${theme.border}` : '1.5px solid #1e3a8a',
+        boxShadow: isDarkMode ? '0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(45, 212, 191, 0.15)' : '0 4px 16px rgba(30, 58, 138, 0.18)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <style>{`
@@ -730,7 +730,7 @@ export default function BomAllotmentView({
             </div>
           </div>
           <div>
-              <h1 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '-0.02em', color: theme.textMain }}>
+              <h1 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '-0.02em', color: '#ffffff' }}>
                 BOM Stock Allotment &amp; Requirement Engine
               </h1>
 
@@ -756,8 +756,8 @@ export default function BomAllotmentView({
                 cursor: 'pointer',
                 fontSize: '12px',
                 fontWeight: '700',
-                background: viewMode === 'materials' ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)' : 'transparent',
-                color: viewMode === 'materials' ? '#0f2942' : theme.textMuted
+                background: viewMode === 'materials' ? '#1e3a8a' : 'transparent',
+                color: viewMode === 'materials' ? '#ffffff' : theme.textMuted
               }}
             >
               Material Allotment
@@ -775,7 +775,7 @@ export default function BomAllotmentView({
                 cursor: 'pointer',
                 fontSize: '12px',
                 fontWeight: '700',
-                background: viewMode === 'special_lot' ? '#0f2942' : 'transparent',
+                background: viewMode === 'special_lot' ? '#1e3a8a' : 'transparent',
                 color: viewMode === 'special_lot' ? '#ffffff' : theme.textMuted
               }}
             >
@@ -1418,7 +1418,7 @@ export default function BomAllotmentView({
                 {kpiStats.totalActiveCount} Items
               </div>
             </div>
-            <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: 'linear-gradient(180deg, #BDDDFC 0%, #88BDF2 100%)' }} />
+            <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
           </div>
 
           {/* Card 2: Materials with Shortage */}
@@ -1440,7 +1440,7 @@ export default function BomAllotmentView({
                   {kpiStats.shortageCount} Materials
                 </div>
               </div>
-              <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: kpiStats.shortageCount > 0 ? '#fecaca' : 'linear-gradient(180deg, #BDDDFC 0%, #88BDF2 100%)' }} />
+              <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: kpiStats.shortageCount > 0 ? '#fecaca' : 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
             </div>
           </div>
 
@@ -1496,11 +1496,11 @@ export default function BomAllotmentView({
                     borderRadius: '8px',
                     fontSize: '11.5px',
                     fontWeight: '700',
-                    border: selectedCategory === cat ? '1.5px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                    border: selectedCategory === cat ? '1.5px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
                     background: selectedCategory === cat
-                      ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)'
-                      : (isDarkMode ? '#1e293b' : '#f4f9ff'),
-                    color: selectedCategory === cat ? '#0f2942' : theme.textMuted,
+                      ? '#1e3a8a'
+                      : (isDarkMode ? '#1e293b' : '#f8fafc'),
+                    color: selectedCategory === cat ? '#ffffff' : theme.textMuted,
                     cursor: 'pointer'
                   }}
                 >
@@ -1519,11 +1519,11 @@ export default function BomAllotmentView({
                   borderRadius: '8px',
                   fontSize: '11.5px',
                   fontWeight: '700',
-                  border: filterStatus === 'all' ? '1.5px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                  border: filterStatus === 'all' ? '1.5px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
                   background: filterStatus === 'all'
-                    ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)'
-                    : (isDarkMode ? '#1e293b' : '#f4f9ff'),
-                  color: filterStatus === 'all' ? '#0f2942' : theme.textMuted,
+                    ? '#1e3a8a'
+                    : (isDarkMode ? '#1e293b' : '#f8fafc'),
+                  color: filterStatus === 'all' ? '#ffffff' : theme.textMuted,
                   cursor: 'pointer'
                 }}
               >
@@ -1633,14 +1633,14 @@ export default function BomAllotmentView({
                       onClick={() => setSelectedMaterialId(item.materialId)}
                       style={{
                         background: isSelected
-                          ? (isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #f4f9ff 0%, #BDDDFC 100%)')
+                          ? (isDarkMode ? '#1e293b' : '#eff6ff')
                           : theme.cardBg,
-                        border: isSelected ? '2px solid #88BDF2' : `1px solid ${theme.cardBorder}`,
+                        border: isSelected ? '2px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
                         borderRadius: '12px',
                         padding: '12px 14px',
                         cursor: 'pointer',
                         transition: 'all 0.15s ease',
-                        boxShadow: isSelected ? '0 4px 14px rgba(136, 189, 242, 0.32)' : '0 2px 6px rgba(136, 189, 242, 0.08)',
+                        boxShadow: isSelected ? '0 4px 14px rgba(30, 58, 138, 0.18)' : '0 2px 6px rgba(30, 58, 138, 0.05)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '8px'
@@ -1664,11 +1664,11 @@ export default function BomAllotmentView({
                               fontFamily: 'monospace',
                               fontSize: '10.5px',
                               fontWeight: '700',
-                              color: isDarkMode ? '#BDDDFC' : '#0f2942',
-                              backgroundColor: isDarkMode ? '#1e293b' : '#BDDDFC',
+                              color: isDarkMode ? '#93c5fd' : '#ffffff',
+                              backgroundColor: isDarkMode ? '#1e293b' : '#1e3a8a',
                               padding: '1px 6px',
                               borderRadius: '4px',
-                          border: '1px solid #88BDF2'
+                              border: '1px solid #1e3a8a'
                             }}>
                               {item.itemCode}
                             </span>
@@ -1777,9 +1777,9 @@ export default function BomAllotmentView({
                           fontWeight: '800',
                           padding: '3px 10px',
                           borderRadius: '6px',
-                      background: isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
-                          color: isDarkMode ? '#BDDDFC' : '#0f2942',
-                          border: '1px solid #88BDF2'
+                      background: isDarkMode ? '#1e293b' : '#1e3a8a',
+                          color: isDarkMode ? '#93c5fd' : '#ffffff',
+                          border: '1px solid #1e3a8a'
                         }}>
                           {activeItem.itemCode}
                         </span>
@@ -1881,9 +1881,9 @@ export default function BomAllotmentView({
                       }}>
                         <thead>
                           <tr style={{
-                            background: isDarkMode ? '#1e293b' : 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+                            background: isDarkMode ? '#1e293b' : '#1e3a8a',
                             borderBottom: `1.5px solid ${theme.border}`,
-                            color: isDarkMode ? '#f8fafc' : '#0f2942',
+                            color: '#ffffff',
                             fontSize: '12px',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em'

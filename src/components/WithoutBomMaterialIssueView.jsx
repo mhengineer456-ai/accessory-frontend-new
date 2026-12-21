@@ -1686,9 +1686,32 @@ export default function WithoutBomMaterialIssueView({
   onRedirectToTab,
   onSubmitApproval = null,
   initialTab = 'issue',
-  isMovementReport = false
+  isMovementReport = false,
+  blockDecemberWithoutBom: blockDecemberWithoutBomProp
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'issue');
+  const [blockDecemberWithoutBomSetting, setBlockDecemberWithoutBomSetting] = useState(() => {
+    if (typeof blockDecemberWithoutBomProp === 'boolean') return blockDecemberWithoutBomProp;
+    return localStorage.getItem('gpdms_block_december_without_bom') === 'true';
+  });
+
+  useEffect(() => {
+    if (typeof blockDecemberWithoutBomProp === 'boolean') {
+      setBlockDecemberWithoutBomSetting(blockDecemberWithoutBomProp);
+    }
+  }, [blockDecemberWithoutBomProp]);
+
+  useEffect(() => {
+    fetch(`${getBackendUrl()}/api/settings`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data && data.blockDecemberWithoutBom !== undefined) {
+          setBlockDecemberWithoutBomSetting(Boolean(data.blockDecemberWithoutBom));
+          localStorage.setItem('gpdms_block_december_without_bom', Boolean(data.blockDecemberWithoutBom).toString());
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (Array.isArray(materials) && materials.length > 0 && typeof window !== 'undefined') {
@@ -2076,6 +2099,37 @@ export default function WithoutBomMaterialIssueView({
   }, [items, materials]);
 
   const hasShortageItems = shortageItemsList.length > 0;
+
+  // Detect December 2026+ cutting lot date for Without-BOM block setting
+  const isDecemberLotDate = (rawDate) => {
+    if (!rawDate) return false;
+    const str = String(rawDate).trim();
+    if (!str) return false;
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+      const month = parseInt(dmy[2], 10);
+      const year = parseInt(dmy[3], 10);
+      return year >= 2026 && month === 12;
+    }
+    const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (ymd) {
+      const year = parseInt(ymd[1], 10);
+      const month = parseInt(ymd[2], 10);
+      return year >= 2026 && month === 12;
+    }
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return d.getFullYear() >= 2026 && d.getMonth() === 11;
+    }
+    return /\bdec(ember)?\b/i.test(str) && /2026/.test(str);
+  };
+
+  const currentLotCuttingDate = activeLotCutting?.dateOfIssue || activeLotCutting?.header?.Date_of_Issue || activeLotCutting?.header?.JobOrder_Date || activeLotCutting?.header?.Saved_At || '';
+  const isBlockedDecemberLot = Boolean(
+    blockDecemberWithoutBomSetting &&
+    lotNo.trim() &&
+    isDecemberLotDate(currentLotCuttingDate)
+  );
 
   // Compute total issue quantity sum across all items (always whole integer, rounded up if decimal)
   const totalIssueQuantitySum = useMemo(() => {
@@ -4295,6 +4349,14 @@ export default function WithoutBomMaterialIssueView({
       playFeedbackSound('error');
       lotNoInputRef.current?.focus();
       lotNoInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    if (isBlockedDecemberLot) {
+      const msg = `⛔ Lot #${effectiveLot} is a December lot (${currentLotCuttingDate}). Without BOM issue is disabled for December lots — please issue via With BOM Issue.`;
+      setFormError(msg);
+      playFeedbackSound('error');
+      alert(msg);
       return;
     }
 
@@ -7371,6 +7433,45 @@ export default function WithoutBomMaterialIssueView({
             </div>
           </div>
 
+          {isBlockedDecemberLot && (
+            <div style={{
+              background: '#fef2f2',
+              border: '1.5px solid #ef4444',
+              borderRadius: '10px',
+              padding: '12px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#991b1b', fontSize: '13px', fontWeight: '700' }}>
+                <AlertTriangle size={18} style={{ color: '#dc2626', flexShrink: 0 }} />
+                <span>
+                  Lot #{lotNo.trim()} is a December lot ({currentLotCuttingDate}). Without BOM issue is blocked by Settings — December lots can only be issued in <strong>With BOM Issue</strong>.
+                </span>
+              </div>
+              {typeof onSwitchToWithBom === 'function' && (
+                <button
+                  type="button"
+                  onClick={onSwitchToWithBom}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#1e3a8a',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: '800',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Switch to With BOM Issue
+                </button>
+              )}
+            </div>
+          )}
+
           {/* ── ALREADY ISSUED MATERIALS STANDALONE CARD WITH EYE HIDE/SHOW TOGGLE & CLOSE ── */}
           {previouslyIssuedForCurrentLot && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo) && (
             <div style={{
@@ -8650,34 +8751,36 @@ export default function WithoutBomMaterialIssueView({
               {/* Confirm & Issue Button (Far Right) */}
               <button
                 type="button"
-                disabled={submitting || hasShortageItems}
+                disabled={submitting || hasShortageItems || isBlockedDecemberLot}
                 onClick={handleSubmitIssue}
                 style={{
                   padding: '11px 24px',
                   borderRadius: '8px',
                   border: 'none',
-                  background: hasShortageItems
+                  background: (hasShortageItems || isBlockedDecemberLot)
                     ? '#94a3b8'
                     : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
                   color: '#ffffff',
                   fontSize: '13.5px',
                   fontWeight: '800',
-                  cursor: (submitting || hasShortageItems) ? 'not-allowed' : 'pointer',
+                  cursor: (submitting || hasShortageItems || isBlockedDecemberLot) ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  boxShadow: hasShortageItems ? 'none' : '0 4px 14px rgba(22, 163, 74, 0.35)',
+                  boxShadow: (hasShortageItems || isBlockedDecemberLot) ? 'none' : '0 4px 14px rgba(22, 163, 74, 0.35)',
                   transition: 'all 0.2s',
-                  opacity: hasShortageItems ? 0.75 : 1
+                  opacity: (hasShortageItems || isBlockedDecemberLot) ? 0.75 : 1
                 }}
               >
                 <Zap size={16} />
                 <span>
-                  {hasShortageItems
-                    ? '⛔ Stock Shortage in Rack'
-                    : submitting
-                      ? 'Issuing Challan...'
-                      : '⚡ Confirm Issue & Give Challan / Bill'}
+                  {isBlockedDecemberLot
+                    ? '⛔ December Lot (Use With BOM)'
+                    : hasShortageItems
+                      ? '⛔ Stock Shortage in Rack'
+                      : submitting
+                        ? 'Issuing Challan...'
+                        : '⚡ Confirm Issue & Give Challan / Bill'}
                 </span>
               </button>
               </div>

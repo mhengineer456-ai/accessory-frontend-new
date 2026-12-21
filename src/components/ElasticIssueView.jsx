@@ -1113,23 +1113,8 @@ export default function ElasticIssueView({
       return n === normTarget || s === clean;
     };
 
-    // Combine all known issue logs
+    // Combine all known live database issue logs (no stale localStorage ghost entries)
     const allLogs = [...(initialIssueLogsProp || []), ...(fetchedIssueLogs || [])];
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const localWithoutBom = localStorage.getItem('without_bom_logs');
-        if (localWithoutBom) {
-          const parsed = JSON.parse(localWithoutBom);
-          if (Array.isArray(parsed)) {
-            parsed.forEach(p => {
-              if (p && p.id && !allLogs.some(l => String(l.id || '').toUpperCase() === String(p.id).toUpperCase())) {
-                allLogs.push(p);
-              }
-            });
-          }
-        }
-      }
-    } catch (_) { }
 
     // Deduplicate allLogs by id
     const dedupeLogs = [];
@@ -2222,14 +2207,9 @@ export default function ElasticIssueView({
               };
             });
             markDbRecordsConfirmedInCache(normalized.map(n => ({ ...n, id: n.slipNo })));
-            // Keep any unsynced local entries ('saving' / 'failed') visible alongside DB records
-            const pendingLocal = localList.filter(l => {
-              const s = normalizeSlipNo(l.slipNo);
-              return s && (l.syncStatus === 'failed' || l.syncStatus === 'saving') && !normalized.some(n => n.slipNo === s);
-            });
-            const mergedList = [...pendingLocal, ...normalized];
-            setIssueHistory(mergedList);
-            localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(mergedList.slice(0, 100)));
+            // Use only live database records so deleted DB entries never stay cached locally
+            setIssueHistory(normalized);
+            localStorage.setItem('gpdms_elastic_issue_history', JSON.stringify(normalized.slice(0, 100)));
             setLoadingHistory(false);
             return;
           }

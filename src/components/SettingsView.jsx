@@ -183,6 +183,8 @@ export default function SettingsView({
   onToggleAllowWarehouseAddRack,
   allowAgainstLotPo = false,
   onToggleAllowAgainstLotPo,
+  blockDecemberWithoutBom = false,
+  onToggleBlockDecemberWithoutBom,
   globalNotice = { text: '', type: 'info', updatedAt: '', updatedBy: '' },
   onSaveGlobalNotice
 }) {
@@ -197,6 +199,65 @@ export default function SettingsView({
   }, [globalNotice?.text, globalNotice?.type]);
   // Registered Users (Signup Name & Gmail / Email) State
   const [registeredUsers, setRegisteredUsers] = useState([]);
+  const [userActionBusyId, setUserActionBusyId] = useState(null);
+  const [userActionMsg, setUserActionMsg] = useState(null);
+
+  const handleToggleUserActive = async (u) => {
+    if (!u?.id) return;
+    const currentlyActive = u.is_active === undefined || u.is_active === null || Number(u.is_active) === 1;
+    const nextActive = !currentlyActive;
+    const actionLabel = nextActive ? 'ACTIVATE' : 'DEACTIVATE';
+    if (!window.confirm(`${actionLabel} account for "${u.name}" (${u.email})?${!nextActive ? '\n\nDeactivated users will not be able to log in.' : ''}`)) {
+      return;
+    }
+    setUserActionBusyId(u.id);
+    setUserActionMsg(null);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/users/${u.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: nextActive, actorUserId: currentUser?.id })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update user status.');
+      setRegisteredUsers(prev => prev.map(row => (row.id === u.id ? { ...row, is_active: nextActive ? 1 : 0 } : row)));
+      setUserActionMsg({ type: 'success', text: data.message || `User ${nextActive ? 'activated' : 'deactivated'}.` });
+    } catch (err) {
+      setUserActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setUserActionBusyId(null);
+      setTimeout(() => setUserActionMsg(null), 4000);
+    }
+  };
+
+  const handleDeleteUser = async (u) => {
+    if (!u?.id) return;
+    const currentlyActive = u.is_active === undefined || u.is_active === null || Number(u.is_active) === 1;
+    if (currentlyActive) {
+      setUserActionMsg({ type: 'error', text: `Deactivate "${u.name}" first before deleting.` });
+      setTimeout(() => setUserActionMsg(null), 4000);
+      return;
+    }
+    if (!window.confirm(`Permanently DELETE deactivated user "${u.name}" (${u.email})? This cannot be undone.`)) {
+      return;
+    }
+    setUserActionBusyId(u.id);
+    setUserActionMsg(null);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/users/${u.id}?actorUserId=${encodeURIComponent(currentUser?.id || '')}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to delete user.');
+      setRegisteredUsers(prev => prev.filter(row => row.id !== u.id));
+      setUserActionMsg({ type: 'success', text: data.message || 'User permanently deleted.' });
+    } catch (err) {
+      setUserActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setUserActionBusyId(null);
+      setTimeout(() => setUserActionMsg(null), 4000);
+    }
+  };
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userSearchQuery, setUserSearchQuery] = useState('');
 
@@ -1103,6 +1164,20 @@ export default function SettingsView({
           </div>
         </div>
 
+        {userActionMsg && (
+          <div style={{
+            marginBottom: '12px',
+            padding: '10px 14px',
+            borderRadius: '8px',
+            fontSize: '12.5px',
+            fontWeight: '700',
+            background: userActionMsg.type === 'error' ? '#fef2f2' : '#ecfdf5',
+            color: userActionMsg.type === 'error' ? '#b91c1c' : '#047857',
+            border: `1px solid ${userActionMsg.type === 'error' ? '#fecaca' : '#a7f3d0'}`
+          }}>
+            {userActionMsg.text}
+          </div>
+        )}
         {displayUsers.length === 0 ? (
           <div style={{ padding: '30px', textAlign: 'center', color: 'var(--text-muted)' }}>
             <User size={32} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
@@ -1119,11 +1194,14 @@ export default function SettingsView({
                   <th style={{ padding: '10px 14px' }}>ROLE</th>
                   <th style={{ padding: '10px 14px' }}>ACCOUNT STATUS</th>
                   <th style={{ padding: '10px 14px' }}>REGISTRATION DATE</th>
+                  <th style={{ padding: '10px 14px', textAlign: 'right' }}>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
                 {displayUsers.map((u, index) => {
                   const isCurrent = currentUser && (u.email === currentUser.email || u.id === currentUser.id);
+                  const isUserActive = u.is_active === undefined || u.is_active === null || Number(u.is_active) === 1;
+                  const isBusy = userActionBusyId === u.id;
                   return (
                     <tr key={u.id || u.email || index} style={{
                       borderBottom: '1px solid var(--border-color)',
@@ -1190,23 +1268,89 @@ export default function SettingsView({
                         </span>
                       </td>
                       <td style={{ padding: '12px 14px' }}>
-                        <span style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11.5px',
-                          fontWeight: '700',
-                          color: '#059669',
-                          background: 'rgba(16, 185, 129, 0.1)',
-                          padding: '2px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid rgba(16, 185, 129, 0.25)'
-                        }}>
-                          <CheckCircle size={12} /> Active &bull; Verified
-                        </span>
+                        {isUserActive ? (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11.5px',
+                            fontWeight: '700',
+                            color: '#059669',
+                            background: 'rgba(16, 185, 129, 0.1)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid rgba(16, 185, 129, 0.25)'
+                          }}>
+                            <CheckCircle size={12} /> Active &bull; Verified
+                          </span>
+                        ) : (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11.5px',
+                            fontWeight: '700',
+                            color: '#dc2626',
+                            background: 'rgba(239, 68, 68, 0.1)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid rgba(239, 68, 68, 0.25)'
+                          }}>
+                            <X size={12} /> Deactivated &bull; Login Blocked
+                          </span>
+                        )}
                       </td>
                       <td style={{ padding: '12px 14px', color: 'var(--text-muted)', fontSize: '12px' }}>
                         {u.created_at ? new Date(u.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Active Account'}
+                      </td>
+                      <td style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {isCurrent ? (
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>Current Session</span>
+                        ) : (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleToggleUserActive(u)}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                fontSize: '11.5px',
+                                fontWeight: '700',
+                                cursor: isBusy ? 'not-allowed' : 'pointer',
+                                border: isUserActive ? '1px solid #fdba74' : '1px solid #86efac',
+                                background: isUserActive ? '#fff7ed' : '#ecfdf5',
+                                color: isUserActive ? '#c2410c' : '#047857'
+                              }}
+                              title={isUserActive ? 'Deactivate user (blocks login)' : 'Re-activate user'}
+                            >
+                              {isUserActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || isUserActive}
+                              onClick={() => handleDeleteUser(u)}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                fontSize: '11.5px',
+                                fontWeight: '700',
+                                cursor: (isBusy || isUserActive) ? 'not-allowed' : 'pointer',
+                                border: isUserActive ? '1px solid #e2e8f0' : '1px solid #fca5a5',
+                                background: isUserActive ? '#f8fafc' : '#fef2f2',
+                                color: isUserActive ? '#94a3b8' : '#dc2626',
+                                opacity: isUserActive ? 0.65 : 1,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                              title={isUserActive ? 'Deactivate user first before deleting' : 'Permanently delete deactivated user'}
+                            >
+                              <Trash2 size={12} />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -2255,6 +2399,158 @@ export default function SettingsView({
                   ) : (
                     <Eye size={13} style={{ color: '#64748b' }} />
                   )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── DECEMBER LOT WITHOUT-BOM RESTRICTION SETTING ── */}
+          <div className="panel" style={{
+            border: blockDecemberWithoutBom ? '1.5px solid rgba(239, 68, 68, 0.45)' : '1.5px solid rgba(30, 58, 138, 0.3)',
+            background: blockDecemberWithoutBom ? 'linear-gradient(180deg, rgba(239, 68, 68, 0.04) 0%, var(--bg-primary) 100%)' : 'linear-gradient(180deg, rgba(30, 58, 138, 0.03) 0%, var(--bg-primary) 100%)'
+          }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Shield size={18} className="text-accent" />
+                Block December Lots in Without BOM Issue
+              </h3>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(30, 58, 138, 0.1)',
+                color: '#1e3a8a',
+                border: '1px solid rgba(30, 58, 138, 0.2)'
+              }}>
+                Issue Rule
+              </span>
+            </div>
+
+            <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.45' }}>
+              When turned <strong>ON</strong>, December lots cannot be issued in <strong>Without BOM Issue</strong> and can only be issued in <strong>With BOM Issue</strong>.
+            </p>
+
+            <div
+              onClick={() => {
+                if (onToggleBlockDecemberWithoutBom) {
+                  onToggleBlockDecemberWithoutBom(!blockDecemberWithoutBom);
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '14px 18px',
+                borderRadius: '12px',
+                backgroundColor: blockDecemberWithoutBom ? 'rgba(239, 68, 68, 0.07)' : 'rgba(100, 116, 139, 0.06)',
+                border: blockDecemberWithoutBom ? '1.5px solid rgba(239, 68, 68, 0.4)' : '1.5px solid rgba(100, 116, 139, 0.22)',
+                cursor: 'pointer',
+                transition: 'all 0.25s ease',
+                userSelect: 'none'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: blockDecemberWithoutBom
+                    ? 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)'
+                    : 'linear-gradient(135deg, #64748b 0%, #475569 100%)',
+                  color: '#ffffff'
+                }}>
+                  <Shield size={22} />
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
+                    <span style={{
+                      fontSize: '14px',
+                      fontWeight: '800',
+                      color: blockDecemberWithoutBom ? '#b91c1c' : 'var(--text-main)'
+                    }}>
+                      {blockDecemberWithoutBom ? 'December Block: ON (With BOM Only)' : 'December Block: OFF'}
+                    </span>
+                    <span style={{
+                      fontSize: '10px',
+                      fontWeight: '800',
+                      textTransform: 'uppercase',
+                      padding: '2px 7px',
+                      borderRadius: '9999px',
+                      backgroundColor: blockDecemberWithoutBom ? '#fee2e2' : '#e2e8f0',
+                      color: blockDecemberWithoutBom ? '#b91c1c' : '#475569',
+                      border: blockDecemberWithoutBom ? '1px solid #fca5a5' : '1px solid #cbd5e1'
+                    }}>
+                      {blockDecemberWithoutBom ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                    {blockDecemberWithoutBom
+                      ? 'December lots are blocked in Without BOM Issue and allowed only in With BOM Issue.'
+                      : 'All lots (including December) are allowed in Without BOM Issue.'}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  position: 'relative',
+                  width: '68px',
+                  height: '36px',
+                  borderRadius: '9999px',
+                  background: blockDecemberWithoutBom
+                    ? 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)'
+                    : 'linear-gradient(135deg, #94a3b8 0%, #64748b 100%)',
+                  transition: 'all 0.3s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                  padding: '3px',
+                  boxSizing: 'border-box',
+                  flexShrink: 0
+                }}
+                title={blockDecemberWithoutBom ? 'Click to switch OFF' : 'Click to switch ON'}
+              >
+                <span style={{
+                  position: 'absolute',
+                  left: '10px',
+                  fontSize: '10px',
+                  fontWeight: '900',
+                  color: '#ffffff',
+                  opacity: blockDecemberWithoutBom ? 1 : 0,
+                  pointerEvents: 'none'
+                }}>
+                  ON
+                </span>
+                <span style={{
+                  position: 'absolute',
+                  right: '9px',
+                  fontSize: '9.5px',
+                  fontWeight: '900',
+                  color: '#ffffff',
+                  opacity: !blockDecemberWithoutBom ? 1 : 0,
+                  pointerEvents: 'none'
+                }}>
+                  OFF
+                </span>
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '50%',
+                    backgroundColor: '#ffffff',
+                    boxShadow: '0 3px 8px rgba(0,0,0,0.22)',
+                    transform: `translateX(${blockDecemberWithoutBom ? '34px' : '2px'})`,
+                    transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: blockDecemberWithoutBom ? '#dc2626' : '#64748b'
+                  }}
+                >
+                  {blockDecemberWithoutBom ? <Shield size={14} /> : <Eye size={13} />}
                 </div>
               </div>
             </div>

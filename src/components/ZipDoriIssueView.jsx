@@ -603,10 +603,10 @@ export default function ZipDoriIssueView({ currentUser }) {
     <div className="animate-fade" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Top Header & Animated Material-Filling Box Track */}
       <div style={{
-        borderRadius: '16px',
+        borderRadius: '14px',
         overflow: 'hidden',
-        border: '1.5px solid #88BDF2',
-        boxShadow: '0 6px 20px rgba(136, 189, 242, 0.28)'
+        border: '1.5px solid #1e3a8a',
+        boxShadow: '0 4px 16px rgba(30, 58, 138, 0.14)'
       }}>
         <style>{`
           @keyframes zdConveyorScroll {
@@ -640,7 +640,7 @@ export default function ZipDoriIssueView({ currentUser }) {
           }
         `}</style>
         <div style={{
-          background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+          background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
           padding: '18px 22px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -654,23 +654,23 @@ export default function ZipDoriIssueView({ currentUser }) {
             height: '46px',
             borderRadius: '12px',
             backgroundColor: '#ffffff',
-            border: '1.5px solid #88BDF2',
+            border: '1.5px solid #bfdbfe',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#0f2942',
-            boxShadow: '0 4px 12px rgba(15, 41, 66, 0.08)'
+            color: '#1e3a8a',
+            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.14)'
           }}>
             <Package size={22} />
           </div>
           <div>
-            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 800, color: '#0f2942' }}>
+            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 800, color: '#ffffff' }}>
               Zip &amp; Dori PO Issue
             </h2>
-            <div style={{ fontSize: '12.5px', color: '#1e3a5f', marginTop: '2px', fontWeight: 500 }}>
+            <div style={{ fontSize: '12.5px', color: '#dbeafe', marginTop: '2px', fontWeight: 500 }}>
               View all Zip &amp; Dori Purchase Orders, select a PO, enter receiver name &amp; issue pieces
               {lastSheetSyncAt && (
-                <span style={{ marginLeft: '10px', fontSize: '11.5px', color: '#0f2942', fontWeight: 700, backgroundColor: 'rgba(255,255,255,0.65)', padding: '2px 8px', borderRadius: '999px' }}>
+                <span style={{ marginLeft: '10px', fontSize: '11.5px', color: '#1e3a8a', fontWeight: 700, backgroundColor: '#ffffff', padding: '2px 8px', borderRadius: '999px' }}>
                   DB Updated: {lastSheetSyncAt}
                 </span>
               )}
@@ -881,19 +881,19 @@ export default function ZipDoriIssueView({ currentUser }) {
         ].map((kpi, i) => (
           <div key={i} style={{
             backgroundColor: '#ffffff',
-            border: '1.5px solid #BDDDFC',
+            border: '1.5px solid #bfdbfe',
             borderRadius: '12px',
             padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            boxShadow: '0 3px 10px rgba(136, 189, 242, 0.14)'
+            boxShadow: '0 3px 10px rgba(30, 58, 138, 0.06)'
           }}>
             <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#1e3a5f', textTransform: 'uppercase' }}>{kpi.label}</div>
-              <div style={{ fontSize: '20px', fontWeight: 800, color: '#0f2942', marginTop: '4px' }}>{kpi.value}</div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>{kpi.label}</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a', marginTop: '4px' }}>{kpi.value}</div>
             </div>
-            <div style={{ width: '8px', height: '38px', borderRadius: '999px', background: 'linear-gradient(180deg, #BDDDFC 0%, #88BDF2 100%)' }} />
+            <div style={{ width: '8px', height: '38px', borderRadius: '999px', background: 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
           </div>
         ))}
       </div>
@@ -937,10 +937,10 @@ export default function ZipDoriIssueView({ currentUser }) {
       {/* Step 1: Search & Select Zip / Dori PO */}
       <div style={{
         backgroundColor: '#ffffff',
-        border: '1.5px solid #88BDF2',
+        border: '1.5px solid #bfdbfe',
         borderRadius: '16px',
         padding: '18px 20px',
-        boxShadow: '0 6px 20px rgba(136, 189, 242, 0.16)'
+        boxShadow: '0 4px 16px rgba(30, 58, 138, 0.06)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -948,19 +948,19 @@ export default function ZipDoriIssueView({ currentUser }) {
               width: '28px',
               height: '28px',
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
-              color: '#0f2942',
+              background: '#1e3a8a',
+              color: '#ffffff',
               fontSize: '12.5px',
               fontWeight: 800,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              border: '1px solid #88BDF2'
+              border: '1px solid #1e3a8a'
             }}>
               1
             </span>
             <div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f2942' }}>
+              <div style={{ fontSize: '15px', fontWeight: 800, color: '#1e3a8a' }}>
                 Search &amp; Select Zip or Dori PO ({filteredPos.length})
               </div>
               <div style={{ fontSize: '11.5px', color: '#475569' }}>
@@ -969,7 +969,7 @@ export default function ZipDoriIssueView({ currentUser }) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', backgroundColor: '#eef6ff', border: '1px solid #BDDDFC', padding: '4px', borderRadius: '10px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px', borderRadius: '10px' }}>
             {[
               { key: 'ALL', label: `All (${combinedPos.length})` },
               { key: 'LATEST', label: `Latest (${combinedPos.filter((p) => !p.isOld).length})` },
@@ -987,12 +987,12 @@ export default function ZipDoriIssueView({ currentUser }) {
                   style={{
                     padding: '6px 12px',
                     borderRadius: '8px',
-                    border: active ? '1px solid #88BDF2' : '1px solid transparent',
+                    border: active ? '1px solid #1e3a8a' : '1px solid transparent',
                     cursor: 'pointer',
                     fontSize: '12px',
                     fontWeight: 700,
-                    background: active ? 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)' : 'transparent',
-                    color: active ? '#0f2942' : '#475569'
+                    background: active ? '#1e3a8a' : 'transparent',
+                    color: active ? '#ffffff' : '#475569'
                   }}
                 >
                   {t.label}
@@ -1065,19 +1065,19 @@ export default function ZipDoriIssueView({ currentUser }) {
 
         {/* PO Search Results Table */}
         {(!selectedPo || poSearch.trim().length > 0) && (
-          <div style={{ maxHeight: '340px', overflowY: 'auto', borderRadius: '12px', border: '1px solid #BDDDFC' }}>
+          <div style={{ maxHeight: '340px', overflowY: 'auto', borderRadius: '12px', border: '1px solid #bfdbfe' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
               <thead>
-                <tr style={{ background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)', position: 'sticky', top: 0, zIndex: 2 }}>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>Type</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>PO No</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>Lot No</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>Style / Garment</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>Fabric / Supplier</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase' }}>Gate / Store Scan</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>PO Pcs</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Remaining</th>
-                  <th style={{ padding: '11px 12px', color: '#0f2942', fontSize: '11px', textTransform: 'uppercase', textAlign: 'center' }}>Action</th>
+                <tr style={{ background: '#1e3a8a', position: 'sticky', top: 0, zIndex: 2 }}>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>Type</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>PO No</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>Lot No</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>Style / Garment</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>Fabric / Supplier</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>Gate / Store Scan</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>PO Pcs</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Remaining</th>
+                  <th style={{ padding: '11px 12px', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', textAlign: 'center' }}>Action</th>
                 </tr>
               </thead>
               <tbody>

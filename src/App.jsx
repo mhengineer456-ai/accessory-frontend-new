@@ -581,6 +581,10 @@ export default function App() {
     const saved = localStorage.getItem('gpdms_allow_against_lot_po');
     return saved !== null ? saved === 'true' : false; // OFF by default as requested
   });
+  const [blockDecemberWithoutBom, setBlockDecemberWithoutBom] = useState(() => {
+    const saved = localStorage.getItem('gpdms_block_december_without_bom');
+    return saved !== null ? saved === 'true' : false;
+  });
   const [globalNotice, setGlobalNotice] = useState(() => {
     try {
       const saved = localStorage.getItem('gpdms_global_notice');
@@ -1052,6 +1056,10 @@ export default function App() {
       if (data.allowAgainstLotPo !== undefined) {
         setAllowAgainstLotPo(Boolean(data.allowAgainstLotPo));
         localStorage.setItem('gpdms_allow_against_lot_po', Boolean(data.allowAgainstLotPo).toString());
+      }
+      if (data.blockDecemberWithoutBom !== undefined) {
+        setBlockDecemberWithoutBom(Boolean(data.blockDecemberWithoutBom));
+        localStorage.setItem('gpdms_block_december_without_bom', Boolean(data.blockDecemberWithoutBom).toString());
       }
       if (data.globalNotice !== undefined && typeof data.globalNotice === 'object') {
         const normalizedNotice = {
@@ -1992,6 +2000,28 @@ export default function App() {
       setTimeout(() => setToast(null), 4000);
     } catch (err) {
       console.error('Failed to save allow_against_lot_po setting:', err);
+    }
+  };
+
+  const handleToggleBlockDecemberWithoutBom = async (newValue) => {
+    setBlockDecemberWithoutBom(newValue);
+    localStorage.setItem('gpdms_block_december_without_bom', newValue.toString());
+    try {
+      await fetch(`${getBackendUrl()}/api/settings/block_december_without_bom`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: newValue })
+      });
+      setToast({
+        type: 'success',
+        title: 'December Without-BOM Setting Saved',
+        message: newValue
+          ? 'December lots are now BLOCKED in Without BOM Issue (With BOM only).'
+          : 'December lots are now ALLOWED in Without BOM Issue.'
+      });
+      setTimeout(() => setToast(null), 4000);
+    } catch (err) {
+      console.error('Failed to save block_december_without_bom setting:', err);
     }
   };
 
@@ -3537,6 +3567,7 @@ export default function App() {
                   onSwitchToWithBom={() => handleTabClick('material_issue')}
                   onRedirectToTab={(tab) => handleTabClick(tab)}
                   onSubmitApproval={handleSubmitApprovalRequest}
+                  blockDecemberWithoutBom={blockDecemberWithoutBom}
                 />
               )}
 
@@ -3796,6 +3827,8 @@ export default function App() {
                   onToggleAllowWarehouseAddRack={handleToggleAllowWarehouseAddRack}
                   allowAgainstLotPo={allowAgainstLotPo}
                   onToggleAllowAgainstLotPo={handleToggleAllowAgainstLotPo}
+                  blockDecemberWithoutBom={blockDecemberWithoutBom}
+                  onToggleBlockDecemberWithoutBom={handleToggleBlockDecemberWithoutBom}
                   globalNotice={globalNotice}
                   onSaveGlobalNotice={handleSaveGlobalNotice}
                 />

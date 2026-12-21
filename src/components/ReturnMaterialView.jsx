@@ -1222,7 +1222,7 @@ export default function ReturnMaterialView({
           left: 0;
           right: 0;
           height: 3px;
-          background: linear-gradient(90deg, #6366f1, #10b981, #6366f1);
+          background: linear-gradient(90deg, #1e3a8a, #2563eb, #1e3a8a);
           background-size: 200% 100%;
           animation: shimmerGrad 4s ease infinite;
         }
@@ -1241,10 +1241,10 @@ export default function ReturnMaterialView({
           width: 58px;
           height: 58px;
           border-radius: 16px;
-          background: linear-gradient(135deg, #6366f1 0%, #10b981 100%);
+          background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
           color: white;
           font-size: 26px;
-          box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+          box-shadow: 0 8px 24px rgba(30, 58, 138, 0.28);
           flex-shrink: 0;
         }
 
@@ -1253,7 +1253,7 @@ export default function ReturnMaterialView({
           font-size: 1.65rem;
           font-weight: 900;
           font-family: var(--font-family-title);
-          background: linear-gradient(135deg, #312e81 0%, #6366f1 50%, #10b981 100%);
+          background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
           -webkit-background-clip: text;
           -webkit-text-fill-color: transparent;
           background-clip: text;
@@ -1348,24 +1348,24 @@ export default function ReturnMaterialView({
         }
 
         .RM_ModeBtn.active-lot {
-          background: linear-gradient(135deg, #6366f1, #8b5cf6);
+          background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
           color: #ffffff !important;
           font-weight: 700;
-          box-shadow: 0 4px 14px rgba(99, 102, 241, 0.32);
+          box-shadow: 0 4px 14px rgba(30, 58, 138, 0.28);
         }
 
         .RM_ModeBtn.active-quick {
-          background: linear-gradient(135deg, #10b981, #059669);
+          background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
           color: #ffffff !important;
           font-weight: 700;
-          box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
+          box-shadow: 0 4px 14px rgba(30, 58, 138, 0.28);
         }
 
         .RM_ModeBtn.active-history {
-          background: linear-gradient(135deg, #0ea5e9, #0284c7);
+          background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
           color: #ffffff !important;
           font-weight: 700;
-          box-shadow: 0 4px 14px rgba(14, 165, 233, 0.32);
+          box-shadow: 0 4px 14px rgba(30, 58, 138, 0.28);
         }
 
         .RM_TabCount {
@@ -1449,13 +1449,13 @@ export default function ReturnMaterialView({
         }
 
         .RM_SearchInput:focus {
-          border-color: #6366f1;
-          box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+          border-color: #1d4ed8;
+          box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
           background: var(--bg-secondary, #ffffff);
         }
 
         .RM_BtnPrimary {
-          background: linear-gradient(135deg, #6366f1, #8b5cf6);
+          background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
           color: white;
           font-weight: 700;
           font-size: 0.9rem;
@@ -1467,7 +1467,7 @@ export default function ReturnMaterialView({
           align-items: center;
           gap: 8px;
           transition: all 0.22s ease;
-          box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
+          box-shadow: 0 4px 14px rgba(30, 58, 138, 0.28);
         }
 
         .RM_BtnPrimary:hover:not(:disabled) {
@@ -1817,15 +1817,15 @@ export default function ReturnMaterialView({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
           {/* ── BARCODE / QR SCANNER CARD ───────────────────────────── */}
-          <div className="RM_Card" style={{ border: '1.5px solid rgba(99, 102, 241, 0.25)', background: 'var(--card-bg)' }}>
-            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.04) 100%)' }}>
+          <div className="RM_Card" style={{ border: '1.5px solid #bfdbfe', background: 'var(--card-bg)' }}>
+            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(30, 58, 138, 0.06) 0%, rgba(29, 78, 216, 0.03) 100%)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: '10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <div style={{
                     width: '36px', height: '36px', borderRadius: '10px',
-                    background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+                    background: 'linear-gradient(135deg, #1e3a8a, #1d4ed8)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#ffffff', boxShadow: '0 3px 10px rgba(99,102,241,0.3)'
+                    color: '#ffffff', boxShadow: '0 3px 10px rgba(30, 58, 138, 0.25)'
                   }}>
                     <Barcode size={18} />
                   </div>
@@ -1849,7 +1849,7 @@ export default function ReturnMaterialView({
                 <div className="RM_SearchBox" style={{ flex: 1 }}>
                   <Barcode size={18} style={{
                     position: 'absolute', left: '16px', top: '50%',
-                    transform: 'translateY(-50%)', color: '#6366f1', pointerEvents: 'none', zIndex: 2
+                    transform: 'translateY(-50%)', color: '#1d4ed8', pointerEvents: 'none', zIndex: 2
                   }} />
                   <input
                     ref={barcodeInputRef}
@@ -1858,7 +1858,7 @@ export default function ReturnMaterialView({
                     placeholder="Scan Lot barcode or Material barcode (e.g. 62115, MAT-101, BTN-01)..."
                     value={barcodeInput}
                     onChange={(e) => setBarcodeInput(e.target.value)}
-                    style={{ paddingLeft: '44px', border: '1.5px solid rgba(99,102,241,0.3)' }}
+                    style={{ paddingLeft: '44px', border: '1.5px solid #bfdbfe' }}
                   />
                   {barcodeInput && (
                     <button
@@ -1876,7 +1876,7 @@ export default function ReturnMaterialView({
                 <button
                   type="submit"
                   className="RM_BtnPrimary"
-                  style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', minWidth: '130px' }}
+                  style={{ background: 'linear-gradient(135deg, #1e3a8a, #1d4ed8)', minWidth: '130px' }}
                 >
                   <Barcode size={16} />
                   Scan / Enter
@@ -1910,12 +1910,12 @@ export default function ReturnMaterialView({
 
           {/* ── SEARCH CARD ────────────────────────────────────────── */}
           <div className="RM_Card">
-            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.04) 0%, transparent 100%)' }}>
+            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(30, 58, 138, 0.05) 0%, transparent 100%)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{
                   width: '34px', height: '34px', borderRadius: '10px',
-                  background: 'rgba(99,102,241,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: '#6366f1'
+                  background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  color: '#1d4ed8'
                 }}>
                   <Hash size={16} />
                 </div>
@@ -2564,20 +2564,20 @@ export default function ReturnMaterialView({
           {/* Info Banner */}
           <div style={{
             padding: '18px 24px', borderRadius: '16px',
-            background: 'linear-gradient(135deg, rgba(16,185,129,0.08) 0%, rgba(5,150,105,0.04) 100%)',
-            border: '1px solid rgba(16,185,129,0.2)',
+            background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+            border: '1px solid #bfdbfe',
             display: 'flex', alignItems: 'flex-start', gap: '14px',
-            boxShadow: '0 4px 12px rgba(16,185,129,0.02)'
+            boxShadow: '0 4px 12px rgba(30, 58, 138, 0.04)'
           }}>
             <div style={{
               width: '38px', height: '38px', borderRadius: '10px', flexShrink: 0,
-              background: 'rgba(16,185,129,0.12)', display: 'flex', alignItems: 'center',
-              justifyContent: 'center', color: 'var(--success)'
+              background: '#1e3a8a', display: 'flex', alignItems: 'center',
+              justifyContent: 'center', color: '#ffffff'
             }}>
               <Zap size={18} />
             </div>
             <div>
-              <div style={{ fontWeight: '800', fontSize: '14px', color: '#059669', marginBottom: '4px' }}>
+              <div style={{ fontWeight: '800', fontSize: '14px', color: '#1e3a8a', marginBottom: '4px' }}>
                 Quick Return Mode
               </div>
               <div style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: '500' }}>
@@ -2589,12 +2589,12 @@ export default function ReturnMaterialView({
           {/* Materials Table */}
           <div className="RM_Card">
             {/* Header */}
-            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(16,185,129,0.04) 0%, transparent 100%)' }}>
+            <div className="RM_CardHeader" style={{ background: 'linear-gradient(135deg, rgba(30, 58, 138, 0.05) 0%, transparent 100%)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div style={{
                   width: '32px', height: '32px', borderRadius: '9px',
-                  background: 'rgba(16,185,129,0.08)', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', color: 'var(--success)'
+                  background: '#eff6ff', display: 'flex', alignItems: 'center',
+                  justifyContent: 'center', color: '#1d4ed8'
                 }}>
                   <TrendingDown size={15} />
                 </div>
@@ -2605,7 +2605,7 @@ export default function ReturnMaterialView({
                   {filledItems > 0 && (
                     <span style={{
                       marginLeft: '10px', fontSize: '12px', fontWeight: '600',
-                      color: 'var(--success)', background: 'rgba(16,185,129,0.1)',
+                      color: '#1e3a8a', background: '#eff6ff',
                       padding: '2px 8px', borderRadius: '20px'
                     }}>
                       {filledItems} ready · {totalReturnQty} units
@@ -2652,7 +2652,7 @@ export default function ReturnMaterialView({
                       gap: '12px', alignItems: 'center',
                       padding: '12px 24px',
                       borderBottom: index < returnItems.length - 1 ? '1px solid var(--border-color)' : 'none',
-                      background: isHovered ? 'rgba(16,185,129,0.02)' : 'transparent',
+                      background: isHovered ? 'rgba(30, 58, 138, 0.03)' : 'transparent',
                       transition: 'background 0.2s'
                     }}
                   >
@@ -2713,7 +2713,7 @@ export default function ReturnMaterialView({
                   textTransform: 'uppercase', letterSpacing: '0.06em',
                   marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
                 }}>
-                  <User size={13} color="#10b981" />
+                  <User size={13} color="#1d4ed8" />
                   Person Name (Returned By) <span style={{ color: 'var(--danger)' }}>*</span>
                 </label>
                 <input
@@ -2734,7 +2734,7 @@ export default function ReturnMaterialView({
                   textTransform: 'uppercase', letterSpacing: '0.06em',
                   marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
                 }}>
-                  <Hash size={13} color="#10b981" />
+                  <Hash size={13} color="#1d4ed8" />
                   Lot No Option (Optional Link)
                 </label>
                 <input

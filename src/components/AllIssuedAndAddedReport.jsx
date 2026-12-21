@@ -175,29 +175,9 @@ export default function AllIssuedAndAddedReport({
         const d = await elRes.json();
         const apiRecords = Array.isArray(d) ? d : [];
         markDbRecordsConfirmedInCache(apiRecords.map(x => ({ ...x, id: x.slipNo || x.slip_no })));
-        try {
-          const localSaved = localStorage.getItem('gpdms_elastic_issue_history');
-          if (localSaved) {
-            const parsed = JSON.parse(localSaved);
-            if (Array.isArray(parsed)) {
-              parsed.forEach(p => {
-                const pSlip = String(p.slipNo || p.slip_no || '').trim().toLowerCase();
-                if (pSlip && !apiRecords.some(e => String(e.slipNo || e.slip_no || '').trim().toLowerCase() === pSlip)) {
-                  apiRecords.push(p);
-                }
-              });
-            }
-          }
-        } catch (_) { }
         setElasticIssues(apiRecords);
       } else {
-        try {
-          const localSaved = localStorage.getItem('gpdms_elastic_issue_history');
-          if (localSaved) {
-            const parsed = JSON.parse(localSaved);
-            if (Array.isArray(parsed)) setElasticIssues(parsed);
-          }
-        } catch (_) { }
+        setElasticIssues([]);
       }
       if (exRes && exRes.ok) {
         const d = await exRes.json();
@@ -499,28 +479,8 @@ export default function AllIssuedAndAddedReport({
       });
     });
 
-    // 2. INGEST DEDICATED ELASTIC, TAPE & OTHER ACCESSORY ISSUES (API + LocalStorage Sync)
+    // 2. INGEST DEDICATED ELASTIC, TAPE & OTHER ACCESSORY ISSUES (Live API DB Records Only)
     const combinedElasticList = [...(elasticIssues || [])];
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const localSaved = localStorage.getItem('gpdms_elastic_issue_history');
-        if (localSaved) {
-          const parsed = JSON.parse(localSaved);
-          if (Array.isArray(parsed)) {
-            parsed.forEach(p => {
-              const pSlip = String(p.slipNo || p.slip_no || '').trim().toLowerCase();
-              if (!pSlip) return;
-              const existingIdx = combinedElasticList.findIndex(e => String(e.slipNo || e.slip_no || '').trim().toLowerCase() === pSlip);
-              if (existingIdx >= 0) {
-                combinedElasticList[existingIdx] = { ...combinedElasticList[existingIdx], ...p };
-              } else {
-                combinedElasticList.push(p);
-              }
-            });
-          }
-        }
-      }
-    } catch (_) { }
 
     combinedElasticList.forEach(e => {
       const docNo = e.slipNo || e.slip_no || (e.id ? `ELASTIC-${e.id}` : 'SLIP');

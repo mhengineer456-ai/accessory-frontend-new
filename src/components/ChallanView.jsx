@@ -644,18 +644,18 @@ export default function ChallanView({
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div style={{
             width: '38px', height: '38px', borderRadius: '9px',
-            background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+            background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#ffffff', boxShadow: '0 3px 10px rgba(15, 23, 42, 0.15)'
+            color: '#ffffff', boxShadow: '0 3px 10px rgba(30, 58, 138, 0.22)'
           }}>
             <FileSpreadsheet size={20} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h1 style={{ margin: 0, fontSize: '17px', fontWeight: '900', color: '#0f172a', letterSpacing: '-0.3px' }}>
+              <h1 style={{ margin: 0, fontSize: '17px', fontWeight: '900', color: '#1e3a8a', letterSpacing: '-0.3px' }}>
                 Component Issue Challan
               </h1>
-              <span style={{ fontSize: '11px', fontWeight: '800', background: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: '5px', border: '1px solid #cbd5e1' }}>
+              <span style={{ fontSize: '11px', fontWeight: '800', background: '#eff6ff', color: '#1e40af', padding: '2px 8px', borderRadius: '5px', border: '1px solid #bfdbfe' }}>
                 {currentChallanNo}
               </span>
             </div>
@@ -681,7 +681,7 @@ export default function ChallanView({
                 padding: '6px 14px',
                 borderRadius: '6px',
                 border: 'none',
-                background: viewMode === 'form' ? '#0f172a' : 'transparent',
+                background: viewMode === 'form' ? '#1e3a8a' : 'transparent',
                 color: viewMode === 'form' ? '#ffffff' : '#64748b',
                 fontSize: '12px',
                 fontWeight: '700',
@@ -698,7 +698,7 @@ export default function ChallanView({
                 padding: '6px 14px',
                 borderRadius: '6px',
                 border: 'none',
-                background: viewMode === 'history' ? '#0f172a' : 'transparent',
+                background: viewMode === 'history' ? '#1e3a8a' : 'transparent',
                 color: viewMode === 'history' ? '#ffffff' : '#64748b',
                 fontSize: '12px',
                 fontWeight: '700',
@@ -737,23 +737,22 @@ export default function ChallanView({
         /* UNIFIED FULL-WIDTH CHALLAN FORM (Never squished or cut off) */
         <div style={{
           background: '#ffffff',
-          border: '1px solid #e2e8f0',
+          border: '1px solid #bfdbfe',
           borderRadius: '12px',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.03)',
+          boxShadow: '0 1px 4px rgba(30, 58, 138, 0.05)',
           overflow: 'hidden'
         }}>
 
-          {/* SECTION 1: LOT NUMBER & PRODUCTION SPECIFICATIONS */}
           {/* SECTION 1: LOT NUMBER & PRODUCTION SPECIFICATIONS (OPTIONAL) */}
-          <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9' }}>
+          <div style={{ padding: '20px 24px', borderBottom: '1px solid #e2e8f0' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{
                   width: '24px', height: '24px', borderRadius: '6px',
-                  background: '#0f172a', color: '#ffffff', display: 'flex',
+                  background: '#1e3a8a', color: '#ffffff', display: 'flex',
                   alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '800'
                 }}>1</span>
-                <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <span style={{ fontSize: '13px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                   PRODUCTION LOT DETAILS
                 </span>
                 <span style={{ fontSize: '10.5px', fontWeight: '700', background: '#f1f5f9', color: '#64748b', padding: '2px 8px', borderRadius: '4px', border: '1px solid #e2e8f0' }}>
@@ -795,7 +794,7 @@ export default function ChallanView({
                     disabled={searchingLot}
                     style={{
                       padding: '0 14px', borderRadius: '8px', border: 'none',
-                      background: '#0f172a', color: '#ffffff', fontSize: '12px', fontWeight: '700',
+                      background: '#1e3a8a', color: '#ffffff', fontSize: '12px', fontWeight: '700',
                       cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap'
                     }}
                   >
@@ -866,10 +865,10 @@ export default function ChallanView({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{
                   width: '24px', height: '24px', borderRadius: '6px',
-                  background: '#0f172a', color: '#ffffff', display: 'flex',
+                  background: '#1e3a8a', color: '#ffffff', display: 'flex',
                   alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '800'
                 }}>2</span>
-                <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <span style={{ fontSize: '13px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                   COMPONENT SPECIFICATION & ISSUE PIECES
                 </span>
               </div>
@@ -899,8 +898,8 @@ export default function ChallanView({
                     style={{
                       padding: '5px 10px',
                       borderRadius: '6px',
-                      border: isSelected ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
-                      background: isSelected ? '#0f172a' : '#f8fafc',
+                      border: isSelected ? '1.5px solid #1e3a8a' : '1px solid #cbd5e1',
+                      background: isSelected ? '#1e3a8a' : '#f8fafc',
                       color: isSelected ? '#ffffff' : '#334155',
                       fontSize: '11.5px',
                       fontWeight: '700',
@@ -1014,10 +1013,10 @@ export default function ChallanView({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{
                   width: '24px', height: '24px', borderRadius: '6px',
-                  background: '#0f172a', color: '#ffffff', display: 'flex',
+                  background: '#1e3a8a', color: '#ffffff', display: 'flex',
                   alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '800'
                 }}>3</span>
-                <span style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <span style={{ fontSize: '13px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                   HANDOVER SIGNATORIES & AUTHORIZATION
                 </span>
               </div>

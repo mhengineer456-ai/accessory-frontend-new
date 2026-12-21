@@ -4512,12 +4512,12 @@ export default function ExtraMaterialIssueView({
             gap: '12px',
             padding: '12px 18px',
             borderRadius: '14px',
-            background: issueMethod === 'without_bom' ? '#faf5ff' : '#f0f9ff',
-            border: issueMethod === 'without_bom' ? '1.5px solid #ddd6fe' : '1.5px solid #bae6fd',
+            background: '#eff6ff',
+            border: '1.5px solid #bfdbfe',
             marginBottom: '4px'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '13px', fontWeight: '800', color: issueMethod === 'without_bom' ? '#581c87' : '#0369a1' }}>
+              <span style={{ fontSize: '13px', fontWeight: '800', color: '#1e3a8a' }}>
                 Select Issue Method:
               </span>
               <div style={{ display: 'inline-flex', background: '#ffffff', padding: '4px', borderRadius: '10px', border: '1px solid #cbd5e1', gap: '4px' }}>
@@ -4531,9 +4531,9 @@ export default function ExtraMaterialIssueView({
                     cursor: 'pointer',
                     fontSize: '12.5px',
                     fontWeight: '800',
-                    background: issueMethod === 'with_bom' ? 'linear-gradient(135deg, #4f46e5 0%, #4338ca 100%)' : 'transparent',
+                    background: issueMethod === 'with_bom' ? 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)' : 'transparent',
                     color: issueMethod === 'with_bom' ? '#ffffff' : '#64748b',
-                    boxShadow: issueMethod === 'with_bom' ? '0 2px 8px rgba(79, 70, 229, 0.3)' : 'none',
+                    boxShadow: issueMethod === 'with_bom' ? '0 2px 8px rgba(30, 58, 138, 0.28)' : 'none',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px'
@@ -4551,9 +4551,9 @@ export default function ExtraMaterialIssueView({
                     cursor: 'pointer',
                     fontSize: '12.5px',
                     fontWeight: '800',
-                    background: issueMethod === 'without_bom' ? 'linear-gradient(135deg, #7c3aed 0%, #581c87 100%)' : 'transparent',
+                    background: issueMethod === 'without_bom' ? 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)' : 'transparent',
                     color: issueMethod === 'without_bom' ? '#ffffff' : '#64748b',
-                    boxShadow: issueMethod === 'without_bom' ? '0 2px 8px rgba(124, 58, 237, 0.35)' : 'none',
+                    boxShadow: issueMethod === 'without_bom' ? '0 2px 8px rgba(30, 58, 138, 0.28)' : 'none',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px'
@@ -5597,36 +5597,36 @@ export default function ExtraMaterialIssueView({
             }}>
               {/* Header Banner - Royal Purple Theme */}
               <div style={{
-                background: 'linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%)',
+                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
                 borderRadius: '12px',
-                border: '1.5px solid #ddd6fe',
+                border: '1.5px solid #bfdbfe',
                 padding: '16px 20px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
                 gap: '12px',
-                boxShadow: '0 2px 8px rgba(107, 33, 168, 0.05)'
+                boxShadow: '0 2px 8px rgba(30, 58, 138, 0.06)'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <div style={{
                     width: '42px',
                     height: '42px',
                     borderRadius: '10px',
-                    backgroundColor: '#7c3aed',
+                    backgroundColor: '#1e3a8a',
                     color: '#ffffff',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    boxShadow: '0 4px 10px rgba(124, 58, 237, 0.3)'
+                    boxShadow: '0 4px 10px rgba(30, 58, 138, 0.28)'
                   }}>
                     <Zap size={22} />
                   </div>
                   <div>
-                    <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#581c87' }}>
+                    <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#1e3a8a' }}>
                       Direct Extra Material Requisition (Without BOM)
                     </h2>
-                    <p style={{ margin: '3px 0 0 0', fontSize: '12px', color: '#6b21a8', fontWeight: '600' }}>
+                    <p style={{ margin: '3px 0 0 0', fontSize: '12px', color: '#1e40af', fontWeight: '600' }}>
                       Issue any inventory trims or accessories directly to cutting/production floor without requiring a pre-approved BOM.
                     </p>
                   </div>
@@ -5637,10 +5637,10 @@ export default function ExtraMaterialIssueView({
                     fontSize: '11px',
                     fontWeight: '800',
                     backgroundColor: '#ffffff',
-                    color: '#6b21a8',
+                    color: '#1e3a8a',
                     padding: '6px 14px',
                     borderRadius: '8px',
-                    border: '1px solid #ddd6fe',
+                    border: '1px solid #bfdbfe',
                     boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
                   }}>
                     ⚡ UNRESTRICTED FLOOR ISSUE
@@ -5665,7 +5665,7 @@ export default function ExtraMaterialIssueView({
                 }}>
                   {/* Header Bar */}
                   <div style={{
-                    background: 'linear-gradient(135deg, #6b21a8 0%, #581c87 100%)',
+                    background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                     color: '#ffffff',
                     padding: '10px 16px',
                     display: 'flex',
@@ -5740,14 +5740,14 @@ export default function ExtraMaterialIssueView({
                               padding: '0 10px 0 30px',
                               fontSize: '13px',
                               fontWeight: '800',
-                              border: (formError && !woLotId.trim()) ? '2px solid #ef4444' : '1.5px solid #7c3aed',
+                              border: (formError && !woLotId.trim()) ? '2px solid #ef4444' : '1.5px solid #1d4ed8',
                               background: (formError && !woLotId.trim()) ? '#fef2f2' : '#faf5ff',
                               color: '#0f172a',
                               borderRadius: '6px',
                               boxSizing: 'border-box'
                             }}
                           />
-                          <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#7c3aed' }} />
+                          <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
                           <datalist id="existing-lots-list">
                             {(cuttingHeaders || []).slice(0, 100).map((ch, idx) => (
                               <option key={`ch-${ch.Lot_Number || idx}`} value={ch.Lot_Number}>
@@ -5852,7 +5852,7 @@ export default function ExtraMaterialIssueView({
                             padding: '0 10px',
                             fontSize: '12.5px',
                             fontWeight: '700',
-                            border: (formError && !woReceiverName.trim()) ? '2px solid #ef4444' : '1.5px solid #ddd6fe',
+                            border: (formError && !woReceiverName.trim()) ? '2px solid #ef4444' : '1.5px solid #bfdbfe',
                             background: (formError && !woReceiverName.trim()) ? '#fef2f2' : '#ffffff',
                             borderRadius: '6px',
                             boxSizing: 'border-box'
@@ -5926,7 +5926,7 @@ export default function ExtraMaterialIssueView({
                 }}>
                   {/* Header Bar */}
                   <div style={{
-                    background: 'linear-gradient(135deg, #6b21a8 0%, #581c87 100%)',
+                    background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                     color: '#ffffff',
                     padding: '10px 16px',
                     display: 'flex',
@@ -5964,9 +5964,9 @@ export default function ExtraMaterialIssueView({
                           padding: '2px 8px',
                           fontSize: '10.5px',
                           fontWeight: '700',
-                          color: '#6b21a8',
-                          background: '#faf5ff',
-                          border: '1px solid #ddd6fe',
+                          color: '#1e3a8a',
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
                           borderRadius: '5px',
                           cursor: isReloadingCuttingCache ? 'not-allowed' : 'pointer'
                         }}
@@ -6138,7 +6138,7 @@ export default function ExtraMaterialIssueView({
                           boxSizing: 'border-box'
                         }}
                       />
-                      <Scan size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#7c3aed' }} />
+                      <Scan size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#1d4ed8' }} />
                     </div>
                     <button
                       type="submit"
@@ -6146,7 +6146,7 @@ export default function ExtraMaterialIssueView({
                         padding: '7px 14px',
                         borderRadius: '7px',
                         border: 'none',
-                        background: 'linear-gradient(135deg, #7c3aed 0%, #6b21a8 100%)',
+                        background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                         color: '#ffffff',
                         fontSize: '12px',
                         fontWeight: '800',
@@ -6154,7 +6154,7 @@ export default function ExtraMaterialIssueView({
                         display: 'flex',
                         alignItems: 'center',
                         gap: '4px',
-                        boxShadow: '0 2px 4px rgba(124, 58, 237, 0.25)'
+                        boxShadow: '0 2px 4px rgba(30, 58, 138, 0.25)'
                       }}
                     >
                       <Zap size={13} />
@@ -6194,7 +6194,7 @@ export default function ExtraMaterialIssueView({
                         padding: '0 16px',
                         borderRadius: '7px',
                         border: 'none',
-                        background: '#581c87',
+                        background: '#1e3a8a',
                         color: '#ffffff',
                         fontSize: '12px',
                         fontWeight: '800',
@@ -6202,7 +6202,7 @@ export default function ExtraMaterialIssueView({
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
-                        boxShadow: '0 2px 4px rgba(88, 28, 135, 0.2)'
+                        boxShadow: '0 2px 4px rgba(30, 58, 138, 0.2)'
                       }}
                     >
                       <Plus size={14} />
@@ -6244,9 +6244,9 @@ export default function ExtraMaterialIssueView({
                   boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
                   overflow: 'hidden'
                 }}>
-                  {/* Purple Banner */}
+                  {/* Navy Blue Banner */}
                   <div style={{
-                    background: 'linear-gradient(135deg, #6b21a8 0%, #581c87 100%)',
+                    background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                     color: '#ffffff',
                     padding: '10px 16px',
                     display: 'flex',
@@ -6259,7 +6259,7 @@ export default function ExtraMaterialIssueView({
                       <Package size={16} />
                       <span>3. Material Allocation &amp; Stock Deduction Grid</span>
                     </div>
-                    <span style={{ fontSize: '11px', color: '#e9d5ff' }}>
+                    <span style={{ fontSize: '11px', color: '#dbeafe' }}>
                       Select one or multiple items to issue. Inventory stock will be deducted and recorded on the official Challan / Bill.
                     </span>
                   </div>
@@ -6268,7 +6268,7 @@ export default function ExtraMaterialIssueView({
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
                       <thead>
-                        <tr style={{ background: '#3b0764', color: '#ffffff', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        <tr style={{ background: '#0f286e', color: '#ffffff', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                           <th style={{ padding: '10px 8px', width: '36px', textAlign: 'center' }}>#</th>
                           <th style={{ padding: '10px 10px', minWidth: '150px' }}>Component / Type ({woItems.length})</th>
                           <th style={{ padding: '10px 12px', minWidth: '250px' }}>Inventory Material *</th>
@@ -6281,11 +6281,11 @@ export default function ExtraMaterialIssueView({
                           </th>
                           <th style={{ padding: '10px 6px', width: '85px', textAlign: 'center' }}>
                             <div>Mult / Per Pc</div>
-                            <div style={{ fontSize: '8.5px', color: '#e9d5ff', fontWeight: '600', textTransform: 'none' }}>(× / ÷)</div>
+                            <div style={{ fontSize: '8.5px', color: '#bfdbfe', fontWeight: '600', textTransform: 'none' }}>(× / ÷)</div>
                           </th>
                           <th style={{ padding: '10px 6px', width: '90px', textAlign: 'center' }}>
                             <div>Multiplier</div>
-                            <div style={{ fontSize: '8.5px', color: '#e9d5ff', fontWeight: '600', textTransform: 'none' }}>(e.g. 10 / Pc)</div>
+                            <div style={{ fontSize: '8.5px', color: '#bfdbfe', fontWeight: '600', textTransform: 'none' }}>(e.g. 10 / Pc)</div>
                           </th>
                           <th style={{ padding: '10px 10px', width: '125px', textAlign: 'center' }}>Total Issue Qty</th>
                           <th style={{ padding: '10px 8px', width: '75px', textAlign: 'center' }}>Unit</th>
@@ -6426,9 +6426,9 @@ export default function ExtraMaterialIssueView({
                                     }}
                                     title={`Click to toggle Multiply (×) / Divide (÷). Currently: ${item.multiplierOp === 'divide' ? 'Divide (÷)' : 'Multiply (×)'}`}
                                     style={{
-                                      border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #a855f7',
-                                      background: item.multiplierOp === 'divide' ? '#fef3c7' : '#faf5ff',
-                                      color: item.multiplierOp === 'divide' ? '#b45309' : '#6b21a8',
+                                      border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #93c5fd',
+                                      background: item.multiplierOp === 'divide' ? '#fef3c7' : '#eff6ff',
+                                      color: item.multiplierOp === 'divide' ? '#b45309' : '#1e3a8a',
                                       borderRadius: '6px',
                                       padding: '0 6px',
                                       fontSize: '14px',
@@ -6454,12 +6454,12 @@ export default function ExtraMaterialIssueView({
                                       height: '36px',
                                       padding: '0 6px',
                                       borderRadius: '6px',
-                                      border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #ddd6fe',
-                                      background: item.multiplierOp === 'divide' ? '#fffbeb' : '#faf5ff',
+                                      border: item.multiplierOp === 'divide' ? '1.5px solid #f59e0b' : '1.5px solid #bfdbfe',
+                                      background: item.multiplierOp === 'divide' ? '#fffbeb' : '#eff6ff',
                                       fontSize: '14px',
                                       fontWeight: '800',
                                       textAlign: 'center',
-                                      color: item.multiplierOp === 'divide' ? '#b45309' : '#581c87',
+                                      color: item.multiplierOp === 'divide' ? '#b45309' : '#1e3a8a',
                                       boxSizing: 'border-box',
                                       outline: 'none'
                                     }}
@@ -6471,7 +6471,7 @@ export default function ExtraMaterialIssueView({
                               {/* Total Issue Qty */}
                               <td style={{ padding: '10px 10px', textAlign: 'center', width: '135px', minWidth: '135px', verticalAlign: 'middle' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                  <div style={{ fontSize: '10px', color: item.multiplierOp === 'divide' ? '#b45309' : '#6b21a8', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                  <div style={{ fontSize: '10px', color: item.multiplierOp === 'divide' ? '#b45309' : '#1e40af', fontWeight: '800', whiteSpace: 'nowrap' }}>
                                     {getMultiplierFormulaText(item.baseQty || item.extraQty || 0, item.multiplier, item.multiplierOp, item.extraQty || 0)}
                                   </div>
                                   <div style={{ position: 'relative', width: '100%', maxWidth: '120px' }}>
@@ -6487,17 +6487,17 @@ export default function ExtraMaterialIssueView({
                                         height: '38px',
                                         padding: '6px 10px',
                                         borderRadius: '8px',
-                                        border: isStockLow ? '2px solid #ef4444' : (parseFloat(item.extraQty) > 0 ? '2px solid #7c3aed' : '1.5px solid #cbd5e1'),
+                                        border: isStockLow ? '2px solid #ef4444' : (parseFloat(item.extraQty) > 0 ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1'),
                                         background: isStockLow ? '#fef2f2' : '#ffffff',
                                         fontSize: '14px',
                                         fontWeight: '800',
                                         textAlign: 'center',
-                                        color: isStockLow ? '#dc2626' : (parseFloat(item.extraQty) > 0 ? '#581c87' : '#0f172a'),
+                                        color: isStockLow ? '#dc2626' : (parseFloat(item.extraQty) > 0 ? '#1e3a8a' : '#0f172a'),
                                         boxSizing: 'border-box',
                                         outline: 'none',
                                         boxShadow: isStockLow
                                           ? '0 0 0 2px rgba(239, 68, 68, 0.15)'
-                                          : (parseFloat(item.extraQty) > 0 ? '0 0 0 2px rgba(124, 58, 237, 0.15)' : 'none'),
+                                          : (parseFloat(item.extraQty) > 0 ? '0 0 0 2px rgba(29, 78, 216, 0.15)' : 'none'),
                                         transition: 'all 0.15s ease'
                                       }}
                                     />
@@ -6658,9 +6658,9 @@ export default function ExtraMaterialIssueView({
                           gap: '6px',
                           padding: '8px 14px',
                           borderRadius: '7px',
-                          border: '1.5px solid #ddd6fe',
+                          border: '1.5px solid #bfdbfe',
                           background: '#ffffff',
-                          color: '#581c87',
+                          color: '#1e3a8a',
                           fontSize: '12px',
                           fontWeight: '800',
                           cursor: 'pointer'
@@ -6672,7 +6672,7 @@ export default function ExtraMaterialIssueView({
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                      <div style={{ fontSize: '12px', color: '#6b21a8', fontWeight: '700' }}>
+                      <div style={{ fontSize: '12px', color: '#1e40af', fontWeight: '700' }}>
                         Configured: <strong>{woItems.filter(i => i.materialId && parseFloat(i.extraQty) > 0).length}</strong> of <strong>{woItems.length}</strong> items ready
                       </div>
 
@@ -6683,7 +6683,7 @@ export default function ExtraMaterialIssueView({
                           padding: '11px 26px',
                           borderRadius: '9px',
                           border: 'none',
-                          background: 'linear-gradient(135deg, #7c3aed 0%, #581c87 100%)',
+                          background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                           color: '#ffffff',
                           fontSize: '13.5px',
                           fontWeight: '800',
@@ -6691,7 +6691,7 @@ export default function ExtraMaterialIssueView({
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
-                          boxShadow: '0 4px 14px rgba(88, 28, 135, 0.35)',
+                          boxShadow: '0 4px 14px rgba(30, 58, 138, 0.28)',
                           transition: 'all 0.2s ease'
                         }}
                       >

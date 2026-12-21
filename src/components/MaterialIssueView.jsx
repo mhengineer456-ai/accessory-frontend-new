@@ -2900,13 +2900,13 @@ export default function MaterialIssueView({
               padding: '9px 18px',
               borderRadius: '8px',
               border: 'none',
-              background: issueWorkflowMode === 'lot_bom' ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)' : 'transparent',
+              background: issueWorkflowMode === 'lot_bom' ? 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)' : 'transparent',
               color: issueWorkflowMode === 'lot_bom' ? '#ffffff' : 'var(--text-muted, #64748b)',
               fontWeight: '700',
               fontSize: '13px',
               cursor: 'pointer',
               transition: 'all 0.2s',
-              boxShadow: issueWorkflowMode === 'lot_bom' ? '0 2px 8px rgba(2, 132, 199, 0.3)' : 'none'
+              boxShadow: issueWorkflowMode === 'lot_bom' ? '0 2px 8px rgba(30, 58, 138, 0.28)' : 'none'
             }}
           >
             <Layers size={16} />
@@ -2946,13 +2946,13 @@ export default function MaterialIssueView({
               padding: '9px 18px',
               borderRadius: '8px',
               border: 'none',
-              background: issueWorkflowMode === 'barcode_scan' ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)' : 'transparent',
+              background: issueWorkflowMode === 'barcode_scan' ? 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)' : 'transparent',
               color: issueWorkflowMode === 'barcode_scan' ? '#ffffff' : 'var(--text-muted, #64748b)',
               fontWeight: '700',
               fontSize: '13px',
               cursor: 'pointer',
               transition: 'all 0.2s',
-              boxShadow: issueWorkflowMode === 'barcode_scan' ? '0 2px 8px rgba(2, 132, 199, 0.3)' : 'none'
+              boxShadow: issueWorkflowMode === 'barcode_scan' ? '0 2px 8px rgba(30, 58, 138, 0.28)' : 'none'
             }}
           >
             <Scan size={16} />
@@ -3011,10 +3011,10 @@ export default function MaterialIssueView({
           )}
 
           {/* ── TOP SECTION: MANUFACTURING BATCH SETUP CARD ────────────────────── */}
-          <div className="panel" style={{ marginBottom: '20px', padding: 0, position: 'relative', zIndex: 40, borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'visible' }}>
+          <div className="panel" style={{ marginBottom: '20px', padding: 0, position: 'relative', zIndex: 40, borderRadius: '12px', border: '1.5px solid #bfdbfe', background: '#ffffff', boxShadow: '0 4px 16px rgba(30, 58, 138, 0.06)', overflow: 'visible' }}>
             <div style={{
-              background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
-              borderBottom: '1.5px solid #93c5fd',
+              background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+              borderBottom: '1.5px solid #1e3a8a',
               borderTopLeftRadius: '10px',
               borderTopRightRadius: '10px',
               padding: '11px 20px',
@@ -3024,8 +3024,8 @@ export default function MaterialIssueView({
               flexWrap: 'wrap',
               gap: '10px'
             }}>
-              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                <ClipboardList size={18} style={{ color: '#0284c7' }} />
+              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <ClipboardList size={18} style={{ color: '#93c5fd' }} />
                 <span>1. Start Production Batch Setup</span>
               </h3>
               <button
@@ -3034,19 +3034,19 @@ export default function MaterialIssueView({
                 style={{
                   padding: '6px 14px',
                   borderRadius: '8px',
-                  border: '1.5px solid #7dd3fc',
+                  border: '1.5px solid #bfdbfe',
                   background: '#ffffff',
-                  color: '#0369a1',
+                  color: '#1e3a8a',
                   fontSize: '12px',
                   fontWeight: '800',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  boxShadow: '0 1px 4px rgba(2, 132, 199, 0.12)'
+                  boxShadow: '0 1px 4px rgba(30, 58, 138, 0.14)'
                 }}
               >
-                <Zap size={14} style={{ color: '#0284c7' }} />
+                <Zap size={14} style={{ color: '#1d4ed8' }} />
                 <span>⚡ Issue Material Without BOM (Only Item / Bill)</span>
               </button>
             </div>
@@ -3422,10 +3422,10 @@ export default function MaterialIssueView({
           </div>
 
           {/* ── MAIN FULL-WIDTH SECTION: CALCULATED MATERIAL REQUIREMENTS ──────── */}
-          <div className="panel" style={{ minHeight: '320px', minWidth: 0, padding: 0, marginBottom: '24px', borderRadius: '12px', border: '1.5px solid #bae6fd', background: '#ffffff', boxShadow: '0 4px 16px rgba(2, 132, 199, 0.07)', overflow: 'hidden' }}>
+          <div className="panel" style={{ minHeight: '320px', minWidth: 0, padding: 0, marginBottom: '24px', borderRadius: '12px', border: '1.5px solid #bfdbfe', background: '#ffffff', boxShadow: '0 4px 16px rgba(30, 58, 138, 0.06)', overflow: 'hidden' }}>
             <div style={{
-              background: 'linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%)',
-              borderBottom: '1.5px solid #93c5fd',
+              background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+              borderBottom: '1.5px solid #1e3a8a',
               padding: '11px 20px',
               display: 'flex',
               alignItems: 'center',
@@ -3433,20 +3433,20 @@ export default function MaterialIssueView({
               flexWrap: 'wrap',
               gap: '8px'
             }}>
-              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0c4a6e', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                <Layers size={18} style={{ color: '#0284c7' }} />
+              <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <Layers size={18} style={{ color: '#93c5fd' }} />
                 <span>2. Calculated Material Requirements &amp; Stock Deduction</span>
               </h3>
-              <span style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1' }}>
+              <span style={{ fontSize: '11px', fontWeight: '700', color: '#dbeafe' }}>
                 Approved BOM Material Allocation
               </span>
             </div>
             <div style={{ padding: '20px 24px' }}>
 
               {!selectedDesign ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '220px', padding: '24px', color: '#475569', textAlign: 'center', gap: '8px', background: '#f8fcff', borderRadius: '10px', border: '1.5px dashed #bae6fd' }}>
-                  <HelpCircle size={44} strokeWidth={1.3} style={{ marginBottom: '4px', color: '#38bdf8' }} />
-                  <p style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: '#0c4a6e' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '220px', padding: '24px', color: '#475569', textAlign: 'center', gap: '8px', background: '#f8faff', borderRadius: '10px', border: '1.5px dashed #bfdbfe' }}>
+                  <HelpCircle size={44} strokeWidth={1.3} style={{ marginBottom: '4px', color: '#1d4ed8' }} />
+                  <p style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: '#1e3a8a' }}>
                     Select an approved design lot in the batch setup above to analyze production material needs.
                   </p>
                   <p style={{ fontSize: '12.5px', color: '#64748b', margin: '0 0 12px 0', maxWidth: '480px' }}>
@@ -3458,8 +3458,8 @@ export default function MaterialIssueView({
                     style={{
                       padding: '9px 20px',
                       borderRadius: '8px',
-                      border: '1.5px solid #7dd3fc',
-                      background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                      border: '1.5px solid #1e3a8a',
+                      background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
                       color: '#ffffff',
                       fontSize: '13px',
                       fontWeight: '800',
@@ -3467,7 +3467,7 @@ export default function MaterialIssueView({
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '8px',
-                      boxShadow: '0 4px 14px rgba(2, 132, 199, 0.25)',
+                      boxShadow: '0 4px 14px rgba(30, 58, 138, 0.25)',
                       transition: 'all 0.2s'
                     }}
                   >
