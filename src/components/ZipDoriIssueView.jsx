@@ -108,9 +108,62 @@ export default function ZipDoriIssueView({ currentUser }) {
     setAddingManualDept(false);
   };
 
-  // History Search
+  // History Search & Sheet Compare/Sync
   const [historySearch, setHistorySearch] = useState('');
   const [historyTypeFilter, setHistoryTypeFilter] = useState('ALL');
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [comparingSheet, setComparingSheet] = useState(false);
+  const [compareResult, setCompareResult] = useState(null);
+  const [syncingMissing, setSyncingMissing] = useState(false);
+  const [syncFeedbackMsg, setSyncFeedbackMsg] = useState('');
+
+  const handleCompareWithSheet = async (clearFeedback = true) => {
+    setShowCompareModal(true);
+    setComparingSheet(true);
+    if (clearFeedback) setSyncFeedbackMsg('');
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/zip-dori-issues/compare-sheet`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || 'Failed to compare MySQL & Google Sheet.');
+      }
+      setCompareResult(data);
+    } catch (err) {
+      setCompareResult({ ok: false, error: err.message, items: [] });
+    } finally {
+      setComparingSheet(false);
+    }
+  };
+
+  const handleSyncMissingToSheet = async (ids = null) => {
+    setSyncingMissing(true);
+    setSyncFeedbackMsg('');
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/zip-dori-issues/sync-missing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ids ? { ids } : {})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || 'Sync failed.');
+      }
+      const firstErr = Array.isArray(data.details) ? data.details.find(d => !d.ok)?.error : '';
+      if (data.synced === 0 && data.failed > 0) {
+        setSyncFeedbackMsg(`Sync Error: 0 of ${data.attempted} synced — ${firstErr || 'Not matched in Google Sheet.'}`);
+      } else {
+        setSyncFeedbackMsg(
+          `Synced ${data.synced} of ${data.attempted} issue(s) to Google Sheet` +
+          (data.failed > 0 ? ` (${data.failed} failed${firstErr ? `: ${firstErr}` : ''})` : '.')
+        );
+      }
+      await handleCompareWithSheet(false);
+    } catch (err) {
+      setSyncFeedbackMsg(`Sync Error: ${err.message}`);
+    } finally {
+      setSyncingMissing(false);
+    }
+  };
 
   const fetchAllData = async () => {
     setLoading(true);
@@ -1657,6 +1710,27 @@ export default function ZipDoriIssueView({ currentUser }) {
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleCompareWithSheet}
+              style={{
+                padding: '7px 13px',
+                borderRadius: '8px',
+                border: '1px solid #1e3a8a',
+                background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+                color: '#ffffff',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+              title="Compare MySQL issues with Zip & Dori Google Sheets and sync missing rows"
+            >
+              <RefreshCw size={13} className={comparingSheet ? 'animate-spin' : ''} />
+              <span>Compare &amp; Sync Sheet</span>
+            </button>
             <select
               value={historyTypeFilter}
               onChange={(e) => setHistoryTypeFilter(e.target.value)}
@@ -1752,6 +1826,233 @@ export default function ZipDoriIssueView({ currentUser }) {
           </table>
         </div>
       </div>
+
+      {/* Compare MySQL vs Google Sheet & Sync Missing Modal */}
+      {showCompareModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.6)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setShowCompareModal(false)}
+        >
+          <div
+            className="zd-card"
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '1.5px solid #bfdbfe',
+              maxWidth: '960px',
+              width: '100%',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{
+              padding: '14px 20px',
+              background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
+              color: '#ffffff',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px'
+            }}>
+              <div>
+                <div style={{ fontSize: '15.5px', fontWeight: 800 }}>
+                  Compare MySQL vs Google Sheet (Zip &amp; Dori Issues)
+                </div>
+                <div style={{ fontSize: '12px', color: '#dbeafe', marginTop: '2px' }}>
+                  Checks ZIP ISSUED TO / DATE &amp; DORI Material Received By / Date in Google Sheets
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(false)}
+                style={{
+                  background: 'rgba(255,255,255,0.18)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '6px 12px',
+                  fontWeight: 800,
+                  cursor: 'pointer'
+                }}
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            <div style={{ padding: '16px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {comparingSheet ? (
+                <div style={{ padding: '40px', textAlign: 'center', fontWeight: 700, color: '#1e3a8a' }}>
+                  Comparing MySQL records with Zip &amp; Dori Google Sheets...
+                </div>
+              ) : compareResult?.error ? (
+                <div style={{ padding: '14px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontWeight: 700 }}>
+                  {compareResult.error}
+                </div>
+              ) : compareResult ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <span style={{ padding: '5px 12px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontWeight: 800, fontSize: '12px' }}>
+                        MySQL Total: {compareResult.totalMysql}
+                      </span>
+                      <span style={{ padding: '5px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontWeight: 800, fontSize: '12px' }}>
+                        ✓ Synced: {compareResult.syncedCount}
+                      </span>
+                      <span style={{ padding: '5px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontWeight: 800, fontSize: '12px' }}>
+                        ⚠ Missing in Sheet: {compareResult.missingCount}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={handleCompareWithSheet}
+                        disabled={comparingSheet || syncingMissing}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Re-Compare
+                      </button>
+                      {compareResult.missingCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSyncMissingToSheet(null)}
+                          disabled={syncingMissing}
+                          style={{
+                            padding: '7px 16px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
+                            color: '#ffffff',
+                            fontSize: '12.5px',
+                            fontWeight: 800,
+                            cursor: syncingMissing ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          {syncingMissing ? 'Syncing Missing...' : `Sync All Missing (${compareResult.missingCount})`}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {syncFeedbackMsg && (
+                    <div style={{
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      background: syncFeedbackMsg.startsWith('Sync Error') ? '#fef2f2' : '#ecfdf5',
+                      border: `1px solid ${syncFeedbackMsg.startsWith('Sync Error') ? '#fecaca' : '#a7f3d0'}`,
+                      color: syncFeedbackMsg.startsWith('Sync Error') ? '#b91c1c' : '#047857',
+                      fontSize: '12.5px',
+                      fontWeight: 700
+                    }}>
+                      {syncFeedbackMsg}
+                    </div>
+                  )}
+
+                  <div style={{ overflowX: 'auto', border: '1px solid #bfdbfe', borderRadius: '10px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                      <thead>
+                        <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                          <th style={{ padding: '9px 10px' }}>Slip #</th>
+                          <th style={{ padding: '9px 10px' }}>Type</th>
+                          <th style={{ padding: '9px 10px' }}>PO / Lot</th>
+                          <th style={{ padding: '9px 10px' }}>MySQL Issued To &amp; Date</th>
+                          <th style={{ padding: '9px 10px' }}>Google Sheet Value</th>
+                          <th style={{ padding: '9px 10px', textAlign: 'center' }}>Status</th>
+                          <th style={{ padding: '9px 10px', textAlign: 'center' }}>Sync</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(compareResult.items || []).map(row => (
+                          <tr key={row.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                            <td style={{ padding: '9px 10px', fontWeight: 800, color: '#1d4ed8' }}>{row.slip_no}</td>
+                            <td style={{ padding: '9px 10px', fontWeight: 700 }}>{row.po_type}</td>
+                            <td style={{ padding: '9px 10px' }}>
+                              <div style={{ fontWeight: 700 }}>{row.po_number}</div>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>Lot #{row.lot_number || '-'}</div>
+                            </td>
+                            <td style={{ padding: '9px 10px' }}>
+                              <div style={{ fontWeight: 700 }}>{row.receiver_name}</div>
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>{row.issue_date} • {row.pieces_issued} Pcs</div>
+                            </td>
+                            <td style={{ padding: '9px 10px' }}>
+                              {row.sheetFound ? (
+                                row.sheetIssuedTo ? (
+                                  <div>
+                                    <div style={{ fontWeight: 700 }}>{row.sheetIssuedTo}</div>
+                                    <div style={{ fontSize: '11px', color: '#64748b' }}>{row.sheetIssuedDate || 'No date'}</div>
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#dc2626', fontWeight: 700 }}>Blank in Sheet</span>
+                                )
+                              ) : (
+                                <span style={{ color: '#b45309', fontWeight: 700 }}>Row not found in Sheet</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 10px', textAlign: 'center' }}>
+                              {row.isSynced ? (
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#dcfce7', color: '#15803d', fontWeight: 800, fontSize: '11px' }}>
+                                  ✓ Synced
+                                </span>
+                              ) : (
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#fee2e2', color: '#b91c1c', fontWeight: 800, fontSize: '11px' }}>
+                                  ⚠ Missing
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 10px', textAlign: 'center' }}>
+                              {!row.isSynced && (
+                                <button
+                                  type="button"
+                                  disabled={syncingMissing}
+                                  onClick={() => handleSyncMissingToSheet([row.id])}
+                                  style={{
+                                    padding: '4px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    background: '#1e3a8a',
+                                    color: '#ffffff',
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    cursor: syncingMissing ? 'not-allowed' : 'pointer'
+                                  }}
+                                >
+                                  Sync
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
