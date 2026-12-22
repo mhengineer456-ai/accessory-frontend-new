@@ -789,8 +789,8 @@ export default function RgpRedownload({
         }
 
         .rgp-input-text:focus, .rgp-select-input:focus {
-          border-color: #0284c7;
-          box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+          border-color: #1e3a8a;
+          box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
         }
 
         .btn-rgp-action {
@@ -811,23 +811,23 @@ export default function RgpRedownload({
         }
 
         .btn-rgp-action:hover:not(:disabled) {
-          background: #f1f5f9;
-          border-color: #0284c7;
-          color: #0284c7;
+          background: #eff6ff;
+          border-color: #1e3a8a;
+          color: #1e3a8a;
           transform: translateY(-1px);
         }
 
         .btn-rgp-primary {
-          background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+          background: linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%);
           color: white;
           border: none;
-          box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3);
+          box-shadow: 0 4px 14px rgba(30, 58, 138, 0.28);
         }
 
         .btn-rgp-primary:hover:not(:disabled) {
-          background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+          background: linear-gradient(135deg, #172554 0%, #1e3a8a 55%, #2563eb 100%);
           color: white;
-          box-shadow: 0 6px 20px rgba(2, 132, 199, 0.4);
+          box-shadow: 0 6px 20px rgba(30, 58, 138, 0.36);
           transform: translateY(-2px);
         }
 
@@ -839,9 +839,11 @@ export default function RgpRedownload({
         /* Main Workspace Layout */
         .rgp-workspace-grid {
           display: grid;
-          grid-template-columns: 380px 1fr;
-          gap: 24px;
+          grid-template-columns: 320px minmax(0, 1fr);
+          gap: 20px;
           align-items: start;
+          width: 100%;
+          box-sizing: border-box;
         }
 
         @media (max-width: 1024px) {
@@ -874,13 +876,14 @@ export default function RgpRedownload({
         .rgp-list-card-header h3 {
           font-size: 14px;
           font-weight: 800;
-          color: #0369a1;
+          color: #1e3a8a;
           margin: 0;
         }
 
         .rgp-badge-count {
-          background: #e0f2fe;
-          color: #0369a1;
+          background: #eff6ff;
+          color: #1e3a8a;
+          border: 1px solid #bfdbfe;
           font-size: 11px;
           font-weight: 800;
           padding: 4px 10px;
@@ -908,15 +911,15 @@ export default function RgpRedownload({
         }
 
         .rgp-item-row:hover {
-          border-color: #0284c7;
-          background: rgba(2, 132, 199, 0.03);
+          border-color: #2563eb;
+          background: #f8fbff;
           transform: translateX(2px);
         }
 
         .rgp-item-row.active {
-          border-color: #0284c7;
-          background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, rgba(37, 99, 235, 0.04) 100%);
-          box-shadow: 0 4px 12px rgba(2, 132, 199, 0.12);
+          border-color: #1e3a8a;
+          background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+          box-shadow: 0 4px 12px rgba(30, 58, 138, 0.14);
         }
 
         .rgp-item-row-top {
@@ -955,6 +958,9 @@ export default function RgpRedownload({
           display: flex;
           flex-direction: column;
           gap: 20px;
+          min-width: 0;
+          width: 100%;
+          box-sizing: border-box;
         }
 
         .rgp-detail-card {
@@ -962,7 +968,11 @@ export default function RgpRedownload({
           border-radius: 16px;
           border: 1px solid var(--border-color, #e2e8f0);
           box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
-          padding: 24px;
+          padding: 20px;
+          min-width: 0;
+          width: 100%;
+          box-sizing: border-box;
+          overflow: hidden;
         }
 
         .rgp-detail-card-header {
@@ -979,12 +989,13 @@ export default function RgpRedownload({
         .rgp-detail-rgp-title {
           font-size: 22px;
           font-weight: 800;
-          color: #0369a1;
+          color: #1e3a8a;
           margin: 0;
         }
 
         .rgp-detail-actions {
           display: flex;
+          flex-wrap: wrap;
           gap: 10px;
         }
 
@@ -1018,9 +1029,12 @@ export default function RgpRedownload({
 
         /* Items Table */
         .rgp-items-table-wrapper {
+          width: 100%;
+          max-width: 100%;
           overflow-x: auto;
           border-radius: 12px;
           border: 1px solid var(--border-color, #e2e8f0);
+          box-sizing: border-box;
         }
 
         .rgp-items-table {
@@ -1030,13 +1044,19 @@ export default function RgpRedownload({
         }
 
         .rgp-items-table th {
-          background: #0369a1;
+          background: linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%);
           color: white;
-          padding: 10px 14px;
+          padding: 12px 14px;
           text-align: left;
-          font-weight: 700;
-          font-size: 12px;
+          font-weight: 800;
+          font-size: 11px;
           text-transform: uppercase;
+          letter-spacing: 0.05em;
+          border-right: 1px solid rgba(255, 255, 255, 0.14);
+        }
+
+        .rgp-items-table th:last-child {
+          border-right: none;
         }
 
         .rgp-items-table td {
@@ -1098,7 +1118,7 @@ export default function RgpRedownload({
         .rgp-modal-header h2 {
           font-size: 16px;
           font-weight: 800;
-          color: #0369a1;
+          color: #1e3a8a;
           margin: 0;
         }
 
@@ -1184,7 +1204,7 @@ export default function RgpRedownload({
               Auto-syncs every 30m {syncedAt ? `• Synced: ${new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${new Date(syncedAt).toLocaleDateString()})` : ''}
             </span>
             {syncMessage && (
-              <span style={{ fontSize: '11px', color: '#0369a1', background: '#e0f2fe', border: '1px solid #bae6fd', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
+              <span style={{ fontSize: '11px', color: '#1e3a8a', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '2px 8px', borderRadius: '4px', fontWeight: '700' }}>
                 {syncMessage}
               </span>
             )}
@@ -1711,7 +1731,7 @@ export default function RgpRedownload({
                 )}
 
                 {/* Items Table */}
-                <h3 style={{ fontSize: "15px", fontWeight: "800", color: "#0369a1", marginBottom: "12px" }}>
+                <h3 style={{ fontSize: "15px", fontWeight: "800", color: "#1e3a8a", marginBottom: "12px" }}>
                   📦 RGP Items ({currentItemRecords.length > 0 ? currentItemRecords.length : 1})
                 </h3>
 

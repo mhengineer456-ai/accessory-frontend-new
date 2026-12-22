@@ -196,6 +196,8 @@ export function generateRgpPDF({ payload, options = {} }) {
     const x3 = x2 + wParty + page.gap;
 
     const metaPad = 10, lblW = 76;
+    const valMaxW = wRGP - metaPad * 2 - lblW;
+    setSize(8.5);
     const mRows = [
       ["RGP #", (payload.rgpNo || "").replace(/\s+/g, "")],
       ["Date", payload.date || ""],
@@ -203,7 +205,12 @@ export function generateRgpPDF({ payload, options = {} }) {
       ...(payload.expectedReturnDate ? [["Exp. Return", payload.expectedReturnDate]] : []),
       ...(payload.vehicleNo ? [["Vehicle No", payload.vehicleNo]] : []),
     ];
-    const metaH = 18 + mRows.length * 15 + 8;
+    const wrappedMRows = mRows.map(([label, value]) => {
+      const lines = wrap(String(value || ""), valMaxW);
+      return [label, lines.length > 0 ? lines : [""]];
+    });
+    const totalMetaLines = wrappedMRows.reduce((sum, [, lines]) => sum + lines.length, 0);
+    const metaH = 22 + totalMetaLines * 11 + wrappedMRows.length * 5 + 8;
 
     const partyPad = 10;
     const partyBodyW = wParty - partyPad * 2;
@@ -229,10 +236,13 @@ export function generateRgpPDF({ payload, options = {} }) {
     line(x1 + 10, y + 17, x1 + wRGP - 10, y + 17);
     let my = y + 28;
     setSize(8.5);
-    mRows.forEach(([label, value]) => {
+    wrappedMRows.forEach(([label, lines]) => {
       bold(); text(`${label}:`, x1 + metaPad, my);
-      normal(); text(value || "", x1 + metaPad + lblW, my, { maxWidth: wRGP - metaPad * 2 - lblW });
-      my += 15;
+      normal();
+      lines.forEach((ln, idx) => {
+        text(ln, x1 + metaPad + lblW, my + idx * 11);
+      });
+      my += lines.length * 11 + 5;
     });
 
     // Box 2: Party / Vendor - Crisp Black and White
@@ -759,6 +769,27 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
 
   // Multi-mode configuration: "automatic", "without_bom", "manual", or "report"
   const [rgpMode, setRgpMode] = useState(initialMode || "automatic");
+  const [lockWithoutBomRgp, setLockWithoutBomRgp] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gpdms_lock_without_bom_rgp');
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch (_) { }
+    return true;
+  });
+
+  useEffect(() => {
+    fetch(`${getBackendUrl()}/api/settings`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d && d.lockWithoutBomRgp !== undefined) {
+          const val = Boolean(d.lockWithoutBomRgp);
+          setLockWithoutBomRgp(val);
+          try { localStorage.setItem('gpdms_lock_without_bom_rgp', String(val)); } catch (_) { }
+        }
+      })
+      .catch(() => { });
+  }, []);
   const [wizardStep, setWizardStep] = useState(1); // 1 = Lot Search, 2 = Config & Matrix, 3 = Details & Review
 
   useEffect(() => {
@@ -771,6 +802,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   const [reportSearch, setReportSearch] = useState('');
   const [reportFilterType, setReportFilterType] = useState('all');
   const [reportFilterStatus, setReportFilterStatus] = useState('all');
+  const [reportVisibleLimit, setReportVisibleLimit] = useState(100);
 
   const [zipHeaders, setZipHeaders] = useState([]);
   const [doriOrders, setDoriOrders] = useState([]);
@@ -796,7 +828,8 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     }
   }, [prefilledRgpData, setPrefilledRgpData, currentUser]);
 
-  // Prefill from previous RGP state
+  // Prefill from previous RGP / PO state
+  const [showPrefillPanel, setShowPrefillPanel] = useState(false);
   const [oldRgpSearch, setOldRgpSearch] = useState("");
   const [fetchingOldRgp, setFetchingOldRgp] = useState(false);
   const [oldRgpError, setOldRgpError] = useState("");
@@ -1110,6 +1143,10 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   const [trackerError, setTrackerError] = useState("");
   const [expandedTrackerRgp, setExpandedTrackerRgp] = useState(null);
   const [expandedReportRgpItems, setExpandedReportRgpItems] = useState({});
+  const [viewingReportRgpRow, setViewingReportRgpRow] = useState(null);
+  const [lotExistingRgps, setLotExistingRgps] = useState([]);
+  const [rgpColorLockPopup, setRgpColorLockPopup] = useState(null);
+  const [loadingViewReportRgp, setLoadingViewReportRgp] = useState(false);
   const [downloadingReportRgp, setDownloadingReportRgp] = useState(null);
 
   // States for search and matrix workflow
@@ -1140,6 +1177,50 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   const [customItemDept, setCustomItemDept] = useState("Store");
   const [customItemPurpose, setCustomItemPurpose] = useState("Stitching");
   const [customItemBags, setCustomItemBags] = useState("0");
+  const [manualLotCuttingInfo, setManualLotCuttingInfo] = useState(null);
+
+  useEffect(() => {
+    const cleanLot = String(customItemLot || "").trim();
+    if (!cleanLot || cleanLot.length < 2) {
+      setManualLotCuttingInfo(null);
+      return;
+    }
+
+    let cancelled = false;
+    setManualLotCuttingInfo({ lotNo: cleanLot, cuttingQty: 0, loading: true, notFound: false });
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`);
+        if (cancelled) return;
+        if (res.ok) {
+          const data = await res.json();
+          const qty = Number(
+            data?.header?.Total_Pieces ??
+            data?.header?.total_pieces ??
+            data?.totalPieces ??
+            data?.cuttingQty ??
+            data?.Total_Pieces ??
+            0
+          );
+          if (qty > 0 || data?.header || (Array.isArray(data?.rows) && data.rows.length > 0)) {
+            setManualLotCuttingInfo({ lotNo: cleanLot, cuttingQty: qty, loading: false, notFound: false });
+            return;
+          }
+        }
+        setManualLotCuttingInfo({ lotNo: cleanLot, cuttingQty: 0, loading: false, notFound: true });
+      } catch {
+        if (!cancelled) {
+          setManualLotCuttingInfo({ lotNo: cleanLot, cuttingQty: 0, loading: false, notFound: true });
+        }
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [customItemLot]);
 
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -1149,26 +1230,114 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     setTrackerLogs([]);
     try {
       const backendUrl = getBackendUrl();
-      const [rgpRes, scansRes, zipRes, doriRes, posRes] = await Promise.all([
+      const [rgpRes, oldRgpRes, scansRes, scanAppRes, scannerDetailsRes, zipRes, doriRes, posRes] = await Promise.all([
         fetch(`${backendUrl}/api/rgp`),
+        fetch(`${backendUrl}/api/old-rgp?limit=3500`).catch(() => null),
         fetch(`${backendUrl}/api/scans`),
+        fetch(`${backendUrl}/api/scan-app?limit=2000`).catch(() => null),
+        fetch(`${backendUrl}/api/scanner-details-app?limit=2000`).catch(() => null),
         fetch(`${backendUrl}/api/cutting-headers`),
         fetch(`${backendUrl}/api/doori-orders`),
         fetch(`${backendUrl}/api/pos`)
       ]);
 
       const rgpData = rgpRes.ok ? await rgpRes.json() : [];
+      const oldRgpJson = oldRgpRes && oldRgpRes.ok ? await oldRgpRes.json().catch(() => null) : null;
+      const oldRgpRecords = Array.isArray(oldRgpJson?.records) ? oldRgpJson.records : [];
       const scansData = scansRes.ok ? await scansRes.json() : [];
+      const scanAppRaw = scanAppRes && scanAppRes.ok ? await scanAppRes.json().catch(() => []) : [];
+      const scannerDetailsRaw = scannerDetailsRes && scannerDetailsRes.ok ? await scannerDetailsRes.json().catch(() => []) : [];
       const zipsData = zipRes.ok ? await zipRes.json() : [];
       const dorisData = doriRes.ok ? await doriRes.json() : [];
       const posData = posRes.ok ? await posRes.json() : [];
 
-      setTrackerRgpList(Array.isArray(rgpData) ? rgpData : []);
+      const mergedRgpList = [...(Array.isArray(rgpData) ? rgpData : [])];
+      const seenRgpNos = new Set(mergedRgpList.map(r => String(r.rgpNo || '').trim().toLowerCase()).filter(Boolean));
+      oldRgpRecords.forEach(rec => {
+        const rgpNo = String(rec['RGP No'] || rec['RGP No.'] || rec.rgp_no || '').trim();
+        if (!rgpNo || seenRgpNos.has(rgpNo.toLowerCase())) return;
+        seenRgpNos.add(rgpNo.toLowerCase());
+        const itemRecords = Array.isArray(rec.items) ? rec.items : [];
+        const entries = itemRecords.length > 0
+          ? itemRecords.map(it => ({
+              lotNo: it['Lot No '] || it['Lot No'] || it['Lot'] || '',
+              itemDesc: it['Description'] || it['Item Description'] || '',
+              qty1: Number(it['Qty1']) || Number(it['Qty']) || 0,
+              qty2: Number(it['Qty2']) || Number(it['Bags']) || 0,
+              bags: Number(it['Bags']) || Number(it['Qty2']) || 0,
+              uom: it['UOM'] || rec['UOM'] || 'PCS',
+              department: it['Department'] || rec['Department'] || 'Store',
+              purpose: it['Purpose'] || rec['Purpose'] || ''
+            }))
+          : [{
+              lotNo: '',
+              itemDesc: rec['Item Description'] || rec['Purpose'] || '—',
+              qty1: Number(rec['Quantity Sent']) || Number(rec['Qty']) || 0,
+              qty2: 0,
+              bags: 0,
+              uom: rec['UOM'] || 'PCS',
+              department: rec['Department'] || 'Store',
+              purpose: rec['Purpose'] || ''
+            }];
+
+        mergedRgpList.push({
+          rgpNo,
+          date: rec['Date'] || '',
+          rgpType: rec['RGP Type'] || 'Fabric',
+          vendor: rec['Vendor / Party'] || rec['Vendor'] || rec['Party'] || '',
+          expectedReturnDate: rec['Expected Return Date'] || '',
+          vehicleNo: rec['Vehicle No'] || rec['Vehicle No.'] || '',
+          preparedBy: rec['Prepared By'] || '',
+          authorizedBy: rec['Authorized By'] || '',
+          remarks: rec['Remarks'] || '',
+          department: rec['Department'] || 'Store',
+          purpose: rec['Purpose'] || '',
+          status: rec['Status'] || '',
+          gate_entry_scanned: rec['Gate In By'] || '',
+          gate_entry_scanned_at: rec['Gate In At'] || '',
+          material_out_scanned: rec['Gate Out By'] || '',
+          material_out_scanned_at: rec['Gate Out At'] || '',
+          entries,
+          isOldRgp: true
+        });
+      });
+
+      setTrackerRgpList(mergedRgpList);
       setZipHeaders(zipsData);
       setDoriOrders(dorisData);
       setTrimPOs(posData);
 
-      const filtered = scansData.filter(
+      const mergedScans = [...(Array.isArray(scansData) ? scansData : [])];
+      const seenKeys = new Set(
+        mergedScans.map(s => `${String(s.lot_number || '').trim().toLowerCase()}::${String(s.scan_type || '').trim().toLowerCase()}`)
+      );
+      const normalizeAppLog = (sa, idx) => {
+        const ref = String(sa.reference_no || sa.po_number || sa.lot_number || sa.rgp_no || '').trim();
+        const st = String(sa.scan_type || sa.stage || '').trim();
+        return {
+          id: `app-${sa.id ?? idx}`,
+          lot_number: ref,
+          scan_type: st,
+          person_name: sa.person_name || sa.scanned_by || sa.user_name || '',
+          material_name: sa.material_name || '',
+          quantity: sa.quantity || 0,
+          supplier_name: sa.supplier_name || '',
+          scanned_at: sa.scanned_at || sa.updated_at || sa.update_at || sa.created_at || '',
+          status: sa.status || ''
+        };
+      };
+      [...(Array.isArray(scanAppRaw) ? scanAppRaw : []), ...(Array.isArray(scannerDetailsRaw) ? scannerDetailsRaw : [])]
+        .forEach((sa, idx) => {
+          const norm = normalizeAppLog(sa, idx);
+          if (!norm.lot_number) return;
+          const k = `${norm.lot_number.toLowerCase()}::${norm.scan_type.toLowerCase()}`;
+          if (!seenKeys.has(k)) {
+            seenKeys.add(k);
+            mergedScans.push(norm);
+          }
+        });
+
+      const filtered = mergedScans.filter(
         (s) => s.lot_number && s.lot_number.trim() !== ''
       );
 
@@ -1370,10 +1539,17 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         return;
       }
 
-      // 2. Fetch cutting matrix
-      const cuttingRes = await fetch(`${getBackendUrl()}/api/cutting/${searchLotNo.trim()}`);
+      // 2. Fetch cutting matrix + active RGPs & cancellations (to enforce With-BOM lot+color lock)
+      const [cuttingRes, allRgpsRes, cancellationsRes] = await Promise.all([
+        fetch(`${getBackendUrl()}/api/cutting/${searchLotNo.trim()}`),
+        fetch(`${getBackendUrl()}/api/rgp`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/transactions/cancellations`).catch(() => null)
+      ]);
+
+      let loadedMatrix = null;
       if (cuttingRes.ok) {
         const cuttingData = await cuttingRes.json();
+        loadedMatrix = cuttingData;
         setSearchedMatrix(cuttingData);
         if (cuttingData && cuttingData.rows && cuttingData.rows.length > 0) {
           const initialColors = new Set(cuttingData.rows.map(r => r.color));
@@ -1386,12 +1562,32 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         setUseMatrix(false);
       }
 
+      const cleanLotLower = searchLotNo.trim().toLowerCase();
+      const allRgpsData = allRgpsRes && allRgpsRes.ok ? await allRgpsRes.json().catch(() => []) : [];
+      const cancellationsData = cancellationsRes && cancellationsRes.ok ? await cancellationsRes.json().catch(() => []) : [];
+      const cancelledRefs = new Set(
+        (Array.isArray(cancellationsData) ? cancellationsData : [])
+          .filter(c => !c.transactionType || String(c.transactionType).toUpperCase() === 'RGP')
+          .map(c => String(c.transactionRef || c.transaction_ref || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const activeForLot = (Array.isArray(allRgpsData) ? allRgpsData : []).filter(rgp => {
+        const rgpNoLower = String(rgp.rgpNo || '').trim().toLowerCase();
+        const statusLower = String(rgp.status || '').trim().toLowerCase();
+        if (!rgpNoLower || statusLower === 'cancelled' || statusLower === 'canceled' || cancelledRefs.has(rgpNoLower)) {
+          return false;
+        }
+        const entries = Array.isArray(rgp.entries) ? rgp.entries : [];
+        return entries.some(e => String(e.lotNo || '').trim().toLowerCase() === cleanLotLower);
+      });
+      setLotExistingRgps(activeForLot);
+
       if (designData) {
         setWizardStep(2);
         if (designData.bom && Array.isArray(designData.bom)) {
           const yesItems = designData.bom.filter(item => item.status && item.status.toLowerCase() === 'yes');
           if (yesItems.length > 0) {
-            handleSelectBomItem(yesItems[0]);
+            handleSelectBomItem(yesItems[0], loadedMatrix, activeForLot);
           }
         }
       } else {
@@ -1405,12 +1601,75 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     }
   };
 
-  function handleSelectBomItem(item) {
+  const getClosedColorsForBom = (lotNo, bomName, matrixRows, activeRgps) => {
+    const closedMap = new Map();
+    const cleanLotLower = String(lotNo || '').trim().toLowerCase();
+    const bomLower = String(bomName || '').trim().toLowerCase();
+    const rows = Array.isArray(matrixRows) ? matrixRows : [];
+
+    (Array.isArray(activeRgps) ? activeRgps : []).forEach(rgp => {
+      const rgpTypeLower = String(rgp.rgpType || '').trim().toLowerCase();
+      const rgpNo = String(rgp.rgpNo || '').trim();
+      const entries = Array.isArray(rgp.entries) ? rgp.entries : [];
+
+      entries.forEach(entry => {
+        if (String(entry.lotNo || '').trim().toLowerCase() !== cleanLotLower) return;
+        const descLower = String(entry.itemDesc || '').trim().toLowerCase();
+        const matchesBom = !bomLower || rgpTypeLower === bomLower || descLower.startsWith(bomLower);
+        if (!matchesBom) return;
+
+        rows.forEach(mRow => {
+          const colorStr = String(mRow.color || '').trim();
+          const colorUpper = colorStr.toUpperCase();
+          if (!colorUpper || closedMap.has(colorUpper)) return;
+          const entryColorUpper = String(entry.color || '').trim().toUpperCase();
+          if (entryColorUpper === colorUpper || (colorStr && descLower.includes(colorStr.toLowerCase()))) {
+            closedMap.set(colorUpper, rgpNo);
+          }
+        });
+      });
+    });
+
+    const closedList = [];
+    const pendingList = [];
+    rows.forEach(mRow => {
+      const colorStr = String(mRow.color || '').trim();
+      const rgpNo = closedMap.get(colorStr.toUpperCase());
+      if (rgpNo) closedList.push({ color: colorStr, rgpNo });
+      else pendingList.push(colorStr);
+    });
+    return { closedMap, closedList, pendingList };
+  };
+
+  function handleSelectBomItem(item, matrixOverride = null, activeRgpsOverride = null) {
     setSelectedBomItem(item);
     update("rgpType", item.name);
     setRowPerPiece({});
     setRowDescriptions({});
     setCommonDescription("");
+
+    const activeMatrix = matrixOverride || searchedMatrix;
+    const activeRgps = activeRgpsOverride !== null ? activeRgpsOverride : lotExistingRgps;
+    if (rgpMode === "automatic" && activeMatrix?.rows?.length > 0) {
+      const { closedList, pendingList } = getClosedColorsForBom(
+        searchLotNo.trim() || searchedDesign?.id,
+        item.name,
+        activeMatrix.rows,
+        activeRgps
+      );
+      setSelectedMatrixRows(new Set(pendingList));
+      if (closedList.length > 0) {
+        setRgpColorLockPopup({
+          type: pendingList.length === 0 ? 'all_closed' : 'partial_closed',
+          lotNo: searchLotNo.trim() || searchedDesign?.id,
+          bomName: item.name,
+          closedColors: closedList,
+          pendingColors: pendingList
+        });
+      } else {
+        setRgpColorLockPopup(null);
+      }
+    }
 
     const detailNum = parseFloat(item.detail);
     if (!isNaN(detailNum) && detailNum > 0) {
@@ -1454,7 +1713,12 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     const rowsToAdd = [];
 
     if (useMatrix && searchedMatrix && searchedMatrix.rows && searchedMatrix.rows.length > 0) {
+      const { closedMap } = rgpMode === "automatic"
+        ? getClosedColorsForBom(searchedDesign?.id || searchLotNo.trim(), selectedBomItem?.name, searchedMatrix.rows, lotExistingRgps)
+        : { closedMap: new Map() };
+
       searchedMatrix.rows.forEach(row => {
+        if (closedMap.has(String(row.color || '').trim().toUpperCase())) return;
         if (selectedMatrixRows.has(row.color)) {
           const rowMultiplier = rowPerPiece[row.color] !== undefined && rowPerPiece[row.color] !== ""
             ? parseFloat(rowPerPiece[row.color])
@@ -1942,123 +2206,246 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   // Calculate total quantity for display
   const totalQuantity = (form.entries || []).reduce((sum, entry) => sum + (Number(entry.qty1) || 0), 0);
 
-  const renderLeftColumnDetails = () => (
-    <>
-      {/* Prefill from Old RGP or PO */}
+  const renderTopRgpBanner = ({ showBackToMatrix = false } = {}) => (
+    <div style={{ marginBottom: '20px' }}>
       <div style={{
-        backgroundColor: '#eff6ff',
-        border: '1.5px solid #bfdbfe',
-        borderRadius: '12px',
-        padding: '14px',
-        marginBottom: '20px',
-        boxShadow: '0 4px 12px rgba(30, 64, 175, 0.06)',
-        boxSizing: 'border-box',
-        overflow: 'hidden'
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '14px',
+        padding: '14px 20px',
+        borderRadius: '14px',
+        background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #1d4ed8 100%)',
+        color: '#ffffff',
+        boxShadow: '0 8px 22px rgba(30, 58, 138, 0.22)',
+        border: '1px solid rgba(147, 197, 253, 0.28)'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px' }}>
-          <Emoji size={17} mr={8}>🔄</Emoji>
-          <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', color: '#1e40af' }}>Prefill Details</h4>
-        </div>
+        {/* Left: Back button (if wizard step 3) + RGP No + Issue Date */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px' }}>
+          {showBackToMatrix && (
+            <button
+              type="button"
+              onClick={() => { setWizardStep(2); }}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '9px',
+                border: '1px solid rgba(255,255,255,0.28)',
+                background: 'rgba(255,255,255,0.12)',
+                color: '#ffffff',
+                fontSize: '12.5px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              ← Back to Matrix
+            </button>
+          )}
 
-        <p style={{ fontSize: '0.78rem', color: '#2563eb', margin: '0 0 12px 0', lineHeight: '1.35' }}>
-          Copy details from a previous RGP or Purchase Order (PO) to avoid manual typing.
-        </p>
-
-        {/* Row 1: RGP Search */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', width: '100%' }}>
-          <input
-            value={oldRgpSearch}
-            onChange={(e) => setOldRgpSearch(e.target.value)}
-            placeholder="Old RGP (e.g. RGP-000001)"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              height: '38px',
-              boxSizing: 'border-box',
-              padding: '0 10px',
-              borderRadius: '8px',
-              border: '1.5px solid #93c5fd',
-              fontSize: '12.5px',
-              outline: 'none',
-              backgroundColor: '#ffffff',
-              color: '#0f172a'
-            }}
-          />
-          <button
-            type="button"
-            onClick={handleFetchOldRgpDetails}
-            disabled={fetchingOldRgp}
-            style={{
-              height: '38px',
-              padding: '0 12px',
-              background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              fontWeight: '700',
-              fontSize: '12px',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
-          >
-            {fetchingOldRgp ? "Loading..." : "Prefill RGP"}
-          </button>
-        </div>
-        {oldRgpError && (
-          <div style={{ color: '#dc2626', fontSize: '12px', marginBottom: '10px', fontWeight: '500' }}>
-            ⚠️ {oldRgpError}
+          {/* RGP Number Display */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '6px 14px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.24)'
+          }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#bfdbfe' }}>
+              RGP NO.
+            </span>
+            <span style={{ fontSize: '1.05rem', fontWeight: '800', letterSpacing: '0.03em', color: '#ffffff' }}>
+              {form.rgpNo}
+            </span>
           </div>
-        )}
 
-        {/* Row 2: PO Search */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
-          <input
-            value={oldPoSearch}
-            onChange={(e) => setOldPoSearch(e.target.value)}
-            placeholder="PO # (e.g. PO-83425)"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              height: '38px',
-              boxSizing: 'border-box',
-              padding: '0 10px',
-              borderRadius: '8px',
-              border: '1.5px solid #93c5fd',
-              fontSize: '12.5px',
-              outline: 'none',
-              backgroundColor: '#ffffff',
-              color: '#0f172a'
-            }}
-          />
-          <button
-            type="button"
-            onClick={handleFetchOldPoDetails}
-            disabled={fetchingOldPo}
-            style={{
-              height: '38px',
-              padding: '0 12px',
-              background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              fontWeight: '700',
-              fontSize: '12px',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              flexShrink: 0
-            }}
-          >
-            {fetchingOldPo ? "Loading..." : "Prefill PO"}
-          </button>
-        </div>
-        {oldPoError && (
-          <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '6px', fontWeight: '500' }}>
-            ⚠️ {oldPoError}
+          {/* Issue Date Picker */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <label style={{ fontSize: '11.5px', fontWeight: '700', letterSpacing: '0.06em', textTransform: 'uppercase', color: '#bfdbfe', whiteSpace: 'nowrap' }}>
+              Issue Date *
+            </label>
+            <input
+              type="date"
+              value={form.date}
+              onChange={(e) => update("date", e.target.value)}
+              style={{
+                height: '36px',
+                padding: '0 12px',
+                borderRadius: '9px',
+                border: errors.date ? '2px solid #f87171' : '1px solid rgba(255,255,255,0.35)',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                fontSize: '13px',
+                fontWeight: '700',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            />
           </div>
-        )}
+        </div>
+
+        {/* Right: Prefill Toggle Button */}
+        <button
+          type="button"
+          onClick={() => setShowPrefillPanel((prev) => !prev)}
+          style={{
+            height: '38px',
+            padding: '0 16px',
+            borderRadius: '10px',
+            border: showPrefillPanel ? '1.5px solid #93c5fd' : '1.5px solid rgba(255,255,255,0.38)',
+            background: showPrefillPanel ? '#ffffff' : 'rgba(255,255,255,0.16)',
+            color: showPrefillPanel ? '#1e3a8a' : '#ffffff',
+            fontSize: '13px',
+            fontWeight: '800',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Emoji size={15} mr={0}>{showPrefillPanel ? '✕' : '🔄'}</Emoji>
+          <span>{showPrefillPanel ? 'Close Prefill' : 'Prefill Details'}</span>
+        </button>
       </div>
 
+      {errors.date && (
+        <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: '600', marginTop: '6px', paddingLeft: '4px' }}>
+          ⚠️ {errors.date}
+        </div>
+      )}
+
+      {/* Expandable Prefill Panel */}
+      {showPrefillPanel && (
+        <div style={{
+          marginTop: '12px',
+          backgroundColor: '#eff6ff',
+          border: '1.5px solid #bfdbfe',
+          borderRadius: '12px',
+          padding: '14px 18px',
+          boxShadow: '0 6px 18px rgba(30, 64, 175, 0.08)'
+        }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <Emoji size={17} mr={8}>🔄</Emoji>
+              <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', color: '#1e40af' }}>
+                Prefill Details from Previous RGP or PO
+              </h4>
+            </div>
+            <span style={{ fontSize: '0.78rem', color: '#2563eb', fontWeight: '500' }}>
+              Copy vendor, authorization &amp; item details to avoid manual typing.
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  value={oldRgpSearch}
+                  onChange={(e) => setOldRgpSearch(e.target.value)}
+                  placeholder="Old RGP (e.g. RGP-000001)"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: '38px',
+                    boxSizing: 'border-box',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #93c5fd',
+                    fontSize: '13px',
+                    outline: 'none',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleFetchOldRgpDetails}
+                  disabled={fetchingOldRgp}
+                  style={{
+                    height: '38px',
+                    padding: '0 14px',
+                    background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: '700',
+                    fontSize: '12.5px',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0
+                  }}
+                >
+                  {fetchingOldRgp ? "Loading..." : "Prefill RGP"}
+                </button>
+              </div>
+              {oldRgpError && (
+                <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '6px', fontWeight: '500' }}>
+                  ⚠️ {oldRgpError}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  value={oldPoSearch}
+                  onChange={(e) => setOldPoSearch(e.target.value)}
+                  placeholder="PO # (e.g. PO-83425)"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: '38px',
+                    boxSizing: 'border-box',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #93c5fd',
+                    fontSize: '13px',
+                    outline: 'none',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleFetchOldPoDetails}
+                  disabled={fetchingOldPo}
+                  style={{
+                    height: '38px',
+                    padding: '0 14px',
+                    background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: '700',
+                    fontSize: '12.5px',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0
+                  }}
+                >
+                  {fetchingOldPo ? "Loading..." : "Prefill PO"}
+                </button>
+              </div>
+              {oldPoError && (
+                <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '6px', fontWeight: '500' }}>
+                  ⚠️ {oldPoError}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderLeftColumnDetails = () => (
+    <>
       {/* Issue Details Section */}
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
@@ -2067,15 +2454,6 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           <span style={styles.requiredBadge}>Required</span>
         </div>
         <div style={styles.formGrid}>
-          <div style={styles.formGroup}>
-            <label style={styles.label}>RGP Number <span style={styles.requiredStar}>*</span></label>
-            <input value={form.rgpNo} readOnly style={styles.inputReadonly} />
-          </div>
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Issue Date <span style={styles.requiredStar}>*</span></label>
-            <input type="date" value={form.date} onChange={(e) => update("date", e.target.value)} style={errors.date ? styles.inputError : styles.input} />
-            {errors.date && <span style={styles.errorText}>{errors.date}</span>}
-          </div>
           <div style={styles.formGroup}>
             <label style={styles.label}>Vendor / Party <span style={styles.requiredStar}>*</span></label>
             <input value={form.vendor} onChange={(e) => update("vendor", e.target.value)} placeholder="Enter vendor or party name" style={errors.vendor ? styles.inputError : styles.input} />
@@ -2158,9 +2536,53 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   // Render Helper: Add custom item form card
   const renderCustomItemCard = () => (
     <div style={styles.section}>
-      <div style={styles.sectionHeader}>
+      <div style={{ ...styles.sectionHeader, flexWrap: 'wrap', gap: '10px' }}>
         <Emoji size={18} mr={8}>🔧</Emoji>
         <h3 style={styles.sectionTitle}>Add Custom Item (Manual)</h3>
+        {manualLotCuttingInfo && (
+          manualLotCuttingInfo.loading ? (
+            <span style={{
+              fontSize: '0.78rem',
+              fontWeight: '700',
+              color: '#1e40af',
+              backgroundColor: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              padding: '4px 12px',
+              borderRadius: '999px'
+            }}>
+              Searching Lot #{manualLotCuttingInfo.lotNo}...
+            </span>
+          ) : manualLotCuttingInfo.notFound ? (
+            <span style={{
+              fontSize: '0.78rem',
+              fontWeight: '700',
+              color: '#b45309',
+              backgroundColor: '#fffbeb',
+              border: '1px solid #fde68a',
+              padding: '4px 12px',
+              borderRadius: '999px'
+            }}>
+              Lot #{manualLotCuttingInfo.lotNo}: Not Found
+            </span>
+          ) : (
+            <span style={{
+              fontSize: '0.82rem',
+              fontWeight: '800',
+              color: '#065f46',
+              backgroundColor: '#ecfdf5',
+              border: '1.5px solid #6ee7b7',
+              padding: '5px 14px',
+              borderRadius: '999px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}>
+              <span>✂️ Lot #{manualLotCuttingInfo.lotNo}</span>
+              <span>•</span>
+              <span>Cutting Qty: {Number(manualLotCuttingInfo.cuttingQty || 0).toLocaleString()} Pcs</span>
+            </span>
+          )
+        )}
       </div>
       <div style={styles.matrixFormGrid}>
         <div style={styles.formGroupCompact}>
@@ -2279,16 +2701,17 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '640px' }}>
               <thead>
                 <tr style={{
-                  background: 'linear-gradient(135deg, #1e40af 0%, #2563eb 100%)',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
                   color: '#ffffff',
-                  textAlign: 'left'
+                  textAlign: 'left',
+                  borderBottom: '2px solid #1e3a8a'
                 }}>
-                  <th style={{ padding: '10px 10px', width: '36px', textAlign: 'center', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>#</th>
-                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Item Description</th>
-                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Lot / Color</th>
-                  <th style={{ padding: '10px 10px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Dept &amp; Purpose</th>
-                  <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Qty</th>
-                  <th style={{ padding: '10px 10px', width: '56px', textAlign: 'center', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Action</th>
+                  <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', borderRight: '1px solid rgba(255,255,255,0.14)' }}>#</th>
+                  <th style={{ padding: '12px 12px', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Item Description</th>
+                  <th style={{ padding: '12px 12px', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Lot / Color</th>
+                  <th style={{ padding: '12px 12px', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Dept &amp; Purpose</th>
+                  <th style={{ padding: '12px 12px', textAlign: 'right', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Qty</th>
+                  <th style={{ padding: '12px 10px', width: '64px', textAlign: 'center', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -2386,9 +2809,61 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   };
 
   // Render Helper: Step 1 (Lot Search)
-  const renderLotSearchStepCard = () => (
-    <div style={styles.wizardSearchCard}>
-      <style>{`
+  const renderLotSearchStepCard = () => {
+    if (rgpMode === "without_bom" && lockWithoutBomRgp) {
+      return (
+        <div style={{
+          ...styles.wizardSearchCard,
+          border: '1.5px solid #fecaca',
+          background: 'linear-gradient(180deg, #fff5f5 0%, #ffffff 100%)',
+          textAlign: 'center',
+          padding: '44px 32px'
+        }}>
+          <div style={{
+            width: '68px',
+            height: '68px',
+            margin: '0 auto 16px',
+            borderRadius: '18px',
+            background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '30px',
+            boxShadow: '0 10px 24px rgba(220, 38, 38, 0.25)'
+          }}>
+            🔒
+          </div>
+          <h2 style={{ fontSize: '1.45rem', fontWeight: '800', color: '#991b1b', margin: '0 0 8px 0' }}>
+            Without BOM RGP is Locked
+          </h2>
+          <p style={{ fontSize: '0.92rem', color: '#475569', maxWidth: '420px', margin: '0 auto 22px', lineHeight: '1.5' }}>
+            Without BOM RGP mode is locked by default.
+          </p>
+          <button
+            type="button"
+            onClick={() => { setRgpMode("automatic"); setWizardStep(1); }}
+            style={{
+              padding: '10px 22px',
+              borderRadius: '10px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+              color: '#ffffff',
+              fontSize: '13px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(30, 58, 138, 0.25)'
+            }}
+          >
+            ← Switch to Automatic RGP
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div style={styles.wizardSearchCard}>
+        <style>{`
         @keyframes rgpSpin {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
@@ -2402,146 +2877,147 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           50% { transform: scale(1.06); opacity: 1; }
         }
       `}</style>
-      <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-        <Emoji size={48} mr={0}>🔍</Emoji>
-        <h2 style={{ fontSize: '1.8rem', fontWeight: '700', color: '#0f2b3d', marginTop: '12px', marginBottom: '8px' }}>
-          {rgpMode === "without_bom" ? "Begin RGP (Without BOM)" : "Begin Automatic RGP"}
-        </h2>
-        <p style={{ fontSize: '0.95rem', color: '#64748b', maxWidth: '400px', margin: '0 auto' }}>
-          {rgpMode === "without_bom"
-            ? "Enter a style or production lot number to automatically load cutting sizes, fabric, and matrix without requiring pre-created BOM."
-            : "Enter a style or production lot number to automatically load BOM accessories requirements & cutting sizes."}
-        </p>
-      </div>
-
-      <div style={{ display: 'flex', gap: '12px' }}>
-        <div style={{ flex: 1 }}>
-          <input
-            type="text"
-            placeholder="Enter Lot Number (e.g. 11028)"
-            value={searchLotNo}
-            onChange={(e) => setSearchLotNo(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearchLot(); } }}
-            disabled={searchLoading}
-            style={{ ...styles.input, fontSize: '1.1rem', padding: '14px 18px', opacity: searchLoading ? 0.75 : 1 }}
-          />
+        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+          <Emoji size={48} mr={0}>🔍</Emoji>
+          <h2 style={{ fontSize: '1.8rem', fontWeight: '700', color: '#0f2b3d', marginTop: '12px', marginBottom: '8px' }}>
+            {rgpMode === "without_bom" ? "Begin RGP (Without BOM)" : "Begin Automatic RGP"}
+          </h2>
+          <p style={{ fontSize: '0.95rem', color: '#64748b', maxWidth: '400px', margin: '0 auto' }}>
+            {rgpMode === "without_bom"
+              ? "Enter a style or production lot number to automatically load cutting sizes, fabric, and matrix without requiring pre-created BOM."
+              : "Enter a style or production lot number to automatically load BOM accessories requirements & cutting sizes."}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSearchLot}
-          disabled={searchLoading}
-          style={{
-            ...styles.searchButton,
-            padding: '0 28px',
-            fontSize: '1.05rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            opacity: searchLoading ? 0.9 : 1,
-            cursor: searchLoading ? 'not-allowed' : 'pointer'
-          }}
-        >
-          {searchLoading ? (
-            <>
-              <span
+
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <div style={{ flex: 1 }}>
+            <input
+              type="text"
+              placeholder="Enter Lot Number (e.g. 11028)"
+              value={searchLotNo}
+              onChange={(e) => setSearchLotNo(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearchLot(); } }}
+              disabled={searchLoading}
+              style={{ ...styles.input, fontSize: '1.1rem', padding: '14px 18px', opacity: searchLoading ? 0.75 : 1 }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleSearchLot}
+            disabled={searchLoading}
+            style={{
+              ...styles.searchButton,
+              padding: '0 28px',
+              fontSize: '1.05rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              opacity: searchLoading ? 0.9 : 1,
+              cursor: searchLoading ? 'not-allowed' : 'pointer'
+            }}
+          >
+            {searchLoading ? (
+              <>
+                <span
+                  style={{
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '50%',
+                    border: '2.5px solid rgba(255,255,255,0.35)',
+                    borderTopColor: '#ffffff',
+                    animation: 'rgpSpin 0.75s linear infinite',
+                    display: 'inline-block',
+                    flexShrink: 0
+                  }}
+                />
+                Searching...
+              </>
+            ) : (
+              <>
+                <Emoji size={16} mr={0}>🔍</Emoji>
+                Search
+              </>
+            )}
+          </button>
+        </div>
+
+        {searchLoading && (
+          <div
+            style={{
+              marginTop: '24px',
+              padding: '24px 20px',
+              borderRadius: '14px',
+              background: 'linear-gradient(135deg, #eff6ff 0%, #eff6ff 100%)',
+              border: '1px solid #bfdbfe',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: '14px'
+            }}
+          >
+            {/* Concentric Circle Loader */}
+            <div style={{ position: 'relative', width: '64px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {/* Outer soft track + primary spinning arc */}
+              <div
                 style={{
-                  width: '18px',
-                  height: '18px',
+                  position: 'absolute',
+                  inset: 0,
                   borderRadius: '50%',
-                  border: '2.5px solid rgba(255,255,255,0.35)',
-                  borderTopColor: '#ffffff',
-                  animation: 'rgpSpin 0.75s linear infinite',
-                  display: 'inline-block',
-                  flexShrink: 0
+                  border: '4px solid #e0e7ff',
+                  borderTopColor: '#2563eb',
+                  borderRightColor: '#3b82f6',
+                  animation: 'rgpSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite',
+                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.15)'
                 }}
               />
-              Searching...
-            </>
-          ) : (
-            <>
-              <Emoji size={16} mr={0}>🔍</Emoji>
-              Search
-            </>
-          )}
-        </button>
+              {/* Inner counter-rotating ring */}
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: '10px',
+                  borderRadius: '50%',
+                  border: '3px solid transparent',
+                  borderBottomColor: '#3b82f6',
+                  borderLeftColor: '#60a5fa',
+                  animation: 'rgpSpinReverse 1.2s linear infinite'
+                }}
+              />
+              {/* Center pulsing dot */}
+              <div
+                style={{
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+                  animation: 'rgpPulseSoft 1.2s ease-in-out infinite',
+                  boxShadow: '0 0 10px rgba(37, 99, 235, 0.4)'
+                }}
+              />
+            </div>
+
+            <div>
+              <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#1e1b4b' }}>
+                Loading Lot {searchLotNo ? `#${searchLotNo}` : 'Details'}...
+              </div>
+              <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '4px' }}>
+                {rgpMode === "without_bom"
+                  ? "Fetching cutting sizes, fabric & color-size matrix..."
+                  : "Fetching BOM requirements, cutting sizes & matrix..."}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {searchError && (
+          <div style={{ ...styles.errorAlert, marginTop: '20px', marginBottom: 0 }}>
+            <Emoji size={14} mr={6}>⚠️</Emoji>
+            {searchError}
+          </div>
+        )}
       </div>
-
-      {searchLoading && (
-        <div
-          style={{
-            marginTop: '24px',
-            padding: '24px 20px',
-            borderRadius: '14px',
-            background: 'linear-gradient(135deg, #eff6ff 0%, #eff6ff 100%)',
-            border: '1px solid #bfdbfe',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            gap: '14px'
-          }}
-        >
-          {/* Concentric Circle Loader */}
-          <div style={{ position: 'relative', width: '64px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {/* Outer soft track + primary spinning arc */}
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                borderRadius: '50%',
-                border: '4px solid #e0e7ff',
-                borderTopColor: '#2563eb',
-                borderRightColor: '#3b82f6',
-                animation: 'rgpSpin 0.95s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite',
-                boxShadow: '0 4px 14px rgba(37, 99, 235, 0.15)'
-              }}
-            />
-            {/* Inner counter-rotating ring */}
-            <div
-              style={{
-                position: 'absolute',
-                inset: '10px',
-                borderRadius: '50%',
-                border: '3px solid transparent',
-                borderBottomColor: '#3b82f6',
-                borderLeftColor: '#60a5fa',
-                animation: 'rgpSpinReverse 1.2s linear infinite'
-              }}
-            />
-            {/* Center pulsing dot */}
-            <div
-              style={{
-                width: '14px',
-                height: '14px',
-                borderRadius: '50%',
-                background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
-                animation: 'rgpPulseSoft 1.2s ease-in-out infinite',
-                boxShadow: '0 0 10px rgba(37, 99, 235, 0.4)'
-              }}
-            />
-          </div>
-
-          <div>
-            <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#1e1b4b' }}>
-              Loading Lot {searchLotNo ? `#${searchLotNo}` : 'Details'}...
-            </div>
-            <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '4px' }}>
-              {rgpMode === "without_bom"
-                ? "Fetching cutting sizes, fabric & color-size matrix..."
-                : "Fetching BOM requirements, cutting sizes & matrix..."}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {searchError && (
-        <div style={{ ...styles.errorAlert, marginTop: '20px', marginBottom: 0 }}>
-          <Emoji size={14} mr={6}>⚠️</Emoji>
-          {searchError}
-        </div>
-      )}
-    </div>
-  );
+    );
+  };
 
   // Render Helper: Step 2 Left (Lot summary & BOM selector)
   const renderLotSummaryAndBomPillsCard = () => (
@@ -2980,8 +3456,37 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           )}
 
           {/* Cutting Matrix Table with optional editable Description, Color, Cutting Pcs, Per Piece Input, and Total Pcs Calculated */}
-          {searchedMatrix && searchedMatrix.rows && searchedMatrix.rows.length > 0 && (
-            <div style={{
+          {searchedMatrix && searchedMatrix.rows && searchedMatrix.rows.length > 0 && (() => {
+            const { closedMap, closedList, pendingList } = rgpMode === "automatic"
+              ? getClosedColorsForBom(searchedDesign?.id || searchLotNo.trim(), selectedBomItem?.name, searchedMatrix.rows, lotExistingRgps)
+              : { closedMap: new Map(), closedList: [], pendingList: searchedMatrix.rows.map(r => r.color) };
+
+            return (
+            <>
+              {closedList.length > 0 && (
+                <div style={{
+                  marginTop: '10px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: pendingList.length === 0 ? '1.5px solid #fca5a5' : '1.5px solid #fcd34d',
+                  backgroundColor: pendingList.length === 0 ? '#fef2f2' : '#fffbeb',
+                  color: pendingList.length === 0 ? '#991b1b' : '#92400e',
+                  fontSize: '12.5px',
+                  fontWeight: '600',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px'
+                }}>
+                  <div>
+                    {pendingList.length === 0
+                      ? `🔒 All ${closedList.length} color(s) for Lot #${searchedDesign?.id || searchLotNo} (${selectedBomItem?.name}) already have active RGP(s). Cancel an existing RGP to create a new one.`
+                      : `⚠️ ${closedList.length} color(s) already created (${closedList.map(c => `${c.color} → ${c.rgpNo}`).join(', ')}) and are closed. Select from the ${pendingList.length} pending color(s) below.`}
+                  </div>
+                </div>
+              )}
+              <div style={{
               marginTop: '10px',
               border: '1px solid #bfdbfe',
               borderRadius: '12px',
@@ -2999,15 +3504,16 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                     <th style={{ width: '38px', textAlign: 'center', padding: '11px 4px', color: '#ffffff' }}>
                       <input
                         type="checkbox"
-                        checked={selectedMatrixRows.size === searchedMatrix.rows.length}
+                        disabled={pendingList.length === 0}
+                        checked={pendingList.length > 0 && pendingList.every(c => selectedMatrixRows.has(c))}
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setSelectedMatrixRows(new Set(searchedMatrix.rows.map(r => r.color)));
+                            setSelectedMatrixRows(new Set(pendingList));
                           } else {
                             setSelectedMatrixRows(new Set());
                           }
                         }}
-                        style={{ accentColor: '#2563eb', cursor: 'pointer' }}
+                        style={{ accentColor: '#2563eb', cursor: pendingList.length === 0 ? 'not-allowed' : 'pointer' }}
                       />
                     </th>
                     {showDescriptionColumn && (
@@ -3028,25 +3534,32 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                 </thead>
                 <tbody>
                   {searchedMatrix.rows.map((row, idx) => {
+                    const closedRgpNo = closedMap.get(String(row.color || '').trim().toUpperCase());
                     const currentRowVal = rowPerPiece[row.color] !== undefined ? rowPerPiece[row.color] : qtyPerPiece;
                     const multiplier = parseFloat(currentRowVal) || 0;
                     const calculated = (row.totalPcs || 0) * multiplier;
-                    const isSelected = selectedMatrixRows.has(row.color);
+                    const isSelected = !closedRgpNo && selectedMatrixRows.has(row.color);
                     const currentDesc = rowDescriptions[row.color] ?? "";
 
                     return (
-                      <tr key={idx} style={{ ...styles.matrixTableRow, backgroundColor: idx % 2 === 0 ? '#eff6ff' : '#ffffff' }}>
+                      <tr key={idx} style={{
+                        ...styles.matrixTableRow,
+                        backgroundColor: closedRgpNo ? '#f1f5f9' : (idx % 2 === 0 ? '#eff6ff' : '#ffffff'),
+                        opacity: closedRgpNo ? 0.72 : 1
+                      }}>
                         <td style={{ textAlign: 'center', padding: '8px 4px' }}>
                           <input
                             type="checkbox"
+                            disabled={Boolean(closedRgpNo)}
                             checked={isSelected}
                             onChange={(e) => {
+                              if (closedRgpNo) return;
                               const newSet = new Set(selectedMatrixRows);
                               if (e.target.checked) newSet.add(row.color);
                               else newSet.delete(row.color);
                               setSelectedMatrixRows(newSet);
                             }}
-                            style={{ accentColor: '#2563eb', cursor: 'pointer' }}
+                            style={{ accentColor: '#2563eb', cursor: closedRgpNo ? 'not-allowed' : 'pointer' }}
                           />
                         </td>
                         {showDescriptionColumn && (
@@ -3076,7 +3589,24 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                           </td>
                         )}
                         <td style={{ textAlign: 'left', padding: '8px 6px', whiteSpace: 'nowrap' }}>
-                          <strong style={{ color: '#0f2b3d', fontSize: '12px' }}>{row.color}</strong>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong style={{ color: closedRgpNo ? '#64748b' : '#0f2b3d', fontSize: '12px', textDecoration: closedRgpNo ? 'line-through' : 'none' }}>
+                              {row.color}
+                            </strong>
+                            {closedRgpNo && (
+                              <span style={{
+                                fontSize: '10px',
+                                fontWeight: '800',
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                backgroundColor: '#fee2e2',
+                                color: '#b91c1c',
+                                border: '1px solid #fca5a5'
+                              }}>
+                                🔒 Closed ({closedRgpNo})
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td style={{ textAlign: 'right', color: '#64748b', padding: '8px 6px' }}>{row.cuttingTable ?? '-'}</td>
                         <td style={{ textAlign: 'right', color: '#64748b', padding: '8px 5px' }}>{row.sizes?.M ?? 0}</td>
@@ -3119,7 +3649,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                 </tbody>
               </table>
             </div>
-          )}
+            </>
+            );
+          })()}
 
           <div style={{
             marginTop: '16px',
@@ -3395,7 +3927,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         targetGroup.materialIn = log;
         if (!targetGroup.materialName || targetGroup.materialName === '—') targetGroup.materialName = log.material_name;
         if (!targetGroup.quantity || targetGroup.quantity === '—') targetGroup.quantity = log.quantity;
-      } else if (st === 'rgp_entry' || st === 'material_out' || st === 'rgp_out') {
+      } else if (st === 'rgp_entry' || st === 'rgp_issue' || st === 'rgp issue' || st === 'material_out' || st === 'rgp_out') {
         targetGroup.rgpEntry = log;
         if (log.material_name) targetGroup.materialName = log.material_name;
         if (log.quantity) targetGroup.quantity = log.quantity;
@@ -3611,491 +4143,471 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                 </div>
               );
             })}
-            </div>
+          </div>
 
-            {/* Search & Action Bar */}
-            <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative', flex: 1, minWidth: '260px', display: 'flex', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  placeholder="Search by RGP number (e.g. RGP-000002), Vendor, Material, Lot #..."
-                  value={trackerRgpNo}
-                  onChange={(e) => {
-                    setTrackerRgpNo(e.target.value);
-                    if (trackerError) setTrackerError("");
-                  }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') fetchRgpTracking(trackerRgpNo); }}
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: '11px 36px 11px 16px',
-                    borderRadius: '10px',
-                    border: '1.5px solid #cbd5e1',
-                    backgroundColor: '#f8fafc',
-                    color: '#0f172a',
-                    fontSize: '13.5px',
-                    outline: 'none'
-                  }}
-                />
-                {trackerRgpNo && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTrackerRgpNo("");
-                      setTrackerError("");
-                      fetchAllRgpHistory();
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      background: 'none',
-                      border: 'none',
-                      color: '#94a3b8',
-                      cursor: 'pointer',
-                      fontSize: '14px',
-                      fontWeight: 'bold',
-                      padding: '4px'
-                    }}
-                    title="Clear search"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => fetchRgpTracking(trackerRgpNo)}
-                disabled={trackerLoading}
+          {/* Search & Action Bar */}
+          <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: '260px', display: 'flex', alignItems: 'center' }}>
+              <input
+                type="text"
+                placeholder="Search by RGP number (e.g. RGP-000002), Vendor, Material, Lot #..."
+                value={trackerRgpNo}
+                onChange={(e) => {
+                  setTrackerRgpNo(e.target.value);
+                  if (trackerError) setTrackerError("");
+                }}
+                onKeyDown={(e) => { if (e.key === 'Enter') fetchRgpTracking(trackerRgpNo); }}
                 style={{
-                  background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)',
-                  color: '#ffffff',
-                  border: 'none',
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '11px 36px 11px 16px',
                   borderRadius: '10px',
-                  padding: '0 22px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '13.5px',
-                  boxShadow: '0 3px 10px rgba(30, 64, 175, 0.22)'
-                }}
-              >
-                {trackerLoading ? "Loading..." : "Track / Search"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTrackerRgpNo("");
-                  setTrackerError("");
-                  fetchAllRgpHistory();
-                }}
-                disabled={trackerLoading}
-                style={{
-                  backgroundColor: '#f1f5f9',
-                  color: '#334155',
                   border: '1.5px solid #cbd5e1',
-                  borderRadius: '10px',
-                  padding: '0 18px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
+                  backgroundColor: '#f8fafc',
+                  color: '#0f172a',
                   fontSize: '13.5px',
-                  whiteSpace: 'nowrap'
+                  outline: 'none'
                 }}
-              >
-                📋 Refresh All
-              </button>
+              />
+              {trackerRgpNo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackerRgpNo("");
+                    setTrackerError("");
+                    fetchAllRgpHistory();
+                  }}
+                  style={{
+                    position: 'absolute',
+                    right: '10px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                    fontSize: '14px',
+                    fontWeight: 'bold',
+                    padding: '4px'
+                  }}
+                  title="Clear search"
+                >
+                  ✕
+                </button>
+              )}
             </div>
-
-            {/* Loading or Error */}
-            {trackerLoading && (
-              <div style={{ textAlign: 'center', padding: '36px 0', color: '#64748b' }}>
-                <Emoji size={28}>⏳</Emoji> Fetching live RGP and scanner checkpoints...
-              </div>
-            )}
-
-            {trackerError && !trackerLoading && (
-              <div style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                border: '1px solid rgba(239, 68, 68, 0.2)',
+            <button
+              type="button"
+              onClick={() => fetchRgpTracking(trackerRgpNo)}
+              disabled={trackerLoading}
+              style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                color: '#ffffff',
+                border: 'none',
                 borderRadius: '10px',
-                padding: '12px 16px',
-                color: '#dc2626',
-                fontSize: '13px',
-                lineHeight: 1.5,
-                marginBottom: '16px'
-              }}>
-                ⚠️ {trackerError}
-              </div>
-            )}
+                padding: '0 22px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '13.5px',
+                boxShadow: '0 3px 10px rgba(30, 64, 175, 0.22)'
+              }}
+            >
+              {trackerLoading ? "Loading..." : "Track / Search"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTrackerRgpNo("");
+                setTrackerError("");
+                fetchAllRgpHistory();
+              }}
+              disabled={trackerLoading}
+              style={{
+                backgroundColor: '#f1f5f9',
+                color: '#334155',
+                border: '1.5px solid #cbd5e1',
+                borderRadius: '10px',
+                padding: '0 18px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '13.5px',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              📋 Refresh All
+            </button>
+          </div>
 
-            {/* Clean Executive Live Tracking Table */}
-            {!trackerLoading && rgpRows.length > 0 && (
-              <div style={{
-                overflowX: 'auto',
-                border: '1px solid #cbd5e1',
-                borderRadius: '12px',
-                boxShadow: '0 4px 14px rgba(15, 43, 61, 0.06)',
-                backgroundColor: '#ffffff'
-              }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#0f172a', minWidth: '1040px' }}>
-                  <thead>
-                    <tr style={{ background: 'linear-gradient(135deg, #1e40af 0%, #1d4ed8 100%)', color: '#ffffff', borderBottom: '2px solid #1e3a8a' }}>
-                      <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', width: '42px' }}>#</th>
-                      <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '175px' }}>RGP No. &amp; Lot</th>
-                      <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '220px' }}>Material Detail</th>
-                      <th style={{ padding: '12px 10px', textAlign: 'right', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Qty</th>
-                      <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', minWidth: '140px' }}>Vendor / Supplier</th>
-                      <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Material Out</th>
-                      <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Material Return</th>
-                      <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Gate Entry</th>
-                      <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Status / Aging</th>
-                      <th style={{ padding: '12px 12px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rgpRows.map((row, idx) => {
-                      const isRgp = String(row.rgpNo).toUpperCase().includes('RGP') || row.isRealRgp;
-                      const isExpanded = expandedTrackerRgp === row.rgpNo;
-                      const uniqueLots = Array.from(new Set(
-                        (row.associatedLots || [])
-                          .map(l => String(l || '').trim())
-                          .filter(l => l && l.toUpperCase() !== 'N/A')
-                      ));
+          {/* Loading or Error */}
+          {trackerLoading && (
+            <div style={{ textAlign: 'center', padding: '36px 0', color: '#64748b' }}>
+              <Emoji size={28}>⏳</Emoji> Fetching live RGP and scanner checkpoints...
+            </div>
+          )}
 
-                      const cleanRgpNo = String(row.rgpNo).toLowerCase().trim();
-                      const hasZipPo = zipHeaders.some(h => String(h.Lot_Number).toLowerCase().trim() === cleanRgpNo) || uniqueLots.some(lot => zipHeaders.some(h => String(h.Lot_Number).toLowerCase().trim() === lot.toLowerCase()));
-                      const hasDoriPo = doriOrders.some(h => String(h.Lot_Number).toLowerCase().trim() === cleanRgpNo) || uniqueLots.some(lot => doriOrders.some(h => String(h.Lot_Number).toLowerCase().trim() === lot.toLowerCase()));
-                      const hasTrimPo = trimPOs.some(po =>
-                        (po.designName && String(po.designName).toLowerCase().trim() === cleanRgpNo) ||
-                        (po.poNumber && String(po.poNumber).toLowerCase().trim() === cleanRgpNo)
-                      ) || uniqueLots.some(lot => trimPOs.some(po =>
-                        (po.designName && String(po.designName).toLowerCase().trim() === lot.toLowerCase()) ||
-                        (po.poNumber && String(po.poNumber).toLowerCase().trim() === lot.toLowerCase())
-                      ));
+          {trackerError && !trackerLoading && (
+            <div style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.08)',
+              border: '1px solid rgba(239, 68, 68, 0.2)',
+              borderRadius: '10px',
+              padding: '12px 16px',
+              color: '#dc2626',
+              fontSize: '13px',
+              lineHeight: 1.5,
+              marginBottom: '16px'
+            }}>
+              ⚠️ {trackerError}
+            </div>
+          )}
 
-                      const pendingBadgeStyle = {
-                        backgroundColor: '#fffbeb',
-                        color: '#b45309',
-                        border: '1px solid #fde68a',
-                        padding: '3px 9px',
-                        borderRadius: '999px',
-                        fontSize: '10.5px',
-                        fontWeight: '700',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        whiteSpace: 'nowrap'
-                      };
+          {/* Clean Executive Live Tracking Table */}
+          {!trackerLoading && rgpRows.length > 0 && (
+            <div style={{
+              overflowX: 'auto',
+              border: '1px solid #cbd5e1',
+              borderRadius: '12px',
+              boxShadow: '0 4px 14px rgba(15, 43, 61, 0.06)',
+              backgroundColor: '#ffffff'
+            }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#0f172a', minWidth: '1040px' }}>
+                <thead>
+                  <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)', color: '#ffffff', borderBottom: '2px solid #1e3a8a' }}>
+                    <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', width: '42px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>#</th>
+                    <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '175px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>RGP No. &amp; Lot</th>
+                    <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '220px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Material Detail</th>
+                    <th style={{ padding: '12px 10px', textAlign: 'right', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Qty</th>
+                    <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '140px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Vendor / Supplier</th>
+                    <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Material Out</th>
+                    <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Material Return</th>
+                    <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Gate Entry</th>
+                    <th style={{ padding: '12px 10px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Status / Aging</th>
+                    <th style={{ padding: '12px 12px', textAlign: 'center', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rgpRows.map((row, idx) => {
+                    const isRgp = String(row.rgpNo).toUpperCase().includes('RGP') || row.isRealRgp;
+                    const isExpanded = expandedTrackerRgp === row.rgpNo;
+                    const uniqueLots = Array.from(new Set(
+                      (row.associatedLots || [])
+                        .map(l => String(l || '').trim())
+                        .filter(l => l && l.toUpperCase() !== 'N/A')
+                    ));
 
-                      return (
-                        <React.Fragment key={row.rgpNo}>
-                          <tr
-                            style={{
-                              borderBottom: isExpanded ? 'none' : '1px solid #e2e8f0',
-                              backgroundColor: isExpanded ? '#f1f5f9' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
-                              transition: 'background-color 0.15s'
-                            }}
-                            onMouseEnter={(e) => { if (!isExpanded) e.currentTarget.style.backgroundColor = '#f1f5f9'; }}
-                            onMouseLeave={(e) => { if (!isExpanded) e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
-                          >
-                            <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '700', color: '#64748b' }}>
-                              {idx + 1}
-                            </td>
+                    const cleanRgpNo = String(row.rgpNo).toLowerCase().trim();
+                    const hasZipPo = zipHeaders.some(h => String(h.Lot_Number).toLowerCase().trim() === cleanRgpNo) || uniqueLots.some(lot => zipHeaders.some(h => String(h.Lot_Number).toLowerCase().trim() === lot.toLowerCase()));
+                    const hasDoriPo = doriOrders.some(h => String(h.Lot_Number).toLowerCase().trim() === cleanRgpNo) || uniqueLots.some(lot => doriOrders.some(h => String(h.Lot_Number).toLowerCase().trim() === lot.toLowerCase()));
+                    const hasTrimPo = trimPOs.some(po =>
+                      (po.designName && String(po.designName).toLowerCase().trim() === cleanRgpNo) ||
+                      (po.poNumber && String(po.poNumber).toLowerCase().trim() === cleanRgpNo)
+                    ) || uniqueLots.some(lot => trimPOs.some(po =>
+                      (po.designName && String(po.designName).toLowerCase().trim() === lot.toLowerCase()) ||
+                      (po.poNumber && String(po.poNumber).toLowerCase().trim() === lot.toLowerCase())
+                    ));
 
-                            {/* RGP NO & Linked Lots */}
-                            <td style={{ padding: '12px 12px', verticalAlign: 'middle' }}>
-                              <div style={{ display: 'inline-block', fontWeight: '800', color: '#1e40af', fontSize: '12.5px', fontFamily: 'monospace', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '7px', whiteSpace: 'nowrap' }}>
-                                {row.rgpNo}
+                    const pendingBadgeStyle = {
+                      backgroundColor: '#fffbeb',
+                      color: '#b45309',
+                      border: '1px solid #fde68a',
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      fontSize: '10.5px',
+                      fontWeight: '700',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
+                    };
+
+                    return (
+                      <React.Fragment key={row.rgpNo}>
+                        <tr
+                          style={{
+                            borderBottom: isExpanded ? 'none' : '1px solid #e2e8f0',
+                            backgroundColor: isExpanded ? '#f1f5f9' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
+                            transition: 'background-color 0.15s'
+                          }}
+                          onMouseEnter={(e) => { if (!isExpanded) e.currentTarget.style.backgroundColor = '#f1f5f9'; }}
+                          onMouseLeave={(e) => { if (!isExpanded) e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'; }}
+                        >
+                          <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '700', color: '#64748b' }}>
+                            {idx + 1}
+                          </td>
+
+                          {/* RGP NO & Linked Lots */}
+                          <td style={{ padding: '12px 12px', verticalAlign: 'middle' }}>
+                            <div style={{ display: 'inline-block', fontWeight: '800', color: '#1e40af', fontSize: '12.5px', fontFamily: 'monospace', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '7px', whiteSpace: 'nowrap' }}>
+                              {row.rgpNo}
+                            </div>
+                            {uniqueLots.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                                <span style={{ backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                  Lot: {uniqueLots.slice(0, 2).join(', ')}{uniqueLots.length > 2 ? ` +${uniqueLots.length - 2}` : ''}
+                                </span>
                               </div>
-                              {uniqueLots.length > 0 && (
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
-                                  <span style={{ backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', fontWeight: '700', whiteSpace: 'nowrap' }}>
-                                    Lot: {uniqueLots.slice(0, 2).join(', ')}{uniqueLots.length > 2 ? ` +${uniqueLots.length - 2}` : ''}
-                                  </span>
-                                </div>
-                              )}
-                            </td>
+                            )}
+                          </td>
 
-                            {/* Material Detail */}
-                            <td style={{ padding: '12px 12px', maxWidth: '280px', verticalAlign: 'middle' }}>
-                              <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12.5px', lineHeight: 1.35 }}>
-                                {row.materialName}
+                          {/* Material Detail */}
+                          <td style={{ padding: '12px 12px', maxWidth: '280px', verticalAlign: 'middle' }}>
+                            <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12.5px', lineHeight: 1.35 }}>
+                              {row.materialName}
+                            </div>
+                            {row.purpose && (
+                              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                                Purpose: {row.purpose}
                               </div>
-                              {row.purpose && (
-                                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                                  Purpose: {row.purpose}
-                                </div>
-                              )}
-                            </td>
+                            )}
+                          </td>
 
-                            {/* Quantity */}
-                            <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '800', color: '#0f2b3d', fontSize: '13px', whiteSpace: 'nowrap' }}>
-                              {row.quantity}
-                            </td>
+                          {/* Quantity */}
+                          <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '800', color: '#0f2b3d', fontSize: '13px', whiteSpace: 'nowrap' }}>
+                            {row.quantity}
+                          </td>
 
-                            {/* Supplier / Vendor */}
-                            <td style={{ padding: '12px 12px', color: '#1e293b', fontWeight: '700', verticalAlign: 'middle' }}>
-                              <div style={{ fontSize: '12.5px' }}>{row.supplierName || '—'}</div>
-                              {row.department && <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '500', marginTop: '2px' }}>Dept: {row.department}</div>}
-                            </td>
+                          {/* Supplier / Vendor */}
+                          <td style={{ padding: '12px 12px', color: '#1e293b', fontWeight: '700', verticalAlign: 'middle' }}>
+                            <div style={{ fontSize: '12.5px' }}>{row.supplierName || '—'}</div>
+                            {row.department && <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '500', marginTop: '2px' }}>Dept: {row.department}</div>}
+                          </td>
 
-                            {/* Material Out Checkpoint */}
-                            <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {row.rgpEntry ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                                  <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                    ✓ Done
-                                  </span>
-                                  <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.rgpEntry.person_name}</span>
-                                  <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.rgpEntry.updated_at || row.rgpEntry.scanned_at).toLocaleDateString('en-GB')}</span>
-                                </div>
-                              ) : (
-                                <span style={pendingBadgeStyle}>
-                                  <span style={{ fontSize: '8px' }}>●</span>
-                                  <span>Pending</span>
+                          {/* Material Out Checkpoint */}
+                          <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.rgpEntry ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                  ✓ Done
                                 </span>
-                              )}
-                            </td>
+                                <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.rgpEntry.person_name}</span>
+                                <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.rgpEntry.updated_at || row.rgpEntry.scanned_at).toLocaleDateString('en-GB')}</span>
+                              </div>
+                            ) : (
+                              <span style={pendingBadgeStyle}>
+                                <span style={{ fontSize: '8px' }}>●</span>
+                                <span>Pending</span>
+                              </span>
+                            )}
+                          </td>
 
-                            {/* Material Return Checkpoint */}
-                            <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {row.rgpReturn ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                                  <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                    ✓ Returned
-                                  </span>
-                                  <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.rgpReturn.person_name}</span>
-                                  <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.rgpReturn.updated_at || row.rgpReturn.scanned_at).toLocaleDateString('en-GB')}</span>
-                                </div>
-                              ) : (
-                                <span style={pendingBadgeStyle}>
-                                  <span style={{ fontSize: '8px' }}>●</span>
-                                  <span>Pending</span>
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Gate Entry Checkpoint */}
-                            <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {row.gateEntry ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                                  <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                    ✓ Done
-                                  </span>
-                                  <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.gateEntry.person_name}</span>
-                                  <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.gateEntry.updated_at || row.gateEntry.scanned_at).toLocaleDateString('en-GB')}</span>
-                                </div>
-                              ) : (
-                                <span style={pendingBadgeStyle}>
-                                  <span style={{ fontSize: '8px' }}>●</span>
-                                  <span>Pending</span>
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Status & Aging */}
-                            <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {row.isReturned ? (
-                                <span style={{ backgroundColor: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                          {/* Material Return Checkpoint */}
+                          <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.rgpReturn ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
                                   ✓ Returned
                                 </span>
-                              ) : row.isOverdue ? (
-                                <span style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                  ⚠️ Overdue ({row.agingDays}d)
-                                </span>
-                              ) : (
-                                <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                  ⏳ {row.agingDays} days
-                                </span>
-                              )}
-                            </td>
+                                <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.rgpReturn.person_name}</span>
+                                <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.rgpReturn.updated_at || row.rgpReturn.scanned_at).toLocaleDateString('en-GB')}</span>
+                              </div>
+                            ) : (
+                              <span style={pendingBadgeStyle}>
+                                <span style={{ fontSize: '8px' }}>●</span>
+                                <span>Pending</span>
+                              </span>
+                            )}
+                          </td>
 
-                            {/* Actions */}
-                            <td style={{ padding: '12px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'center', alignItems: 'center', whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedTrackerRgp(isExpanded ? null : row.rgpNo)}
-                                  style={{
-                                    backgroundColor: isExpanded ? '#0f2b3d' : '#f1f5f9',
-                                    color: isExpanded ? '#ffffff' : '#1e293b',
-                                    border: '1px solid #cbd5e1',
-                                    borderRadius: '6px',
-                                    padding: '5px 10px',
-                                    fontSize: '11px',
-                                    fontWeight: '700',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                >
-                                  {isExpanded ? "▲ Hide" : "▼ Details"}
-                                </button>
-                                {row.rawRgp && (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      try {
-                                        const rgpNo = row.rgpNo || row.rawRgp?.rgpNo;
-                                        const host = window.location.origin;
-                                        const entryUrl = `${host}/?action=rgpEntryForm&rgp=${encodeURIComponent(rgpNo)}`;
-                                        const returnUrl = `${host}/?action=rgpReturnForm&rgp=${encodeURIComponent(rgpNo)}`;
-                                        const gateUrl = `${host}/?action=gateForm&rgp=${encodeURIComponent(rgpNo)}`;
-                                        let entryQR = null, returnQR = null, gateQR = null;
-                                        try {
-                                          [entryQR, returnQR, gateQR] = await Promise.all([
-                                            generateQRCode(entryUrl),
-                                            generateQRCode(returnUrl),
-                                            generateQRCode(gateUrl)
-                                          ]);
-                                        } catch (_) { }
-                                        const doc = generateRgpPDF({
-                                          payload: row.rawRgp,
-                                          options: { qrEntryImage: entryQR, qrReturnImage: returnQR, qrGateImage: gateQR }
-                                        });
-                                        doc.save(`${rgpNo}.pdf`);
-                                      } catch (err) {
-                                        console.error('PDF error:', err);
-                                      }
-                                    }}
-                                    title="Download PDF Document"
-                                    style={{
-                                      backgroundColor: '#ffffff',
-                                      color: '#0f2b3d',
-                                      border: '1px solid #cbd5e1',
-                                      borderRadius: '6px',
-                                      padding: '5px 10px',
-                                      fontSize: '11px',
-                                      fontWeight: '700',
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                  >
-                                    📄 PDF
-                                  </button>
+                          {/* Gate Entry Checkpoint */}
+                          <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.gateEntry ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                <span style={{ backgroundColor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                  ✓ Done
+                                </span>
+                                <span style={{ fontWeight: '600', fontSize: '10.5px', color: '#0f172a', marginTop: '2px' }}>{row.gateEntry.person_name}</span>
+                                <span style={{ fontSize: '9.5px', color: '#64748b' }}>{new Date(row.gateEntry.updated_at || row.gateEntry.scanned_at).toLocaleDateString('en-GB')}</span>
+                              </div>
+                            ) : (
+                              <span style={pendingBadgeStyle}>
+                                <span style={{ fontSize: '8px' }}>●</span>
+                                <span>Pending</span>
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Status & Aging */}
+                          <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {row.isReturned ? (
+                              <span style={{ backgroundColor: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                ✓ Returned
+                              </span>
+                            ) : row.isOverdue ? (
+                              <span style={{ backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                ⚠️ Overdue ({row.agingDays}d)
+                              </span>
+                            ) : (
+                              <span style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                ⏳ {row.agingDays} days
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Actions */}
+                          <td style={{ padding: '12px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'center', alignItems: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenViewReportRgp(row)}
+                                style={{
+                                  padding: '6px 11px',
+                                  borderRadius: '7px',
+                                  border: 'none',
+                                  background: 'linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%)',
+                                  color: '#FFFFFF',
+                                  fontSize: '11.5px',
+                                  fontWeight: '700',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  whiteSpace: 'nowrap',
+                                  boxShadow: '0 2px 6px rgba(30, 58, 138, 0.22)'
+                                }}
+                                title={`View all material & item details for ${row.rgpNo}`}
+                              >
+                                <span>👁️ View</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadRowRgpPdf(row)}
+                                disabled={downloadingReportRgp === row.rgpNo}
+                                title={`Download Official ${row.rgpNo} PDF`}
+                                style={{
+                                  padding: '6px 12px',
+                                  borderRadius: '7px',
+                                  border: 'none',
+                                  background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
+                                  color: '#FFFFFF',
+                                  fontSize: '11.5px',
+                                  fontWeight: '700',
+                                  cursor: downloadingReportRgp === row.rgpNo ? 'wait' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  whiteSpace: 'nowrap',
+                                  boxShadow: '0 2px 6px rgba(74, 24, 31, 0.2)'
+                                }}
+                              >
+                                <Download size={13} />
+                                <span>{downloadingReportRgp === row.rgpNo ? 'Loading...' : 'PDF'}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* Expanded Detail View */}
+                        {isExpanded && (
+                          <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
+                            <td colSpan={10} style={{ padding: '16px 20px' }}>
+                              <div style={{
+                                backgroundColor: '#ffffff',
+                                borderRadius: '12px',
+                                border: '1.5px solid #e2e8f0',
+                                padding: '16px 20px',
+                                boxShadow: '0 4px 12px rgba(0,0,0,0.03)'
+                              }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+                                  <h4 style={{ margin: 0, fontSize: '13.5px', fontWeight: '800', color: '#0f2b3d' }}>
+                                    📦 Full RGP Pass Breakdown ({row.rgpNo})
+                                  </h4>
+                                  <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#64748b' }}>
+                                    {row.preparedBy && <span><strong>Prepared By:</strong> {row.preparedBy}</span>}
+                                    {row.authorizedBy && <span><strong>Authorized:</strong> {row.authorizedBy}</span>}
+                                    {row.expectedReturnDate && <span><strong>Exp. Return:</strong> {new Date(row.expectedReturnDate).toLocaleDateString('en-GB')}</span>}
+                                    {row.vehicleNo && <span><strong>Vehicle:</strong> {row.vehicleNo}</span>}
+                                  </div>
+                                </div>
+
+                                {/* Item Matrix Rows */}
+                                {row.rawEntries && row.rawEntries.length > 0 ? (
+                                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', backgroundColor: '#f8fafc', borderRadius: '8px', overflow: 'hidden', marginBottom: '14px' }}>
+                                    <thead>
+                                      <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                                        <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>LOT NO.</th>
+                                        <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>ITEM / MATERIAL DESCRIPTION</th>
+                                        <th style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>ISSUE QTY</th>
+                                        <th style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>UOM</th>
+                                        <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>DEPARTMENT</th>
+                                        <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>PURPOSE</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {row.rawEntries.map((ent, eIdx) => (
+                                        <tr key={eIdx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                          <td style={{ padding: '8px 10px', fontWeight: '700', color: '#2563eb', fontFamily: 'monospace' }}>{ent.lotNo || '—'}</td>
+                                          <td style={{ padding: '8px 10px', fontWeight: '600', color: '#0f172a' }}>{ent.itemDesc || '—'}</td>
+                                          <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#059669' }}>{ent.qty1 || 0}</td>
+                                          <td style={{ padding: '8px 10px', textAlign: 'center', color: '#64748b' }}>{ent.uom || 'PCS'}</td>
+                                          <td style={{ padding: '8px 10px', color: '#334155' }}>{ent.department || 'Store'}</td>
+                                          <td style={{ padding: '8px 10px', color: '#334155' }}>{ent.purpose || 'Processing'}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                ) : (
+                                  <div style={{ padding: '10px 0', fontSize: '12px', color: '#64748b' }}>
+                                    No itemized sub-entries logged for this pass.
+                                  </div>
                                 )}
+
+                                {/* Live Scanner Checkpoint Timeline */}
+                                <div style={{ marginTop: '10px' }}>
+                                  <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#475569', textTransform: 'uppercase', marginBottom: '8px' }}>
+                                    🛡️ Security &amp; Gate Checkpoint Audit Trail ({row.allScans.length} events logged)
+                                  </div>
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                                    {[
+                                      { label: 'Material Out', data: row.rgpEntry, color: '#1e40af', bg: '#eff6ff' },
+                                      { label: 'Material Return', data: row.rgpReturn, color: '#1e40af', bg: '#eff6ff' },
+                                      { label: 'Gate Entry', data: row.gateEntry, color: '#1e40af', bg: '#eff6ff' }
+                                    ].map((cp, cpIdx) => (
+                                      <div key={cpIdx} style={{
+                                        padding: '10px 12px',
+                                        borderRadius: '8px',
+                                        backgroundColor: cp.data ? cp.bg : '#f8fafc',
+                                        border: `1px solid ${cp.data ? cp.color + '40' : '#e2e8f0'}`
+                                      }}>
+                                        <div style={{ fontSize: '11px', fontWeight: '700', color: cp.data ? cp.color : '#64748b' }}>
+                                          {cp.data ? '✓ ' : '● '}{cp.label}
+                                        </div>
+                                        {cp.data ? (
+                                          <div style={{ marginTop: '4px', fontSize: '11.5px', color: '#0f172a' }}>
+                                            <div><strong>By:</strong> {cp.data.person_name}</div>
+                                            <div style={{ fontSize: '10.5px', color: '#64748b' }}>{new Date(cp.data.scanned_at).toLocaleString('en-GB')}</div>
+                                          </div>
+                                        ) : (
+                                          <div style={{ marginTop: '4px', fontSize: '11px', color: '#94a3b8' }}>
+                                            Awaiting checkpoint scan
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
                               </div>
                             </td>
                           </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-                          {/* Expanded Detail View */}
-                          {isExpanded && (
-                            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
-                              <td colSpan={10} style={{ padding: '16px 20px' }}>
-                                <div style={{
-                                  backgroundColor: '#ffffff',
-                                  borderRadius: '12px',
-                                  border: '1.5px solid #e2e8f0',
-                                  padding: '16px 20px',
-                                  boxShadow: '0 4px 12px rgba(0,0,0,0.03)'
-                                }}>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-                                    <h4 style={{ margin: 0, fontSize: '13.5px', fontWeight: '800', color: '#0f2b3d' }}>
-                                      📦 Full RGP Pass Breakdown ({row.rgpNo})
-                                    </h4>
-                                    <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#64748b' }}>
-                                      {row.preparedBy && <span><strong>Prepared By:</strong> {row.preparedBy}</span>}
-                                      {row.authorizedBy && <span><strong>Authorized:</strong> {row.authorizedBy}</span>}
-                                      {row.expectedReturnDate && <span><strong>Exp. Return:</strong> {new Date(row.expectedReturnDate).toLocaleDateString('en-GB')}</span>}
-                                      {row.vehicleNo && <span><strong>Vehicle:</strong> {row.vehicleNo}</span>}
-                                    </div>
-                                  </div>
-
-                                  {/* Item Matrix Rows */}
-                                  {row.rawEntries && row.rawEntries.length > 0 ? (
-                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', backgroundColor: '#f8fafc', borderRadius: '8px', overflow: 'hidden', marginBottom: '14px' }}>
-                                      <thead>
-                                        <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-                                          <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>LOT NO.</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>ITEM / MATERIAL DESCRIPTION</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>ISSUE QTY</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>UOM</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>DEPARTMENT</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '700' }}>PURPOSE</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {row.rawEntries.map((ent, eIdx) => (
-                                          <tr key={eIdx} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                                            <td style={{ padding: '8px 10px', fontWeight: '700', color: '#2563eb', fontFamily: 'monospace' }}>{ent.lotNo || '—'}</td>
-                                            <td style={{ padding: '8px 10px', fontWeight: '600', color: '#0f172a' }}>{ent.itemDesc || '—'}</td>
-                                            <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '800', color: '#059669' }}>{ent.qty1 || 0}</td>
-                                            <td style={{ padding: '8px 10px', textAlign: 'center', color: '#64748b' }}>{ent.uom || 'PCS'}</td>
-                                            <td style={{ padding: '8px 10px', color: '#334155' }}>{ent.department || 'Store'}</td>
-                                            <td style={{ padding: '8px 10px', color: '#334155' }}>{ent.purpose || 'Processing'}</td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  ) : (
-                                    <div style={{ padding: '10px 0', fontSize: '12px', color: '#64748b' }}>
-                                      No itemized sub-entries logged for this pass.
-                                    </div>
-                                  )}
-
-                                  {/* Live Scanner Checkpoint Timeline */}
-                                  <div style={{ marginTop: '10px' }}>
-                                    <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#475569', textTransform: 'uppercase', marginBottom: '8px' }}>
-                                      🛡️ Security &amp; Gate Checkpoint Audit Trail ({row.allScans.length} events logged)
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
-                                      {[
-                                        { label: 'Material Out', data: row.rgpEntry, color: '#1e40af', bg: '#eff6ff' },
-                                        { label: 'Material Return', data: row.rgpReturn, color: '#1e40af', bg: '#eff6ff' },
-                                        { label: 'Gate Entry', data: row.gateEntry, color: '#1e40af', bg: '#eff6ff' }
-                                      ].map((cp, cpIdx) => (
-                                        <div key={cpIdx} style={{
-                                          padding: '10px 12px',
-                                          borderRadius: '8px',
-                                          backgroundColor: cp.data ? cp.bg : '#f8fafc',
-                                          border: `1px solid ${cp.data ? cp.color + '40' : '#e2e8f0'}`
-                                        }}>
-                                          <div style={{ fontSize: '11px', fontWeight: '700', color: cp.data ? cp.color : '#64748b' }}>
-                                            {cp.data ? '✓ ' : '● '}{cp.label}
-                                          </div>
-                                          {cp.data ? (
-                                            <div style={{ marginTop: '4px', fontSize: '11.5px', color: '#0f172a' }}>
-                                              <div><strong>By:</strong> {cp.data.person_name}</div>
-                                              <div style={{ fontSize: '10.5px', color: '#64748b' }}>{new Date(cp.data.scanned_at).toLocaleString('en-GB')}</div>
-                                            </div>
-                                          ) : (
-                                            <div style={{ marginTop: '4px', fontSize: '11px', color: '#94a3b8' }}>
-                                              Awaiting checkpoint scan
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {!trackerLoading && rgpRows.length === 0 && (
-              <div style={{ textAlign: 'center', padding: '48px 20px', color: '#64748b' }}>
-                <Emoji size={36}>🔍</Emoji>
-                <h4 style={{ margin: '12px 0 4px 0', fontSize: '15px', color: '#1e40af' }}>No tracking records match</h4>
-                <p style={{ margin: 0, fontSize: '13px' }}>Try searching by another RGP number or click "Refresh All".</p>
-              </div>
-            )}
-          </div>
+          {!trackerLoading && rgpRows.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '48px 20px', color: '#64748b' }}>
+              <Emoji size={36}>🔍</Emoji>
+              <h4 style={{ margin: '12px 0 4px 0', fontSize: '15px', color: '#1e40af' }}>No tracking records match</h4>
+              <p style={{ margin: 0, fontSize: '13px' }}>Try searching by another RGP number or click "Refresh All".</p>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -4504,6 +5016,140 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   };
 
   // Download real RGP PDF for any row in the RGP Report
+  const resolveFullRgpPayload = async (row) => {
+    const rgpNo = String(row?.rgpNo || row?.rawRgp?.rgpNo || '').trim();
+    const raw = row?.rawRgp || {};
+    const existingEntries =
+      (Array.isArray(raw.entries) && raw.entries.length > 0 && raw.entries) ||
+      (Array.isArray(row?.rawEntries) && row.rawEntries.length > 0 && row.rawEntries) ||
+      null;
+
+    if (existingEntries) {
+      return {
+        ...raw,
+        rgpNo,
+        date: raw.date || (row.firstScanDate ? new Date(row.firstScanDate).toISOString().split('T')[0] : ''),
+        rgpType: raw.rgpType || row.purpose || 'RGP',
+        vendor: raw.vendor || row.supplierName || '',
+        expectedReturnDate: raw.expectedReturnDate || row.expectedReturnDate || '',
+        purpose: raw.purpose || row.purpose || '',
+        department: raw.department || row.department || '',
+        preparedBy: raw.preparedBy || row.preparedBy || '',
+        authorizedBy: raw.authorizedBy || row.authorizedBy || '',
+        vehicleNo: raw.vehicleNo || row.vehicleNo || '',
+        remarks: raw.remarks || row.remarks || '',
+        entries: existingEntries
+      };
+    }
+
+    // Try fetching from Old RGP (Fabric_RGP / Fabric_RGP_Items synced in MySQL old_rgp)
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/old-rgp?search=${encodeURIComponent(rgpNo)}&limit=50`);
+      if (res.ok) {
+        const data = await res.json();
+        const records = Array.isArray(data?.records) ? data.records : [];
+        const targetNorm = rgpNo.toLowerCase();
+        const match = records.find(r => String(r['RGP No'] || r['RGP No.'] || r.rgp_no || '').trim().toLowerCase() === targetNorm);
+        if (match) {
+          const itemRecords = Array.isArray(match.items) ? match.items : [];
+          const mappedEntries = itemRecords.length > 0
+            ? itemRecords.map(r => ({
+              lotNo: r['Lot No '] || r['Lot No'] || r['Lot'] || '',
+              itemDesc: r['Description'] || r['Item Description'] || '',
+              qty1: Number(r['Qty1']) || Number(r['Qty']) || 0,
+              qty2: Number(r['Qty2']) || Number(r['Bags']) || 0,
+              bags: Number(r['Bags']) || Number(r['Qty2']) || 0,
+              uom: r['UOM'] || match['UOM'] || 'PCS',
+              department: r['Department'] || match['Department'] || 'Store',
+              purpose: r['Purpose'] || match['Purpose'] || ''
+            }))
+            : [{
+              lotNo: '',
+              itemDesc: match['Item Description'] || row.materialName || '—',
+              qty1: Number(match['Quantity Sent']) || Number(match['Qty']) || Number(row.quantity) || 1,
+              qty2: 0,
+              bags: 0,
+              uom: match['UOM'] || 'PCS',
+              department: match['Department'] || 'Store',
+              purpose: match['Purpose'] || ''
+            }];
+
+          return {
+            rgpNo: match['RGP No'] || match['RGP No.'] || rgpNo,
+            date: match['Date'] || (row.firstScanDate ? new Date(row.firstScanDate).toISOString().split('T')[0] : ''),
+            rgpType: match['RGP Type'] || 'Fabric',
+            vendor: match['Vendor / Party'] || match['Vendor'] || match['Party'] || row.supplierName || '',
+            expectedReturnDate: match['Expected Return Date'] || '',
+            vehicleNo: match['Vehicle No'] || match['Vehicle No.'] || '',
+            preparedBy: match['Prepared By'] || '',
+            authorizedBy: match['Authorized By'] || '',
+            remarks: match['Remarks'] || '',
+            department: match['Department'] || 'Store',
+            purpose: match['Purpose'] || '',
+            entries: mappedEntries
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('Old RGP lookup fallback warning:', e.message);
+    }
+
+    // Final fallback to scan row summary
+    return {
+      ...raw,
+      rgpNo,
+      date: raw.date || (row.firstScanDate ? new Date(row.firstScanDate).toISOString().split('T')[0] : ''),
+      rgpType: raw.rgpType || row.purpose || 'Check-in',
+      vendor: raw.vendor || row.supplierName || '',
+      purpose: raw.purpose || row.purpose || '',
+      department: raw.department || row.department || '',
+      preparedBy: raw.preparedBy || row.preparedBy || '',
+      authorizedBy: raw.authorizedBy || row.authorizedBy || '',
+      vehicleNo: raw.vehicleNo || row.vehicleNo || '',
+      remarks: raw.remarks || row.remarks || '',
+      entries: [{
+        lotNo: row.lotNo || raw.lotNo || '—',
+        department: row.department || raw.department || 'Store',
+        itemDesc: row.materialName || raw.materialName || '—',
+        purpose: row.purpose || raw.purpose || 'Check-in',
+        uom: row.uom || raw.uom || 'PCS',
+        qty1: Number(row.quantity ?? raw.quantity ?? 1) || 1,
+        bags: Number(row.bags ?? raw.bags ?? 0) || 0
+      }]
+    };
+  };
+
+  const handleOpenViewReportRgp = async (row) => {
+    setViewingReportRgpRow(row);
+    if ((!row.rawRgp || !(row.rawRgp.entries?.length > 0)) && !(row.rawEntries?.length > 0)) {
+      setLoadingViewReportRgp(true);
+      try {
+        const resolved = await resolveFullRgpPayload(row);
+        setViewingReportRgpRow(prev => {
+          if (!prev || prev.rgpNo !== row.rgpNo) return prev;
+          const totalQty = (resolved.entries || []).reduce((s, e) => s + (Number(e.qty1) || 0), 0);
+          return {
+            ...prev,
+            supplierName: resolved.vendor || prev.supplierName,
+            firstScanDate: resolved.date || prev.firstScanDate,
+            expectedReturnDate: resolved.expectedReturnDate || prev.expectedReturnDate,
+            vehicleNo: resolved.vehicleNo || prev.vehicleNo,
+            preparedBy: resolved.preparedBy || prev.preparedBy,
+            authorizedBy: resolved.authorizedBy || prev.authorizedBy,
+            remarks: resolved.remarks || prev.remarks,
+            quantity: totalQty > 0 ? totalQty : prev.quantity,
+            rawRgp: resolved,
+            rawEntries: resolved.entries
+          };
+        });
+      } finally {
+        setLoadingViewReportRgp(false);
+      }
+    } else {
+      setLoadingViewReportRgp(false);
+    }
+  };
+
   const handleDownloadRowRgpPdf = async (row) => {
     const rgpNo = row?.rgpNo || row?.rawRgp?.rgpNo;
     if (!rgpNo || downloadingReportRgp) return;
@@ -4522,17 +5168,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         ]);
       } catch (_) { }
 
-      const payload = row.rawRgp || {
-        rgpNo,
-        date: row.firstScanDate ? new Date(row.firstScanDate).toISOString().split('T')[0] : '',
-        vendor: row.supplierName || '',
-        purpose: row.purpose || '',
-        department: row.department || '',
-        preparedBy: row.preparedBy || '',
-        authorizedBy: row.authorizedBy || '',
-        vehicleNo: row.vehicleNo || '',
-        entries: row.rawEntries || []
-      };
+      const payload = await resolveFullRgpPayload(row);
 
       const doc = generateRgpPDF({
         payload,
@@ -4680,29 +5316,121 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         <div style={{ borderRadius: '14px', border: '1px solid #bfdbfe', overflowX: 'auto', backgroundColor: '#ffffff', boxShadow: '0 4px 16px rgba(37, 99, 235, 0.06)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)', borderBottom: '2px solid #3b82f6', textAlign: 'left', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                <th style={{ padding: '11px 12px', fontWeight: '800', whiteSpace: 'nowrap' }}>RGP No</th>
-                <th style={{ padding: '11px 10px', fontWeight: '800', whiteSpace: 'nowrap' }}>Date</th>
-                <th style={{ padding: '11px 10px', fontWeight: '800' }}>Vendor / Party</th>
-                <th style={{ padding: '11px 10px', fontWeight: '800', whiteSpace: 'nowrap' }}>Type</th>
-                <th style={{ padding: '11px 12px', fontWeight: '800', minWidth: '340px' }}>Itemized Entries &amp; Sub-Items</th>
-                <th style={{ padding: '11px 10px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>Total Qty</th>
-                <th style={{ padding: '11px 10px', fontWeight: '800', whiteSpace: 'nowrap' }}>Scan Audit</th>
-                <th style={{ padding: '11px 10px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>Status</th>
-                <th style={{ padding: '11px 12px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>Download</th>
+              <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)', borderBottom: '2px solid #1e3a8a', textAlign: 'left', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <th style={{ padding: '12px 12px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>RGP No</th>
+                <th style={{ padding: '12px 10px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Date</th>
+                <th style={{ padding: '12px 10px', fontWeight: '800', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Vendor / Party</th>
+                <th style={{ padding: '12px 10px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Type</th>
+                <th style={{ padding: '12px 12px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Items</th>
+                <th style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Total Qty</th>
+                <th style={{ padding: '12px 10px', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Scan Audit</th>
+                <th style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Status</th>
+                <th style={{ padding: '12px 12px', textAlign: 'center', fontWeight: '800', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredReportRows.length === 0 ? (
+              {trackerLoading ? (
+                <tr>
+                  <td colSpan={9} style={{ padding: '44px 24px', textAlign: 'center', backgroundColor: '#ffffff' }}>
+                    <style>{`
+                      @keyframes rgpReportHourglassFlip {
+                        0%, 82% { transform: perspective(300px) rotateY(0deg) rotateZ(0deg); }
+                        92%, 100% { transform: perspective(300px) rotateY(15deg) rotateZ(180deg); }
+                      }
+                      @keyframes rgpReportSandTopDrain {
+                        0% { transform: scaleY(1); opacity: 1; }
+                        82% { transform: scaleY(0.05); opacity: 0.7; }
+                        100% { transform: scaleY(0); opacity: 0; }
+                      }
+                      @keyframes rgpReportSandBottomFill {
+                        0% { transform: scaleY(0.05); }
+                        82%, 100% { transform: scaleY(1); }
+                      }
+                      @keyframes rgpReportSandStreamDrop {
+                        0% { stroke-dashoffset: 0; opacity: 0.95; }
+                        80% { stroke-dashoffset: -28; opacity: 0.95; }
+                        85%, 100% { opacity: 0; }
+                      }
+                    `}</style>
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '86px',
+                      height: '94px',
+                      marginBottom: '12px',
+                      borderRadius: '20px',
+                      background: 'radial-gradient(circle at 30% 25%, #eff6ff 0%, #dbeafe 100%)',
+                      boxShadow: 'inset 0 2px 6px rgba(255,255,255,0.9), 0 10px 22px rgba(30, 58, 138, 0.16)'
+                    }}>
+                      <svg
+                        width="58"
+                        height="72"
+                        viewBox="0 0 64 80"
+                        style={{ animation: 'rgpReportHourglassFlip 2.6s ease-in-out infinite', transformOrigin: 'center center' }}
+                      >
+                        <defs>
+                          <linearGradient id="rgpRepFrameGrad" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stopColor="#0f172a" />
+                            <stop offset="50%" stopColor="#1e3a8a" />
+                            <stop offset="100%" stopColor="#0f172a" />
+                          </linearGradient>
+                          <linearGradient id="rgpRepGlassGrad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
+                            <stop offset="50%" stopColor="#dbeafe" stopOpacity="0.45" />
+                            <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.65" />
+                          </linearGradient>
+                          <linearGradient id="rgpRepSandGrad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#fbbf24" />
+                            <stop offset="60%" stopColor="#f59e0b" />
+                            <stop offset="100%" stopColor="#d97706" />
+                          </linearGradient>
+                          <clipPath id="rgpRepTopBulbClip">
+                            <path d="M16,12 L48,12 C48,27 36,36 32,39 C28,36 16,27 16,12 Z" />
+                          </clipPath>
+                          <clipPath id="rgpRepBottomBulbClip">
+                            <path d="M32,41 C36,44 48,53 48,68 L16,68 C16,53 28,44 32,41 Z" />
+                          </clipPath>
+                        </defs>
+                        <rect x="10" y="5" width="44" height="7" rx="3.5" fill="url(#rgpRepFrameGrad)" />
+                        <rect x="10" y="68" width="44" height="7" rx="3.5" fill="url(#rgpRepFrameGrad)" />
+                        <path
+                          d="M16,12 L48,12 C48,27 36,36 32,40 C36,44 48,53 48,68 L16,68 C16,53 28,44 32,40 C28,36 16,27 16,12 Z"
+                          fill="url(#rgpRepGlassGrad)"
+                          stroke="#1e3a8a"
+                          strokeWidth="2.2"
+                          strokeLinejoin="round"
+                        />
+                        <g clipPath="url(#rgpRepTopBulbClip)">
+                          <rect x="14" y="16" width="36" height="24" fill="url(#rgpRepSandGrad)" style={{ transformOrigin: '32px 39px', animation: 'rgpReportSandTopDrain 2.6s linear infinite' }} />
+                        </g>
+                        <line x1="32" y1="39" x2="32" y2="67" stroke="#f59e0b" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="4 3" style={{ animation: 'rgpReportSandStreamDrop 2.6s linear infinite' }} />
+                        <g clipPath="url(#rgpRepBottomBulbClip)">
+                          <path d="M14,68 Q32,49 50,68 L50,70 L14,70 Z" fill="url(#rgpRepSandGrad)" style={{ transformOrigin: '32px 68px', animation: 'rgpReportSandBottomFill 2.6s linear infinite' }} />
+                        </g>
+                        <path d="M20,16 C20,25 25,31 28,34" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.75" />
+                        <path d="M20,63 C20,54 25,48 28,45" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+                      </svg>
+                    </div>
+                    <div style={{ fontSize: '15px', fontWeight: '800', color: '#1e3a8a' }}>
+                      Loading All RGP &amp; Old RGP Records...
+                    </div>
+                    <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                      Syncing new RGPs, old RGP sheets, and scanner checkpoints
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredReportRows.length === 0 ? (
                 <tr>
                   <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
                     No RGP entries found matching your filters.
                   </td>
                 </tr>
               ) : (
-                filteredReportRows.map((row, idx) => {
+                filteredReportRows.slice(0, reportVisibleLimit).map((row, idx) => {
                   const outInfo = getScanCheckpointInfo(row.rgpEntry, row.preparedBy, row.firstScanDate);
                   const returnInfo = getScanCheckpointInfo(row.rgpReturn);
+                  const gateInfo = getScanCheckpointInfo(row.gateEntry);
                   const rowKey = row.rgpNo || `row-${idx}`;
                   const entries = Array.isArray(row.rawEntries) ? row.rawEntries : [];
                   const isExpanded = Boolean(expandedReportRgpItems[rowKey]);
@@ -4738,72 +5466,80 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                           {row.rawRgp?.rgpType || row.purpose || 'RGP'}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        {entries.length > 0 ? (
-                          <div>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', backgroundColor: '#FFFFFF', border: '1px solid #bfdbfe', borderRadius: '6px', overflow: 'hidden' }}>
-                              <thead>
-                                <tr style={{ backgroundColor: '#eff6ff', borderBottom: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '10px', textTransform: 'uppercase' }}>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#1d4ed8' }}>LOT NO</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#1d4ed8' }}>ITEM DESCRIPTION</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#1d4ed8' }}>QTY</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'center', color: '#1d4ed8' }}>UOM</th>
-                                  <th style={{ padding: '5px 8px', textAlign: 'left', color: '#1d4ed8' }}>DEPT</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {visibleEntries.map((ent, eIdx) => (
-                                  <tr key={eIdx} style={{ borderBottom: eIdx < visibleEntries.length - 1 ? '1px solid #dbeafe' : 'none' }}>
-                                    <td style={{ padding: '5px 8px', fontWeight: '700', color: '#1d4ed8', whiteSpace: 'nowrap' }}>{ent.lotNo || '—'}</td>
-                                    <td style={{ padding: '5px 8px', fontWeight: '600', color: '#1e1b4b' }}>{ent.itemDesc || '—'}</td>
-                                    <td style={{ padding: '5px 8px', textAlign: 'center', fontWeight: '800', color: '#15803D', whiteSpace: 'nowrap' }}>{ent.qty1 || 0}</td>
-                                    <td style={{ padding: '5px 8px', textAlign: 'center', color: '#64748b', whiteSpace: 'nowrap' }}>{ent.uom || 'PCS'}</td>
-                                    <td style={{ padding: '5px 8px', color: '#475569', whiteSpace: 'nowrap' }}>{ent.department || 'Store'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                            {hiddenCount > 0 && (
+                      <td style={{ padding: '12px 10px' }}>
+                        {(() => {
+                          if (entries.length > 1) {
+                            const uniqueLots = [...new Set(entries.map(e => String(e.lotNo || '').trim()).filter(l => l && l !== '—' && l !== 'N/A'))];
+                            return (
                               <button
                                 type="button"
-                                onClick={() => setExpandedReportRgpItems(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))}
+                                onClick={() => handleOpenViewReportRgp(row)}
                                 style={{
-                                  marginTop: '6px',
-                                  padding: '4px 10px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #93c5fd',
-                                  backgroundColor: '#eff6ff',
-                                  color: '#1d4ed8',
-                                  fontSize: '11px',
-                                  fontWeight: '700',
-                                  cursor: 'pointer',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '5px'
+                                  gap: '6px',
+                                  padding: '5px 11px',
+                                  borderRadius: '8px',
+                                  border: '1px solid #bfdbfe',
+                                  backgroundColor: '#eff6ff',
+                                  color: '#1e3a8a',
+                                  fontSize: '12px',
+                                  fontWeight: '800',
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
                                 }}
+                                title="Click to view all material & item details"
                               >
-                                <span>{isExpanded ? '▲ Show Less' : `▼ Show More (+${hiddenCount} more items)`}</span>
+                                <span>📦 {entries.length} Items</span>
+                                {uniqueLots.length > 0 && (
+                                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb' }}>
+                                    • Lot {uniqueLots.slice(0, 2).join(', ')}{uniqueLots.length > 2 ? ` +${uniqueLots.length - 2}` : ''}
+                                  </span>
+                                )}
                               </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: '#64748b' }}>{row.materialName}</span>
-                        )}
+                            );
+                          }
+                          const singleDesc = entries.length === 1
+                            ? (entries[0].itemDesc || row.materialName || '—')
+                            : (row.materialName || '—');
+                          return (
+                            <span style={{ color: '#475569', fontWeight: '500' }}>
+                              {singleDesc}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: '12px 10px', textAlign: 'center', fontWeight: '900', color: '#1e3a8a', fontSize: '13px', whiteSpace: 'nowrap' }}>
                         {row.quantity}
                       </td>
                       <td style={{ padding: '12px 10px', color: '#1e1b4b', fontSize: '11.5px', whiteSpace: 'nowrap' }}>
-                        <div style={{ marginBottom: '4px' }}>
-                          <span style={{ color: '#1d4ed8', fontWeight: '700' }}>Out: </span>
-                          <strong>{outInfo.person}</strong>
-                          {outInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{outInfo.time}</div>}
-                        </div>
-                        <div>
-                          <span style={{ color: row.rgpReturn ? '#15803D' : '#3b82f6', fontWeight: '700' }}>Return: </span>
-                          <strong>{returnInfo.person}</strong>
-                          {returnInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{returnInfo.time}</div>}
-                        </div>
+                        {(!row.rgpEntry && !row.rgpReturn && !row.gateEntry) ? (
+                          <span style={{ color: '#94a3b8', fontWeight: '600', fontSize: '11px' }}>Not Scanned</span>
+                        ) : (
+                          <>
+                            {row.rgpEntry && (
+                              <div style={{ marginBottom: (row.rgpReturn || row.gateEntry) ? '4px' : 0 }}>
+                                <span style={{ color: '#1d4ed8', fontWeight: '700' }}>Out: </span>
+                                <strong>{outInfo.person}</strong>
+                                {outInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{outInfo.time}</div>}
+                              </div>
+                            )}
+                            {row.rgpReturn && (
+                              <div style={{ marginBottom: row.gateEntry ? '4px' : 0 }}>
+                                <span style={{ color: '#15803D', fontWeight: '700' }}>Return: </span>
+                                <strong>{returnInfo.person}</strong>
+                                {returnInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{returnInfo.time}</div>}
+                              </div>
+                            )}
+                            {row.gateEntry && (
+                              <div>
+                                <span style={{ color: '#0369a1', fontWeight: '700' }}>Gate: </span>
+                                <strong>{gateInfo.person}</strong>
+                                {gateInfo.time !== '—' && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{gateInfo.time}</div>}
+                              </div>
+                            )}
+                          </>
+                        )}
                       </td>
                       <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <span style={{
@@ -4822,8 +5558,8 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                             ? '#15803D'
                             : (row.computedStatus === 'overdue' ? '#DC2626' : '#B45309'),
                           border: `1px solid ${row.computedStatus === 'returned'
-                              ? '#BBF7D0'
-                              : (row.computedStatus === 'overdue' ? '#FECACA' : '#FDE68A')
+                            ? '#BBF7D0'
+                            : (row.computedStatus === 'overdue' ? '#FECACA' : '#FDE68A')
                             }`
                         }}>
                           {row.computedStatus === 'returned'
@@ -4832,30 +5568,54 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                         </span>
                       </td>
                       <td style={{ padding: '12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadRowRgpPdf(row)}
-                          disabled={downloadingReportRgp === row.rgpNo}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '7px',
-                            border: 'none',
-                            background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
-                            color: '#FFFFFF',
-                            fontSize: '11.5px',
-                            fontWeight: '700',
-                            cursor: downloadingReportRgp === row.rgpNo ? 'wait' : 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 2px 6px rgba(74, 24, 31, 0.2)'
-                          }}
-                          title={`Download Official ${row.rgpNo} PDF`}
-                        >
-                          <Download size={13} />
-                          <span>{downloadingReportRgp === row.rgpNo ? 'Loading...' : 'PDF'}</span>
-                        </button>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenViewReportRgp(row)}
+                            style={{
+                              padding: '6px 11px',
+                              borderRadius: '7px',
+                              border: 'none',
+                              background: 'linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%)',
+                              color: '#FFFFFF',
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              whiteSpace: 'nowrap',
+                              boxShadow: '0 2px 6px rgba(30, 58, 138, 0.22)'
+                            }}
+                            title={`View all material & item details for ${row.rgpNo}`}
+                          >
+                            <span>👁️ View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadRowRgpPdf(row)}
+                            disabled={downloadingReportRgp === row.rgpNo}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '7px',
+                              border: 'none',
+                              background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
+                              color: '#FFFFFF',
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              cursor: downloadingReportRgp === row.rgpNo ? 'wait' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              whiteSpace: 'nowrap',
+                              boxShadow: '0 2px 6px rgba(74, 24, 31, 0.2)'
+                            }}
+                            title={`Download Official ${row.rgpNo} PDF`}
+                          >
+                            <Download size={13} />
+                            <span>{downloadingReportRgp === row.rgpNo ? 'Loading...' : 'PDF'}</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -4863,6 +5623,462 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
               )}
             </tbody>
           </table>
+          {!trackerLoading && filteredReportRows.length > reportVisibleLimit && (
+            <div style={{
+              padding: '12px 16px',
+              backgroundColor: '#f8fafc',
+              borderTop: '1px solid #dbeafe',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}>
+              <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#475569' }}>
+                Showing {Math.min(reportVisibleLimit, filteredReportRows.length)} of {filteredReportRows.length} RGP records
+              </span>
+              <div style={{ display: 'inline-flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setReportVisibleLimit(prev => prev + 100)}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Load +100 More
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportVisibleLimit(filteredReportRows.length)}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#1e3a8a',
+                    fontSize: '12px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Show All ({filteredReportRows.length})
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderViewReportRgpModal = () => {
+    if (!viewingReportRgpRow) return null;
+    const r = viewingReportRgpRow;
+    const raw = r.rawRgp || {};
+    const modalEntries = Array.isArray(r.rawEntries) && r.rawEntries.length > 0
+      ? r.rawEntries
+      : (Array.isArray(raw.entries) && raw.entries.length > 0
+        ? raw.entries
+        : [{
+          lotNo: r.lotNo || '—',
+          itemDesc: r.materialName || '—',
+          department: r.department || 'Store',
+          purpose: r.purpose || '—',
+          qty1: r.quantity || 0,
+          uom: r.uom || 'PCS',
+          bags: raw.bags || 0,
+          remarks: raw.remarks || ''
+        }]);
+
+    return (
+      <div
+        onClick={() => setViewingReportRgpRow(null)}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 9999,
+          backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '20px'
+        }}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            width: '100%',
+            maxWidth: '920px',
+            maxHeight: '88vh',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+            border: '1px solid #bfdbfe'
+          }}
+        >
+          {/* Modal Header */}
+          <div style={{
+            padding: '16px 22px',
+            background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px'
+          }}>
+            <div>
+              <div style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.08em', color: '#93c5fd', textTransform: 'uppercase' }}>
+                RGP Material &amp; Item Details
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '800', color: '#ffffff' }}>
+                  {r.rgpNo}
+                </h3>
+                <span style={{
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  fontWeight: '700',
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255,255,255,0.28)'
+                }}>
+                  {raw.rgpType || r.purpose || 'RGP'}
+                </span>
+                <span style={{
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  fontWeight: '800',
+                  backgroundColor: r.computedStatus === 'returned' ? '#dcfce7' : (r.computedStatus === 'overdue' ? '#fee2e2' : '#fef3c7'),
+                  color: r.computedStatus === 'returned' ? '#166534' : (r.computedStatus === 'overdue' ? '#b91c1c' : '#92400e')
+                }}>
+                  {r.computedStatus === 'returned' ? '✓ Returned' : (r.computedStatus === 'overdue' ? `Overdue (${r.agingDays}d)` : 'Dispatched')}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setViewingReportRgpRow(null)}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255,255,255,0.3)',
+                backgroundColor: 'rgba(255,255,255,0.14)',
+                color: '#ffffff',
+                fontWeight: '700',
+                fontSize: '12.5px',
+                cursor: 'pointer'
+              }}
+            >
+              ✕ Close
+            </button>
+          </div>
+
+          {/* Modal Body */}
+          <div style={{ padding: '18px 22px', overflowY: 'auto', backgroundColor: '#f8fafc' }}>
+            {loadingViewReportRgp ? (
+              <div style={{
+                padding: '44px 24px',
+                textAlign: 'center',
+                backgroundColor: '#ffffff',
+                borderRadius: '14px',
+                border: '1.5px solid #dbeafe',
+                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)'
+              }}>
+                <style>{`
+                  @keyframes rgpHourglassFlip {
+                    0%, 82% { transform: perspective(300px) rotateY(0deg) rotateZ(0deg); }
+                    92%, 100% { transform: perspective(300px) rotateY(15deg) rotateZ(180deg); }
+                  }
+                  @keyframes rgpSandTopDrain {
+                    0% { transform: scaleY(1); opacity: 1; }
+                    82% { transform: scaleY(0.05); opacity: 0.7; }
+                    100% { transform: scaleY(0); opacity: 0; }
+                  }
+                  @keyframes rgpSandBottomFill {
+                    0% { transform: scaleY(0.05); }
+                    82%, 100% { transform: scaleY(1); }
+                  }
+                  @keyframes rgpSandStreamDrop {
+                    0% { stroke-dashoffset: 0; opacity: 0.95; }
+                    80% { stroke-dashoffset: -28; opacity: 0.95; }
+                    85%, 100% { opacity: 0; }
+                  }
+                `}</style>
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '86px',
+                  height: '94px',
+                  marginBottom: '12px',
+                  borderRadius: '20px',
+                  background: 'radial-gradient(circle at 30% 25%, #eff6ff 0%, #dbeafe 100%)',
+                  boxShadow: 'inset 0 2px 6px rgba(255,255,255,0.9), 0 10px 22px rgba(30, 58, 138, 0.16)'
+                }}>
+                  <svg
+                    width="58"
+                    height="72"
+                    viewBox="0 0 64 80"
+                    style={{ animation: 'rgpHourglassFlip 2.6s ease-in-out infinite', transformOrigin: 'center center' }}
+                  >
+                    <defs>
+                      <linearGradient id="rgpFrameGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#0f172a" />
+                        <stop offset="50%" stopColor="#1e3a8a" />
+                        <stop offset="100%" stopColor="#0f172a" />
+                      </linearGradient>
+                      <linearGradient id="rgpGlassGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
+                        <stop offset="50%" stopColor="#dbeafe" stopOpacity="0.45" />
+                        <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.65" />
+                      </linearGradient>
+                      <linearGradient id="rgpSandGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#fbbf24" />
+                        <stop offset="60%" stopColor="#f59e0b" />
+                        <stop offset="100%" stopColor="#d97706" />
+                      </linearGradient>
+                      <clipPath id="rgpTopBulbClip">
+                        <path d="M16,12 L48,12 C48,27 36,36 32,39 C28,36 16,27 16,12 Z" />
+                      </clipPath>
+                      <clipPath id="rgpBottomBulbClip">
+                        <path d="M32,41 C36,44 48,53 48,68 L16,68 C16,53 28,44 32,41 Z" />
+                      </clipPath>
+                    </defs>
+
+                    {/* 3D Top & Bottom Caps */}
+                    <rect x="10" y="5" width="44" height="7" rx="3.5" fill="url(#rgpFrameGrad)" />
+                    <rect x="10" y="68" width="44" height="7" rx="3.5" fill="url(#rgpFrameGrad)" />
+
+                    {/* Glass Outline */}
+                    <path
+                      d="M16,12 L48,12 C48,27 36,36 32,40 C36,44 48,53 48,68 L16,68 C16,53 28,44 32,40 C28,36 16,27 16,12 Z"
+                      fill="url(#rgpGlassGrad)"
+                      stroke="#1e3a8a"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                    />
+
+                    {/* Top Sand Draining */}
+                    <g clipPath="url(#rgpTopBulbClip)">
+                      <rect
+                        x="14"
+                        y="16"
+                        width="36"
+                        height="24"
+                        fill="url(#rgpSandGrad)"
+                        style={{ transformOrigin: '32px 39px', animation: 'rgpSandTopDrain 2.6s linear infinite' }}
+                      />
+                    </g>
+
+                    {/* Dropping Sand Stream */}
+                    <line
+                      x1="32"
+                      y1="39"
+                      x2="32"
+                      y2="67"
+                      stroke="#f59e0b"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeDasharray="4 3"
+                      style={{ animation: 'rgpSandStreamDrop 2.6s linear infinite' }}
+                    />
+
+                    {/* Bottom Sand Filling */}
+                    <g clipPath="url(#rgpBottomBulbClip)">
+                      <path
+                        d="M14,68 Q32,49 50,68 L50,70 L14,70 Z"
+                        fill="url(#rgpSandGrad)"
+                        style={{ transformOrigin: '32px 68px', animation: 'rgpSandBottomFill 2.6s linear infinite' }}
+                      />
+                    </g>
+
+                    {/* 3D Glass Highlight */}
+                    <path d="M20,16 C20,25 25,31 28,34" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.75" />
+                    <path d="M20,63 C20,54 25,48 28,45" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+                  </svg>
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: '800', color: '#1e3a8a' }}>
+                  Loading RGP Details...
+                </div>
+                <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                  Fetching complete material and item records for {r.rgpNo}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Metadata Grid */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '10px',
+                  marginBottom: '16px'
+                }}>
+                  {[
+                    { label: 'Issue Date', value: r.firstScanDate ? new Date(r.firstScanDate).toLocaleDateString('en-GB') : '—' },
+                    { label: 'Vendor / Party', value: r.supplierName || raw.vendor || '—' },
+                    { label: 'Expected Return', value: raw.expectedReturnDate ? new Date(raw.expectedReturnDate).toLocaleDateString('en-GB') : '—' },
+                    { label: 'Vehicle No', value: r.vehicleNo || raw.vehicleNo || '—' },
+                    { label: 'Prepared By', value: raw.preparedBy || '—' },
+                    { label: 'Authorized By', value: raw.authorizedBy || '—' },
+                    { label: 'Total Items', value: `${modalEntries.length} Item(s)` },
+                    { label: 'Total Quantity', value: `${r.quantity || 0}` }
+                  ].map((card, cIdx) => (
+                    <div key={cIdx} style={{
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #dbeafe',
+                      borderRadius: '10px',
+                      padding: '10px 12px'
+                    }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: '700', textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.04em' }}>
+                        {card.label}
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: '800', color: '#0f172a', marginTop: '3px', wordBreak: 'break-word' }}>
+                        {card.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* All Material & Item Rows */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #dbeafe',
+                  borderRadius: '12px',
+                  overflow: 'hidden'
+                }}>
+                  <div style={{
+                    padding: '10px 14px',
+                    backgroundColor: '#eff6ff',
+                    borderBottom: '1px solid #bfdbfe',
+                    fontWeight: '800',
+                    fontSize: '13px',
+                    color: '#1e3a8a',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}>
+                    <span>All Materials &amp; Items ({modalEntries.length})</span>
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                      <thead>
+                        <tr style={{
+                          background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                          color: '#ffffff',
+                          textAlign: 'left',
+                          fontSize: '11px',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em'
+                        }}>
+                          <th style={{ padding: '10px', textAlign: 'center', width: '40px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>#</th>
+                          <th style={{ padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Lot No</th>
+                          <th style={{ padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Material / Item Description</th>
+                          <th style={{ padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Dept &amp; Purpose</th>
+                          <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.14)' }}>Qty</th>
+                          <th style={{ padding: '10px 10px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.14)' }}>UOM</th>
+                          <th style={{ padding: '10px 10px', textAlign: 'center' }}>Bags</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {modalEntries.map((ent, mIdx) => (
+                          <tr key={mIdx} style={{
+                            backgroundColor: mIdx % 2 === 0 ? '#ffffff' : '#f8fbff',
+                            borderBottom: mIdx < modalEntries.length - 1 ? '1px solid #e2e8f0' : 'none'
+                          }}>
+                            <td style={{ padding: '10px', textAlign: 'center', fontWeight: '700', color: '#2563eb' }}>{mIdx + 1}</td>
+                            <td style={{ padding: '10px 12px', fontWeight: '700', color: '#1e3a8a', whiteSpace: 'nowrap' }}>{ent.lotNo || '—'}</td>
+                            <td style={{ padding: '10px 12px', fontWeight: '600', color: '#0f172a' }}>{ent.itemDesc || '—'}</td>
+                            <td style={{ padding: '10px 12px', color: '#475569' }}>
+                              <div style={{ fontWeight: '600', color: '#1e293b' }}>{ent.department || 'Store'}</div>
+                              {ent.purpose && <div style={{ fontSize: '11px', color: '#64748b' }}>{ent.purpose}</div>}
+                            </td>
+                            <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '800', color: '#15803d', whiteSpace: 'nowrap' }}>{ent.qty1 ?? 0}</td>
+                            <td style={{ padding: '10px 10px', textAlign: 'center', color: '#475569', whiteSpace: 'nowrap' }}>{ent.uom || 'PCS'}</td>
+                            <td style={{ padding: '10px 10px', textAlign: 'center', color: '#475569' }}>{ent.bags || 0}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {raw.remarks && (
+                  <div style={{
+                    marginTop: '14px',
+                    padding: '10px 14px',
+                    backgroundColor: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    borderRadius: '10px',
+                    fontSize: '12.5px',
+                    color: '#92400e'
+                  }}>
+                    <strong>Remarks:</strong> {raw.remarks}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Modal Footer */}
+          <div style={{
+            padding: '12px 22px',
+            backgroundColor: '#ffffff',
+            borderTop: '1px solid #e2e8f0',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '10px'
+          }}>
+            <button
+              type="button"
+              onClick={() => handleDownloadRowRgpPdf(r)}
+              disabled={downloadingReportRgp === r.rgpNo}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: 'none',
+                background: 'linear-gradient(135deg, #4A181F 0%, #361015 100%)',
+                color: '#ffffff',
+                fontSize: '12.5px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Download size={14} />
+              <span>{downloadingReportRgp === r.rgpNo ? 'Loading...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewingReportRgpRow(null)}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#f1f5f9',
+                color: '#334155',
+                fontSize: '12.5px',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -5097,7 +6313,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             },
             {
               key: 'without_bom',
-              label: 'Without BOM',
+              label: lockWithoutBomRgp ? 'Without BOM 🔒' : 'Without BOM',
               icon: <FilePlus2 size={15} />,
               onClick: () => {
                 setRgpMode("without_bom");
@@ -5179,101 +6395,255 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         </button>
       </div>
 
+      {renderViewReportRgpModal()}
+      {rgpColorLockPopup && (
+        <div
+          onClick={() => setRgpColorLockPopup(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10000,
+            backgroundColor: 'rgba(15, 23, 42, 0.62)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '520px',
+              backgroundColor: '#ffffff',
+              borderRadius: '16px',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+              border: rgpColorLockPopup.type === 'all_closed' ? '1.5px solid #fca5a5' : '1.5px solid #fcd34d'
+            }}
+          >
+            <div style={{
+              padding: '16px 20px',
+              background: rgpColorLockPopup.type === 'all_closed'
+                ? 'linear-gradient(135deg, #991b1b 0%, #dc2626 100%)'
+                : 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px'
+            }}>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.07em', textTransform: 'uppercase', color: rgpColorLockPopup.type === 'all_closed' ? '#fecaca' : '#93c5fd' }}>
+                  Lot #{rgpColorLockPopup.lotNo} • {rgpColorLockPopup.bomName}
+                </div>
+                <h3 style={{ margin: '4px 0 0 0', fontSize: '1.05rem', fontWeight: '800', color: '#ffffff' }}>
+                  {rgpColorLockPopup.type === 'all_closed'
+                    ? '🔒 All Colors Already Created'
+                    : `⚠️ ${rgpColorLockPopup.closedColors.length} Color(s) Already Created`}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRgpColorLockPopup(null)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.3)',
+                  backgroundColor: 'rgba(255,255,255,0.14)',
+                  color: '#ffffff',
+                  fontWeight: '700',
+                  fontSize: '12px',
+                  cursor: 'pointer'
+                }}
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            <div style={{ padding: '18px 20px', backgroundColor: '#f8fafc' }}>
+              <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#334155', lineHeight: '1.5' }}>
+                {rgpColorLockPopup.type === 'all_closed'
+                  ? 'All colors for this Lot & BOM item already have an active RGP. You cannot create another RGP unless the existing RGP is cancelled.'
+                  : 'The following color(s) already have an active RGP and are now closed for creating RGP again:'}
+              </p>
+
+              <div style={{
+                backgroundColor: '#ffffff',
+                border: '1px solid #fecaca',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                marginBottom: '12px'
+              }}>
+                <div style={{ fontSize: '11px', fontWeight: '800', color: '#991b1b', textTransform: 'uppercase', marginBottom: '6px' }}>
+                  🔒 Closed Colors ({rgpColorLockPopup.closedColors.length})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {rgpColorLockPopup.closedColors.map((c, idx) => (
+                    <span key={idx} style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '11.5px',
+                      fontWeight: '700',
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      border: '1px solid #fca5a5'
+                    }}>
+                      {c.color} ({c.rgpNo})
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {rgpColorLockPopup.pendingColors.length > 0 && (
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #bbf7d0',
+                  borderRadius: '10px',
+                  padding: '10px 12px'
+                }}>
+                  <div style={{ fontSize: '11px', fontWeight: '800', color: '#166534', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    ✓ Pending Colors Available ({rgpColorLockPopup.pendingColors.length})
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {rgpColorLockPopup.pendingColors.map((colorName, idx) => (
+                      <span key={idx} style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: '700',
+                        backgroundColor: '#f0fdf4',
+                        color: '#15803d',
+                        border: '1px solid #86efac'
+                      }}>
+                        {colorName}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{
+              padding: '12px 20px',
+              backgroundColor: '#ffffff',
+              borderTop: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'flex-end'
+            }}>
+              <button
+                type="button"
+                onClick={() => setRgpColorLockPopup(null)}
+                style={{
+                  padding: '8px 18px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                  color: '#ffffff',
+                  fontSize: '12.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                {rgpColorLockPopup.type === 'all_closed' ? 'OK' : 'OK, Continue with Pending Colors'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showTrackerModal ? (
         renderTrackerModal()
       ) : (
-      <form onSubmit={handlePreview} style={styles.form}>
-        {rgpMode === "report" ? (
-          renderRgpEntriesReportView()
-        ) : rgpMode === "manual" ? (
-          /* MANUAL RGP MODE: Direct Entry Layout */
-          <div style={styles.formBody}>
-            {/* Left Column - Details */}
-            <div style={styles.leftColumn}>
-              {renderLeftColumnDetails()}
-            </div>
-
-            {/* Right Column - Items */}
-            <div style={styles.rightColumn}>
-              {renderCustomItemCard()}
-              {renderGatePassItemsListCard()}
-            </div>
-          </div>
-        ) : (
-          /* AUTOMATIC RGP MODE: Multi-step Wizard */
-          <div>
-            {renderWizardStepsIndicator()}
-
-            {/* Step 1: Center-aligned lot search */}
-            {wizardStep === 1 && (
-              <div style={styles.wizardCenteredStepContainer}>
-                {renderLotSearchStepCard()}
-              </div>
-            )}
-
-            {/* Step 2: Configure Matrix & Accessories */}
-            {wizardStep === 2 && (
-              <div style={{ ...styles.formBody, gridTemplateColumns: '360px minmax(0, 1fr)' }}>
-                <div style={styles.leftColumn}>
-                  {renderLotSummaryAndBomPillsCard()}
-                </div>
-                <div style={{ ...styles.rightColumn, minWidth: 0, overflowX: 'hidden' }}>
-                  {selectedBomItem ? renderAccessoryConfigAndMatrixCard() : (
-                    <div style={{ ...styles.section, textAlign: 'center', padding: '64px 32px', color: '#64748b' }}>
-                      <Emoji size={48} mr={0}>👉</Emoji>
-                      <h3 style={{ marginTop: '16px', color: '#0f2b3d' }}>Select BOM Pill</h3>
-                      <p style={{ fontSize: '0.9rem', color: '#64748b', maxWidth: '280px', margin: '8px auto 0' }}>
-                        Please select an accessory pill on the left panel to load the matrix configure details.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: Issue details & review */}
-            {wizardStep === 3 && (
+        <form onSubmit={handlePreview} style={styles.form}>
+          {rgpMode === "report" ? (
+            renderRgpEntriesReportView()
+          ) : rgpMode === "manual" ? (
+            /* MANUAL RGP MODE: Direct Entry Layout */
+            <div>
+              {renderTopRgpBanner()}
               <div style={styles.formBody}>
+                {/* Left Column - Details */}
                 <div style={styles.leftColumn}>
-                  <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '16px' }}>
-                    <button
-                      type="button"
-                      onClick={() => { setWizardStep(2); }}
-                      style={styles.wizardBackButton}
-                    >
-                      ← Back to Matrix
-                    </button>
-                  </div>
                   {renderLeftColumnDetails()}
                 </div>
+
+                {/* Right Column - Items */}
                 <div style={styles.rightColumn}>
+                  {renderCustomItemCard()}
                   {renderGatePassItemsListCard()}
                 </div>
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Action Bar: only active for manual mode or wizard step 3 */}
-        {(rgpMode === "manual" || wizardStep === 3) && rgpMode !== "report" && (
-          <div style={styles.actionBar}>
-            <button type="button" onClick={handleReset} disabled={submitting || submissionComplete} style={styles.secondaryButton}>
-              <Emoji size={16} mr={6}>↺</Emoji>
-              Reset Form
-            </button>
-            <div style={styles.actionButtons}>
-              <button type="submit" disabled={submitting || submissionComplete} style={styles.previewButton}>
-                <Emoji size={16} mr={6}>👁️</Emoji>
-                Preview Document
-              </button>
-              <button type="button" onClick={handleFinalSubmit} disabled={submitting || submissionComplete} style={styles.primaryButton}>
-                <Emoji size={16} mr={6}>{submitting ? "⏳" : "✓"}</Emoji>
-                {submitting ? "Processing..." : "Save & Create Rgp"}
-              </button>
             </div>
-          </div>
-        )}
-      </form>
+          ) : (
+            /* AUTOMATIC RGP MODE: Multi-step Wizard */
+            <div>
+              {renderWizardStepsIndicator()}
+
+              {/* Step 1: Center-aligned lot search */}
+              {wizardStep === 1 && (
+                <div style={styles.wizardCenteredStepContainer}>
+                  {renderLotSearchStepCard()}
+                </div>
+              )}
+
+              {/* Step 2: Configure Matrix & Accessories */}
+              {wizardStep === 2 && (
+                <div style={{ ...styles.formBody, gridTemplateColumns: '360px minmax(0, 1fr)' }}>
+                  <div style={styles.leftColumn}>
+                    {renderLotSummaryAndBomPillsCard()}
+                  </div>
+                  <div style={{ ...styles.rightColumn, minWidth: 0, overflowX: 'hidden' }}>
+                    {selectedBomItem ? renderAccessoryConfigAndMatrixCard() : (
+                      <div style={{ ...styles.section, textAlign: 'center', padding: '64px 32px', color: '#64748b' }}>
+                        <Emoji size={48} mr={0}>👉</Emoji>
+                        <h3 style={{ marginTop: '16px', color: '#0f2b3d' }}>Select BOM Pill</h3>
+                        <p style={{ fontSize: '0.9rem', color: '#64748b', maxWidth: '280px', margin: '8px auto 0' }}>
+                          Please select an accessory pill on the left panel to load the matrix configure details.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Step 3: Issue details & review */}
+              {wizardStep === 3 && (
+                <div>
+                  {renderTopRgpBanner({ showBackToMatrix: true })}
+                  <div style={styles.formBody}>
+                    <div style={styles.leftColumn}>
+                      {renderLeftColumnDetails()}
+                    </div>
+                    <div style={styles.rightColumn}>
+                      {renderGatePassItemsListCard()}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Action Bar: only active for manual mode or wizard step 3 */}
+          {(rgpMode === "manual" || wizardStep === 3) && rgpMode !== "report" && (
+            <div style={styles.actionBar}>
+              <button type="button" onClick={handleReset} disabled={submitting || submissionComplete} style={styles.secondaryButton}>
+                <Emoji size={16} mr={6}>↺</Emoji>
+                Reset Form
+              </button>
+              <div style={styles.actionButtons}>
+                <button type="submit" disabled={submitting || submissionComplete} style={styles.previewButton}>
+                  <Emoji size={16} mr={6}>👁️</Emoji>
+                  Preview Document
+                </button>
+                <button type="button" onClick={handleFinalSubmit} disabled={submitting || submissionComplete} style={styles.primaryButton}>
+                  <Emoji size={16} mr={6}>{submitting ? "⏳" : "✓"}</Emoji>
+                  {submitting ? "Processing..." : "Save & Create Rgp"}
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
       )}
 
       {showPreview && (
@@ -5425,38 +6795,41 @@ const styles = {
     },
   },
   leftColumn: {
-    padding: "24px",
+    padding: "20px",
     borderRight: "1px solid #e2e8f0",
-    backgroundColor: "#ffffff",
+    backgroundColor: "#f8fafc",
     minWidth: 0,
     boxSizing: "border-box",
   },
   rightColumn: {
-    padding: "24px",
-    backgroundColor: "#ffffff",
+    padding: "20px",
+    backgroundColor: "#f8fafc",
     minWidth: 0,
     width: "100%",
     boxSizing: "border-box",
     overflowX: "hidden",
   },
   section: {
-    marginBottom: "24px",
-    "&:last-child": {
-      marginBottom: 0,
-    },
+    backgroundColor: "#ffffff",
+    border: "1.5px solid #dbeafe",
+    borderRadius: "14px",
+    padding: "18px",
+    marginBottom: "18px",
+    boxShadow: "0 4px 14px rgba(15, 23, 42, 0.05)",
+    boxSizing: "border-box",
   },
   sectionHeader: {
     display: "flex",
     alignItems: "center",
     marginBottom: "16px",
     paddingBottom: "10px",
-    borderBottom: "2px solid #bfdbfe",
+    borderBottom: "1.5px solid #e2e8f0",
   },
   sectionTitle: {
     margin: 0,
-    fontSize: "1.05rem",
-    fontWeight: "700",
-    color: "#1e40af",
+    fontSize: "1.02rem",
+    fontWeight: "800",
+    color: "#1e3a8a",
     flex: 1,
   },
   requiredBadge: {
@@ -5844,7 +7217,7 @@ const styles = {
     fontSize: "0.85rem",
   },
   matrixTableHeaderRow: {
-    background: "linear-gradient(135deg, #1e40af 0%, #2563eb 100%)",
+    background: "linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)",
     color: "#ffffff",
     borderBottom: "2px solid #1e3a8a",
   },

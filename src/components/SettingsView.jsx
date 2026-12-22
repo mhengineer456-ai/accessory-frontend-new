@@ -698,9 +698,18 @@ export default function SettingsView({
 
   const [newExcludedInput, setNewExcludedInput] = useState('');
   const [varianceExcludedMsg, setVarianceExcludedMsg] = useState(null);
+  const [lockWithoutBomRgp, setLockWithoutBomRgp] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gpdms_lock_without_bom_rgp');
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch (_) {}
+    return true;
+  });
+  const [savingRgpLock, setSavingRgpLock] = useState(false);
 
   useEffect(() => {
-    fetch(`${getBackendUrl()}/api/settings`)
+    fetch(`${getBackendUrl()}/api/settings`, { cache: 'no-store' })
       .then(r => r.json())
       .then(d => {
         if (Array.isArray(d?.varianceExcludedMaterials) && d.varianceExcludedMaterials.length > 0) {
@@ -709,9 +718,38 @@ export default function SettingsView({
             localStorage.setItem('gpdms_variance_excluded_materials', JSON.stringify(d.varianceExcludedMaterials));
           } catch (_) {}
         }
+        if (d?.lockWithoutBomRgp !== undefined) {
+          const val = Boolean(d.lockWithoutBomRgp);
+          setLockWithoutBomRgp(val);
+          try { localStorage.setItem('gpdms_lock_without_bom_rgp', String(val)); } catch (_) {}
+        }
       })
       .catch(() => {});
   }, []);
+
+  const handleToggleLockWithoutBomRgp = async () => {
+    if (savingRgpLock) return;
+    const nextVal = !lockWithoutBomRgp;
+    setLockWithoutBomRgp(nextVal);
+    try { localStorage.setItem('gpdms_lock_without_bom_rgp', String(nextVal)); } catch (_) {}
+    setSavingRgpLock(true);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/settings/lock_without_bom_rgp`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: nextVal })
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch (err) {
+      console.warn('Failed to update lock_without_bom_rgp:', err);
+      setLockWithoutBomRgp(!nextVal);
+      try { localStorage.setItem('gpdms_lock_without_bom_rgp', String(!nextVal)); } catch (_) {}
+    } finally {
+      setSavingRgpLock(false);
+    }
+  };
 
   const handleSaveVarianceExcluded = async (updatedList) => {
     setVarianceExcludedMaterials(updatedList);
@@ -2551,6 +2589,132 @@ export default function SettingsView({
                   }}
                 >
                   {blockDecemberWithoutBom ? <Shield size={14} /> : <Eye size={13} />}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── WITHOUT BOM RGP LOCK SETTING (DEFAULT LOCKED) ── */}
+          <div className="panel" style={{
+            border: lockWithoutBomRgp ? '1.5px solid rgba(239, 68, 68, 0.45)' : '1.5px solid rgba(16, 185, 129, 0.4)',
+            background: lockWithoutBomRgp
+              ? 'linear-gradient(180deg, rgba(239, 68, 68, 0.04) 0%, var(--bg-primary) 100%)'
+              : 'linear-gradient(180deg, rgba(16, 185, 129, 0.04) 0%, var(--bg-primary) 100%)'
+          }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Shield size={18} className="text-accent" />
+                Lock Without BOM in RGP
+              </h3>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '800',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(30, 58, 138, 0.1)',
+                color: '#1e3a8a',
+                border: '1px solid rgba(30, 58, 138, 0.2)'
+              }}>
+                Admin Only • RGP Rule
+              </span>
+            </div>
+
+            <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.45' }}>
+              By default, <strong>Without BOM</strong> mode in RGP is <strong>LOCKED</strong>. Only an Admin can unlock it here to allow Without BOM RGP creation.
+            </p>
+
+            <div
+              onClick={handleToggleLockWithoutBomRgp}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '14px 18px',
+                borderRadius: '12px',
+                backgroundColor: lockWithoutBomRgp ? 'rgba(239, 68, 68, 0.07)' : 'rgba(16, 185, 129, 0.07)',
+                border: lockWithoutBomRgp ? '1.5px solid rgba(239, 68, 68, 0.4)' : '1.5px solid rgba(16, 185, 129, 0.4)',
+                cursor: savingRgpLock ? 'wait' : 'pointer',
+                transition: 'all 0.25s ease',
+                userSelect: 'none'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: lockWithoutBomRgp
+                    ? 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)'
+                    : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                  color: '#ffffff',
+                  fontSize: '18px'
+                }}>
+                  {lockWithoutBomRgp ? '🔒' : '🔓'}
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
+                    <span style={{
+                      fontWeight: '800',
+                      fontSize: '14px',
+                      color: lockWithoutBomRgp ? '#b91c1c' : '#047857'
+                    }}>
+                      {lockWithoutBomRgp ? 'Without BOM RGP: LOCKED' : 'Without BOM RGP: UNLOCKED'}
+                    </span>
+                    <span style={{
+                      fontSize: '10.5px',
+                      fontWeight: '800',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      backgroundColor: lockWithoutBomRgp ? '#fee2e2' : '#d1fae5',
+                      color: lockWithoutBomRgp ? '#b91c1c' : '#047857',
+                      border: lockWithoutBomRgp ? '1px solid #fca5a5' : '1px solid #6ee7b7'
+                    }}>
+                      {lockWithoutBomRgp ? 'LOCKED' : 'UNLOCKED'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {lockWithoutBomRgp
+                      ? 'Users cannot create Without BOM RGPs until an Admin unlocks this setting.'
+                      : 'Users can currently access and create Without BOM RGPs.'}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  width: '64px',
+                  height: '32px',
+                  borderRadius: '999px',
+                  background: lockWithoutBomRgp
+                    ? 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)'
+                    : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                  position: 'relative',
+                  flexShrink: 0,
+                  boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.18)',
+                  transition: 'all 0.25s ease'
+                }}
+                title={lockWithoutBomRgp ? 'Click to UNLOCK Without BOM RGP' : 'Click to LOCK Without BOM RGP'}
+              >
+                <div
+                  style={{
+                    width: '26px',
+                    height: '26px',
+                    borderRadius: '50%',
+                    backgroundColor: '#ffffff',
+                    boxShadow: '0 3px 8px rgba(0,0,0,0.22)',
+                    transform: `translateX(${lockWithoutBomRgp ? '3px' : '35px'})`,
+                    transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    marginTop: '3px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '12px'
+                  }}
+                >
+                  {lockWithoutBomRgp ? '🔒' : '🔓'}
                 </div>
               </div>
             </div>
