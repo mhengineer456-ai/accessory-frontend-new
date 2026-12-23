@@ -579,19 +579,21 @@ function SearchableMaterialSelect({
 
                           {/* Recommended Badge */}
                           {isRec && !isSelected && (
-                            <span style={{
-                              fontSize: '9px',
-                              fontWeight: '800',
-                              color: '#4338ca',
-                              backgroundColor: '#e0e7ff',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              flexShrink: 0,
-                              letterSpacing: '0.04em',
-                              textTransform: 'uppercase',
-                              border: '1px solid #c7d2fe'
-                            }}>
-                              ✨ RECOMMENDED
+                            <span
+                              title="Recommended"
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: '800',
+                                color: '#b45309',
+                                backgroundColor: '#fef3c7',
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                flexShrink: 0,
+                                lineHeight: 1.2,
+                                border: '1px solid #fde68a'
+                              }}
+                            >
+                              ⭐
                             </span>
                           )}
                         </div>

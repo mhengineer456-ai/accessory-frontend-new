@@ -58,6 +58,9 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
   const [searchQuery, setSearchQuery] = useState('');
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 320, isAbove: false });
   const [previewMaterial, setPreviewMaterial] = useState(null);
+  const [showAllInventory, setShowAllInventory] = useState(false);
+  const [activeCatFilter, setActiveCatFilter] = useState('');
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
   const containerRef = useRef(null);
   const dropdownRef = useRef(null);
 
@@ -156,18 +159,34 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
     return brandWords.some(w => mNameCompact.includes(w));
   };
 
+  const inStockCategories = useMemo(() => {
+    const counts = new Map();
+    (materials || []).forEach(m => {
+      if (Number(m.stock) <= 0) return;
+      const cat = String(m.category || '').trim().toUpperCase();
+      if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, count]) => ({ cat, count }));
+  }, [materials]);
+
   const filtered = (materials || [])
     .filter(m => {
       if (Number(m.stock) <= 0) return false;
+      if (activeCatFilter && String(m.category || '').trim().toUpperCase() !== activeCatFilter) return false;
       const q = searchQuery.toLowerCase().trim();
       if (!q) return true;
-      const itemCodeStr = String(m.itemCode || '').toLowerCase();
-      const codeStr = String(m.id || '').toLowerCase();
-      const nameStr = String(m.name || '').toLowerCase();
-      const colorStr = String(m.color || '').toLowerCase();
-      const catStr = String(m.category || '').toLowerCase();
-      const locStr = String(m.location || '').toLowerCase();
-      return itemCodeStr.includes(q) || codeStr.includes(q) || nameStr.includes(q) || colorStr.includes(q) || catStr.includes(q) || locStr.includes(q);
+      const hay = [
+        m.itemCode || '',
+        m.stCode || '',
+        m.id || '',
+        m.name || '',
+        m.color || '',
+        m.category || '',
+        m.location || ''
+      ].join(' ').toLowerCase();
+      return q.split(/\s+/).every(tok => hay.includes(tok));
     })
     .sort((a, b) => {
       // 1. Recommended items for this component float to the very top (UPPER)
@@ -191,6 +210,9 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
           if (!isOpen) {
             updateCoords();
             setSearchQuery('');
+            setShowAllInventory(false);
+            setActiveCatFilter('');
+            setHighlightedIdx(0);
           }
           setIsOpen(!isOpen);
         }}
@@ -372,17 +394,40 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
             <input
               type="text"
               autoFocus
-              placeholder="Search Item Code, Name, Location..."
+              placeholder="Search Item Code, Name, Brand, Location..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setHighlightedIdx(0);
+              }}
+              onKeyDown={(e) => {
+                const list = (showAllInventory || searchQuery.trim() || activeCatFilter || !filtered.some(m => isRecommended(m)))
+                  ? filtered
+                  : filtered.filter(m => isRecommended(m));
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setHighlightedIdx(prev => Math.min(prev + 1, Math.max(0, list.length - 1)));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setHighlightedIdx(prev => Math.max(prev - 1, 0));
+                } else if (e.key === 'Enter' && list.length > 0) {
+                  e.preventDefault();
+                  const pick = list[Math.min(highlightedIdx, list.length - 1)];
+                  if (pick) {
+                    onChange(pick.id);
+                    setIsOpen(false);
+                    setSearchQuery('');
+                  }
+                }
+              }}
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
-                height: '32px',
-                padding: '4px 8px 4px 30px',
-                fontSize: '12px',
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
+                height: '34px',
+                padding: '4px 8px 4px 32px',
+                fontSize: '12.5px',
+                borderRadius: '7px',
+                border: '1.5px solid #93c5fd',
                 outline: 'none',
                 background: '#f8fafc',
                 color: '#0f172a',
@@ -391,12 +436,61 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
             />
           </div>
 
+          {/* Quick Category Filter Chips */}
+          {inStockCategories.length > 0 && (showAllInventory || searchQuery.trim() || activeCatFilter || !filtered.some(m => isRecommended(m))) && (
+            <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px', scrollbarWidth: 'thin' }}>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setActiveCatFilter(''); setHighlightedIdx(0); }}
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: '999px',
+                  fontSize: '10.5px',
+                  fontWeight: '700',
+                  border: !activeCatFilter ? '1px solid #1e3a8a' : '1px solid #cbd5e1',
+                  backgroundColor: !activeCatFilter ? '#1e3a8a' : '#f8fafc',
+                  color: !activeCatFilter ? '#ffffff' : '#475569',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                All
+              </button>
+              {inStockCategories.slice(0, 12).map(({ cat, count }) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveCatFilter(prev => prev === cat ? '' : cat);
+                    setHighlightedIdx(0);
+                  }}
+                  style={{
+                    padding: '2px 9px',
+                    borderRadius: '999px',
+                    fontSize: '10.5px',
+                    fontWeight: '700',
+                    border: activeCatFilter === cat ? '1px solid #1e3a8a' : '1px solid #cbd5e1',
+                    backgroundColor: activeCatFilter === cat ? '#1e3a8a' : '#f8fafc',
+                    color: activeCatFilter === cat ? '#ffffff' : '#334155',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0
+                  }}
+                >
+                  {cat} ({count})
+                </button>
+              ))}
+            </div>
+          )}
+
           <div style={{
-            maxHeight: '260px',
+            maxHeight: '300px',
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
-            gap: '2px'
+            gap: '3px'
           }}>
             <div
               onClick={() => {
@@ -423,63 +517,73 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
               </div>
             ) : (
               <>
-                {/* Upper Recommended Component Header */}
-                {filtered.some(m => isRecommended(m)) && (
-                  <div style={{
-                    padding: '6px 10px',
-                    fontSize: '11px',
-                    fontWeight: '800',
-                    color: '#3730a3',
-                    backgroundColor: '#eef2ff',
-                    borderRadius: '5px',
-                    border: '1px solid #c7d2fe',
-                    marginBottom: '4px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.02em'
-                  }}>
-                    <Sparkles size={13} style={{ color: '#4f46e5' }} />
-                    <span>RECOMMENDED FOR: <strong style={{ color: '#312e81', fontWeight: '800' }}>{componentHint || 'THIS COMPONENT'}</strong></span>
-                  </div>
-                )}
-
-                {/* Special Green Brand-match section header */}
-                {brandKeyword && !filtered.some(m => isRecommended(m)) && filtered.some(m => isBrandMatch(m)) && (
-                  <div style={{
-                    padding: '6px 10px',
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    color: '#065f46',
-                    backgroundColor: '#ecfdf5',
-                    borderRadius: '5px',
-                    border: '1px solid #a7f3d0',
-                    marginBottom: '4px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.02em'
-                  }}>
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      backgroundColor: '#10b981',
-                      display: 'inline-block',
-                      boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.25)'
-                    }} />
-                    <span>RECOMMENDED FOR: <strong style={{ color: '#047857', fontWeight: '800' }}>{brandHint}</strong></span>
-                  </div>
-                )}
-                {filtered.map((m, mIdx) => {
+                {(() => {
+                  const recOnly = filtered.filter(m => isRecommended(m));
+                  const hasRec = recOnly.length > 0;
+                  const showingOnlyRec = !showAllInventory && !searchQuery.trim() && hasRec;
+                  return (
+                    <div style={{
+                      padding: '6px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: '700',
+                      color: '#1e3a8a',
+                      backgroundColor: '#eff6ff',
+                      borderRadius: '6px',
+                      border: '1px solid #bfdbfe',
+                      marginBottom: '6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      flexWrap: 'wrap'
+                    }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        {showingOnlyRec ? (
+                          <>
+                            <span>🎯</span>
+                            <strong style={{ textTransform: 'uppercase' }}>{componentHint || 'RECOMMENDED'}</strong>
+                            <span style={{ color: '#475569', fontWeight: '600' }}>({recOnly.length} items)</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>🌐</span>
+                            <strong>All Inventory</strong>
+                            <span style={{ color: '#475569', fontWeight: '600' }}>({filtered.length} items)</span>
+                          </>
+                        )}
+                      </span>
+                      {hasRec && !searchQuery.trim() && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowAllInventory(prev => !prev);
+                          }}
+                          style={{
+                            padding: '3px 10px',
+                            borderRadius: '999px',
+                            border: '1px solid #93c5fd',
+                            backgroundColor: '#ffffff',
+                            color: '#1d4ed8',
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {showingOnlyRec ? `🌐 View All (${filtered.length})` : `🎯 Recommended (${recOnly.length})`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+                {(showAllInventory || searchQuery.trim() || activeCatFilter || !filtered.some(m => isRecommended(m)) ? filtered : filtered.filter(m => isRecommended(m))).map((m, mIdx, displayArr) => {
                   const isSelected = String(m.id) === String(value);
+                  const isHighlighted = mIdx === highlightedIdx && !isSelected;
                   const isRec = isRecommended(m);
                   const isBrand = isBrandMatch(m);
 
                   // Show separator between recommended items and other items
-                  const prevIsRec = mIdx > 0 ? isRecommended(filtered[mIdx - 1]) : false;
+                  const prevIsRec = mIdx > 0 ? isRecommended(displayArr[mIdx - 1]) : false;
                   const showRecSeparator = mIdx > 0 && !isRec && prevIsRec;
 
                   // Show separator between brand matches and others
@@ -641,101 +745,119 @@ function SearchableMaterialSelect({ materials = [], value, onChange, disabled = 
                               </div>
                             );
                           })()}
-                          <span style={{
-                            fontFamily: 'monospace',
-                            fontWeight: '700',
-                            fontSize: '11.5px',
-                            backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : isBrand ? '#d1fae5' : '#f1f5f9',
-                            color: isSelected ? '#ffffff' : isBrand ? '#065f46' : '#0f172a',
-                            border: isSelected ? 'none' : isBrand ? '1px solid #a7f3d0' : '1px solid #e2e8f0',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            flexShrink: 0
-                          }}>
-                            {m.itemCode || m.item_code || m.materialCode || m.id}
-                          </span>
-                          <span style={{
-                            fontWeight: isSelected ? '700' : isBrand ? '700' : '600',
-                            fontSize: '12.5px',
-                            color: isSelected ? '#ffffff' : '#0f172a',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            flex: 1,
-                            minWidth: 0
-                          }}>
-                            {m.name}
-                          </span>
-                          {m.category && (
-                            <span style={{
-                              fontSize: '9.5px',
-                              fontWeight: '700',
-                              letterSpacing: '0.04em',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              flexShrink: 0,
-                              textTransform: 'uppercase',
-                              backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : '#f1f5f9',
-                              color: isSelected ? '#ffffff' : '#334155',
-                              border: isSelected ? 'none' : '1px solid #cbd5e1'
-                            }}>
-                              {m.category}
-                            </span>
-                          )}
-                          {isRec && !isSelected && (
-                            <span style={{
-                              fontSize: '9px',
-                              fontWeight: '800',
-                              color: '#4338ca',
-                              backgroundColor: '#e0e7ff',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              flexShrink: 0,
-                              letterSpacing: '0.04em',
-                              textTransform: 'uppercase',
-                              border: '1px solid #c7d2fe'
-                            }}>
-                              ✨ RECOMMENDED
-                            </span>
-                          )}
-                          {isBrand && !isRec && !isSelected && (
-                            <span style={{
-                              fontSize: '9px',
-                              fontWeight: '800',
-                              color: '#047857',
-                              backgroundColor: '#d1fae5',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              flexShrink: 0,
-                              letterSpacing: '0.04em',
-                              textTransform: 'uppercase',
-                              border: '1px solid #a7f3d0'
-                            }}>
-                              MATCH
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px', flexShrink: 0, marginLeft: '6px' }}>
-                          {m.stock !== undefined && (
-                            <span style={{ fontSize: '11.5px', fontWeight: '700', color: isSelected ? '#fff' : Number(m.stock) <= 0 ? '#ef4444' : '#0f172a' }}>
-                              {m.stock} {m.unit || 'Pcs'}
-                            </span>
-                          )}
-                          {m.location && (
-                            <span style={{
-                              fontSize: '10.5px',
-                              fontWeight: '600',
-                              color: isSelected ? 'rgba(255,255,255,0.9)' : '#0284c7',
-                              backgroundColor: isSelected ? 'rgba(255,255,255,0.15)' : 'rgba(2,132,199,0.08)',
-                              border: isSelected ? 'none' : '1px solid rgba(2,132,199,0.2)',
-                              padding: '1px 6px',
-                              borderRadius: '4px',
-                              letterSpacing: '0.01em',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              📍 {m.location.split(',')[0].trim()}
-                            </span>
-                          )}
+                          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {/* Line 1: Full Material Name + Star + Stock Pill */}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                                <span style={{
+                                  fontWeight: '700',
+                                  fontSize: '13px',
+                                  color: isSelected ? '#ffffff' : '#0f172a',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }}>
+                                  {m.name}
+                                </span>
+                                {isRec && !isSelected && (
+                                  <span
+                                    title="Recommended"
+                                    style={{
+                                      fontSize: '11px',
+                                      fontWeight: '800',
+                                      color: '#b45309',
+                                      backgroundColor: '#fef3c7',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      flexShrink: 0,
+                                      lineHeight: 1.2,
+                                      border: '1px solid #fde68a'
+                                    }}
+                                  >
+                                    ⭐
+                                  </span>
+                                )}
+                                {isBrand && !isRec && !isSelected && (
+                                  <span style={{
+                                    fontSize: '9px',
+                                    fontWeight: '800',
+                                    color: '#047857',
+                                    backgroundColor: '#d1fae5',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    flexShrink: 0,
+                                    letterSpacing: '0.04em',
+                                    textTransform: 'uppercase',
+                                    border: '1px solid #a7f3d0'
+                                  }}>
+                                    MATCH
+                                  </span>
+                                )}
+                              </div>
+                              {m.stock !== undefined && (
+                                <span style={{
+                                  fontSize: '11px',
+                                  fontWeight: '800',
+                                  flexShrink: 0,
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : Number(m.stock) <= 0 ? '#fee2e2' : '#dcfce7',
+                                  color: isSelected ? '#fff' : Number(m.stock) <= 0 ? '#dc2626' : '#15803d',
+                                  border: isSelected ? 'none' : Number(m.stock) <= 0 ? '1px solid #fecaca' : '1px solid #bbf7d0'
+                                }}>
+                                  {m.stock} {m.unit || 'Pcs'}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Line 2: Item Code + Category + Location */}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{
+                                fontFamily: 'monospace',
+                                fontWeight: '700',
+                                fontSize: '11px',
+                                backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : isBrand ? '#d1fae5' : '#e0f2fe',
+                                color: isSelected ? '#ffffff' : isBrand ? '#065f46' : '#0369a1',
+                                border: isSelected ? 'none' : isBrand ? '1px solid #a7f3d0' : '1px solid #bae6fd',
+                                padding: '1px 7px',
+                                borderRadius: '4px',
+                                flexShrink: 0
+                              }}>
+                                {m.itemCode || m.item_code || m.materialCode || m.id}
+                              </span>
+                              {m.category && (
+                                <span style={{
+                                  fontSize: '10px',
+                                  fontWeight: '700',
+                                  letterSpacing: '0.04em',
+                                  padding: '1px 7px',
+                                  borderRadius: '4px',
+                                  flexShrink: 0,
+                                  textTransform: 'uppercase',
+                                  backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : '#f1f5f9',
+                                  color: isSelected ? '#ffffff' : '#334155',
+                                  border: isSelected ? 'none' : '1px solid #cbd5e1'
+                                }}>
+                                  {m.category}
+                                </span>
+                              )}
+                              {m.location && (
+                                <span style={{
+                                  fontSize: '10.5px',
+                                  fontWeight: '600',
+                                  color: isSelected ? 'rgba(255,255,255,0.9)' : '#0284c7',
+                                  backgroundColor: isSelected ? 'rgba(255,255,255,0.15)' : 'rgba(2,132,199,0.08)',
+                                  border: isSelected ? 'none' : '1px solid rgba(2,132,199,0.2)',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  letterSpacing: '0.01em',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  📍 {m.location.split(',')[0].trim()}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </React.Fragment>
@@ -1041,6 +1163,7 @@ export default function MaterialIssueView({
   // Barcode Scanning & Live Cart State for BOM Mapping
   const [barcodeInput, setBarcodeInput] = useState('');
   const [scanTargetIdx, setScanTargetIdx] = useState(null); // null = auto-match / next unmapped
+  const [isManualReceiverDept, setIsManualReceiverDept] = useState(false);
   const [scanNotice, setScanNotice] = useState(null); // { type: 'success' | 'error', text: '' }
   const [editingMappingIdx, setEditingMappingIdx] = useState(null);
   const barcodeInputRef = useRef(null);
@@ -1544,15 +1667,17 @@ export default function MaterialIssueView({
       if (rawWords.length === 0) return [];
 
       const expanded = new Set(rawWords);
-      if (expanded.has('zip') || expanded.has('zipper')) { expanded.add('zip'); expanded.add('zipper'); expanded.add('chain'); expanded.add('fly'); }
+      if (expanded.has('zip') || expanded.has('zipper')) { expanded.add('zip'); expanded.add('zipper'); expanded.add('zippers'); expanded.add('chain'); expanded.add('fly'); }
       if (expanded.has('baju')) { expanded.add('baju'); expanded.add('shirt'); expanded.add('fabric'); expanded.add('cloth'); expanded.add('denim'); }
-      if (expanded.has('nara') || expanded.has('drawstring')) { expanded.add('nara'); expanded.add('drawstring'); expanded.add('cord'); expanded.add('string'); expanded.add('rope'); }
-      if (expanded.has('label') || expanded.has('sticker')) { expanded.add('label'); expanded.add('sticker'); expanded.add('tag'); expanded.add('care'); expanded.add('brand'); }
+      if (expanded.has('nara') || expanded.has('drawstring') || expanded.has('dori')) { expanded.add('nara'); expanded.add('drawstring'); expanded.add('dori'); expanded.add('cord'); expanded.add('string'); expanded.add('rope'); }
+      if (expanded.has('label') || expanded.has('labels') || expanded.has('sticker')) { expanded.add('label'); expanded.add('labels'); expanded.add('sticker'); expanded.add('care'); expanded.add('wash'); }
+      if (expanded.has('tag') || expanded.has('tags') || expanded.has('hangtag')) { expanded.add('tag'); expanded.add('tags'); expanded.add('hangtag'); }
+      if (expanded.has('polybag') || expanded.has('polybags') || expanded.has('bag')) { expanded.add('polybag'); expanded.add('polybags'); expanded.add('bag'); expanded.add('packaging'); }
       if (expanded.has('fusing') || expanded.has('interlining')) { expanded.add('fusing'); expanded.add('interlining'); expanded.add('buckram'); expanded.add('canvas'); }
       if (expanded.has('pocket') || expanded.has('pocketing')) { expanded.add('pocket'); expanded.add('pocketing'); expanded.add('lining'); expanded.add('twill'); }
-      if (expanded.has('thread')) { expanded.add('thread'); expanded.add('spool'); expanded.add('yarn'); expanded.add('stitch'); }
-      if (expanded.has('button')) { expanded.add('button'); expanded.add('snap'); expanded.add('shank'); expanded.add('rivet'); }
-      if (expanded.has('elastic')) { expanded.add('elastic'); expanded.add('tape'); expanded.add('webbing'); }
+      if (expanded.has('thread') || expanded.has('threads')) { expanded.add('thread'); expanded.add('threads'); expanded.add('spool'); expanded.add('yarn'); expanded.add('stitch'); }
+      if (expanded.has('button') || expanded.has('buttons')) { expanded.add('button'); expanded.add('buttons'); expanded.add('snap'); expanded.add('shank'); expanded.add('rivet'); }
+      if (expanded.has('elastic') || expanded.has('tape')) { expanded.add('elastic'); expanded.add('tape'); expanded.add('webbing'); }
 
       const keywords = Array.from(expanded);
       const lotBrand = cleanStr(selectedDesign?.brand || '');
@@ -1560,36 +1685,46 @@ export default function MaterialIssueView({
 
       return materials
         .map(m => {
-          let score = 0;
+          let catScore = 0;
+          let keywordScore = 0;
           const mName = cleanStr(m.name);
           const mCat = cleanStr(m.category || '');
           const mCode = cleanStr(`${m.itemCode || ''} ${m.stCode || ''} ${m.id || ''}`);
           const mDetail = cleanStr(m.description || '');
 
           keywords.forEach(kw => {
-            if (mName.includes(kw)) score += 12;
-            if (mCat.includes(kw)) score += 9;
-            if (mCode.includes(kw)) score += 7;
-            if (mDetail.includes(kw)) score += 5;
+            if (mCat && (mCat === kw || mCat === `${kw}s` || `${mCat}s` === kw || mCat.includes(kw))) {
+              catScore = Math.max(catScore, 30);
+            }
+            if (mName.includes(kw)) keywordScore += 12;
+            if (mCode.includes(kw)) keywordScore += 7;
+            if (mDetail.includes(kw)) keywordScore += 5;
           });
 
+          const totalMatchScore = catScore + keywordScore;
+          if (totalMatchScore === 0) {
+            return { material: m, score: 0, catMatched: false };
+          }
+
+          let score = totalMatchScore;
           brandWords.forEach(bkw => {
-            if (mName.includes(bkw) || mCat.includes(bkw)) score += 6;
+            if (mName.includes(bkw) || mCat.includes(bkw)) score += 8;
           });
 
           const inStock = Number(m.stock) > 0;
           if (inStock) score += 4;
 
-          return { material: m, score };
+          return { material: m, score, catMatched: catScore > 0 };
         })
         .filter(entry => entry.score >= 7)
         .sort((a, b) => {
           const aStock = Number(a.material.stock) > 0 ? 1 : 0;
           const bStock = Number(b.material.stock) > 0 ? 1 : 0;
           if (bStock !== aStock) return bStock - aStock;
+          if (b.catMatched !== a.catMatched) return (b.catMatched ? 1 : 0) - (a.catMatched ? 1 : 0);
           return b.score - a.score;
         })
-        .slice(0, 4)
+        .slice(0, 40)
         .map(entry => entry.material);
     };
   }, [materials, selectedDesign]);
@@ -1768,6 +1903,12 @@ export default function MaterialIssueView({
     const itemsToIssue = computedItems.filter(item => item.issued && !item.alreadyIssued);
     if (itemsToIssue.length === 0) {
       setFormError('Please select at least one component to issue.');
+      return;
+    }
+
+    const unmappedItems = itemsToIssue.filter(item => !item.materialId);
+    if (unmappedItems.length > 0) {
+      setFormError(`❌ Unmapped BOM item(s) cannot be issued directly: ${unmappedItems.map(u => u.bomItemName).join(', ')}. Please click "Choose Inventory Material..." and select a material first.`);
       return;
     }
 
@@ -3386,18 +3527,59 @@ export default function MaterialIssueView({
 
                   {/* Receiver Department / Line */}
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
-                      Receiver Department / Line
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Receiver Department / Line</span>
+                      {isManualReceiverDept && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsManualReceiverDept(false);
+                            if (receiverDept && !['Stitching', 'Packing'].includes(receiverDept)) {
+                              setReceiverDept('');
+                            }
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '11px', fontWeight: '700', cursor: 'pointer', padding: 0 }}
+                        >
+                          ← Select List
+                        </button>
+                      )}
                     </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="e.g. Cutting / Stitching / Line 1"
-                      value={receiverDept}
-                      onChange={(e) => setReceiverDept(e.target.value)}
-                      disabled={isSelectedDesignAlreadyIssued}
-                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
-                    />
+                    {isManualReceiverDept ? (
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Type department / line manually..."
+                        value={receiverDept}
+                        onChange={(e) => setReceiverDept(e.target.value)}
+                        disabled={isSelectedDesignAlreadyIssued}
+                        style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                        autoFocus
+                      />
+                    ) : (
+                      <select
+                        className="form-input"
+                        value={receiverDept || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__MANUAL__') {
+                            setReceiverDept('');
+                            setIsManualReceiverDept(true);
+                          } else {
+                            setReceiverDept(val);
+                          }
+                        }}
+                        disabled={isSelectedDesignAlreadyIssued}
+                        style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff', cursor: 'pointer' }}
+                      >
+                        <option value="">-- Select Department --</option>
+                        <option value="Stitching">Stitching</option>
+                        <option value="Packing">Packing</option>
+                        {receiverDept && !['Stitching', 'Packing'].includes(receiverDept) && (
+                          <option value={receiverDept}>{receiverDept}</option>
+                        )}
+                        <option value="__MANUAL__">+ Add Manually...</option>
+                      </select>
+                    )}
                   </div>
 
                   {/* Supervisor Name */}
@@ -3908,17 +4090,21 @@ export default function MaterialIssueView({
                                   </span>
                                 ) : (
                                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={isChecked}
-                                      onChange={(e) => {
-                                        const checked = e.target.checked;
-                                        setBomMappings(prev => prev.map((m, mIdx) => mIdx === idx ? { ...m, issued: checked } : m));
-                                      }}
-                                      style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#2563eb' }}
-                                      title={isChecked ? 'Uncheck to skip this item' : 'Check to include this item in issue'}
-                                    />
-                                    <span>{idx + 1}</span>
+                                    {Boolean(item.materialId) && (
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          setBomMappings(prev => prev.map((m, mIdx) => mIdx === idx ? { ...m, issued: checked } : m));
+                                        }}
+                                        style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: '#2563eb' }}
+                                        title={isChecked ? 'Uncheck to skip this item' : 'Check to include this item in issue'}
+                                      />
+                                    )}
+                                    <span title={!item.materialId ? 'Choose an inventory material first to enable selection' : undefined}>
+                                      {idx + 1}
+                                    </span>
                                   </div>
                                 )}
                               </td>
@@ -4454,7 +4640,7 @@ export default function MaterialIssueView({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <ShoppingCart size={20} style={{ color: '#2563eb' }} />
                         <strong style={{ fontSize: '15px' }}>
-                          Ready to Issue: {computedItems.filter(i => i.issued && !i.alreadyIssued).length} / {computedItems.filter(i => !i.alreadyIssued).length} Components Selected
+                          Ready to Issue: {computedItems.filter(i => i.issued && !i.alreadyIssued && Boolean(i.materialId)).length} / {computedItems.filter(i => !i.alreadyIssued).length} Components Selected
                         </strong>
                         {computedItems.filter(i => i.alreadyIssued).length > 0 && (
                           <span style={{
@@ -4469,41 +4655,50 @@ export default function MaterialIssueView({
                             ✓ {computedItems.filter(i => i.alreadyIssued).length} Already DONE
                           </span>
                         )}
-                        {computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length > 0 && (
-                          <span style={{ fontSize: '12px', color: '#b45309', fontWeight: '600' }}>
-                            ({computedItems.filter(i => i.issued && !i.alreadyIssued && !i.materialId).length} unmapped)
-                          </span>
-                        )}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
                         Production batch of <strong>{pieces} garment pieces</strong> &bull; Issuer: <strong>{personName || 'Store'}</strong> &bull; Receiver: <strong>{receiverName || 'Not Assigned'}</strong> &bull; Dept: <strong>{receiverDept || 'Cutting'}</strong>{supervisorName ? <> &bull; Supervisor: <strong>{supervisorName}</strong></> : ''}{remarks ? <> &bull; Remarks: <strong>{remarks}</strong></> : ''}
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => handleSubmit(e)}
-                      className="btn"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '12px 24px',
-                        fontWeight: '800',
-                        fontSize: '14px',
+                    {computedItems.filter(i => i.issued && !i.alreadyIssued && Boolean(i.materialId)).length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(e) => handleSubmit(e)}
+                        className="btn"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '12px 24px',
+                          fontWeight: '800',
+                          fontSize: '14px',
+                          borderRadius: '8px',
+                          cursor: (hasShortage || isSelectedDesignAlreadyIssued) ? 'not-allowed' : 'pointer',
+                          border: 'none',
+                          backgroundColor: (hasShortage || isSelectedDesignAlreadyIssued) ? '#94a3b8' : '#2563eb',
+                          color: '#ffffff',
+                          boxShadow: (hasShortage || isSelectedDesignAlreadyIssued) ? 'none' : '0 4px 14px rgba(37, 99, 235, 0.35)',
+                          transition: 'background-color 0.2s, transform 0.1s'
+                        }}
+                        disabled={hasShortage || isSelectedDesignAlreadyIssued}
+                      >
+                        <Send size={17} />
+                        <span>Issue Materials for Batch ({pieces} Pcs)</span>
+                      </button>
+                    ) : (
+                      <div style={{
+                        padding: '10px 16px',
                         borderRadius: '8px',
-                        cursor: (hasShortage || isSelectedDesignAlreadyIssued) ? 'not-allowed' : 'pointer',
-                        border: 'none',
-                        backgroundColor: (hasShortage || isSelectedDesignAlreadyIssued) ? '#94a3b8' : '#2563eb',
-                        color: '#ffffff',
-                        boxShadow: (hasShortage || isSelectedDesignAlreadyIssued) ? 'none' : '0 4px 14px rgba(37, 99, 235, 0.35)',
-                        transition: 'background-color 0.2s, transform 0.1s'
-                      }}
-                      disabled={hasShortage || isSelectedDesignAlreadyIssued}
-                    >
-                      <Send size={17} />
-                      <span>Issue Materials for Batch ({pieces} Pcs)</span>
-                    </button>
+                        backgroundColor: '#fef3c7',
+                        border: '1px solid #fde68a',
+                        color: '#92400e',
+                        fontSize: '12.5px',
+                        fontWeight: '700'
+                      }}>
+                        ⚠️ First choose &amp; map an inventory material to issue
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
