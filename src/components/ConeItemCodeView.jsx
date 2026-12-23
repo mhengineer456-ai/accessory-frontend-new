@@ -12,7 +12,7 @@ import { getBackendUrl } from '../utils/api';
 const getLocalStorageItem = (key, fallback) => {
   try {
     const data = localStorage.getItem(key);
-    return data ? JSON.parse(data) : fallback;
+    return data ? JSON.parse(data) : fallback
   } catch (_) {
     return fallback;
   }

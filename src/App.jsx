@@ -3185,47 +3185,114 @@ export default function App() {
                 )}
               </button>
 
-              {showNotificationsDropdown && (
+              {showNotificationsDropdown && (() => {
+                const pendingVerifications = approvalRequests.filter(req =>
+                  req.type === 'design_verification' &&
+                  req.status === 'pending' &&
+                  !dismissedNotifications.includes(req.id)
+                );
+                return (
                 <div
-                  className="panel"
                   style={{
                     position: 'absolute',
-                    top: '46px',
+                    top: '48px',
                     right: 0,
-                    width: '320px',
-                    maxHeight: '360px',
-                    overflowY: 'auto',
+                    width: '360px',
+                    maxWidth: 'calc(100vw - 24px)',
+                    borderRadius: '14px',
+                    overflow: 'hidden',
                     zIndex: 1000,
-                    boxShadow: 'var(--shadow-lg)',
-                    border: '1.5px solid var(--border-color)',
-                    padding: '12px',
-                    backgroundColor: 'var(--bg-primary)'
+                    boxShadow: '0 20px 48px rgba(15, 23, 42, 0.22)',
+                    border: '1.5px solid #bfdbfe',
+                    backgroundColor: '#ffffff'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                    <span style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)' }}>Notifications</span>
-                    <button
-                      style={{ fontSize: '11px', color: 'var(--accent-color)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600' }}
-                      onClick={() => setShowNotificationsDropdown(false)}
-                    >
-                      Close
-                    </button>
+                  {/* Deep Navy Header */}
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '12px 16px',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                    color: '#ffffff'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontWeight: '800', fontSize: '13.5px', letterSpacing: '0.01em' }}>
+                        🔔 Notifications
+                      </span>
+                      {pendingVerifications.length > 0 && (
+                        <span style={{
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          fontSize: '11px',
+                          fontWeight: '800',
+                          backgroundColor: '#ef4444',
+                          color: '#ffffff'
+                        }}>
+                          {pendingVerifications.length}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {pendingVerifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDismissedNotifications(prev => [...new Set([...prev, ...pendingVerifications.map(r => r.id)])])}
+                          style={{
+                            fontSize: '11px',
+                            color: '#bfdbfe',
+                            background: 'rgba(255,255,255,0.1)',
+                            border: '1px solid rgba(255,255,255,0.2)',
+                            borderRadius: '6px',
+                            padding: '3px 8px',
+                            cursor: 'pointer',
+                            fontWeight: '700'
+                          }}
+                        >
+                          Clear All
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowNotificationsDropdown(false)}
+                        style={{
+                          fontSize: '11px',
+                          color: '#ffffff',
+                          background: 'rgba(255,255,255,0.15)',
+                          border: '1px solid rgba(255,255,255,0.25)',
+                          borderRadius: '6px',
+                          padding: '3px 9px',
+                          cursor: 'pointer',
+                          fontWeight: '700'
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
                   </div>
 
-                  {(() => {
-                    const pendingVerifications = approvalRequests.filter(req =>
-                      req.type === 'design_verification' &&
-                      req.status === 'pending' &&
-                      !dismissedNotifications.includes(req.id)
-                    );
-                    if (pendingVerifications.length === 0) {
-                      return (
-                        <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                          No pending design verifications.
-                        </div>
-                      );
-                    }
-                    return (
+                  {/* Notification List */}
+                  <div style={{
+                    maxHeight: '340px',
+                    overflowY: 'auto',
+                    padding: '10px',
+                    backgroundColor: '#f8fafc'
+                  }}>
+                    {pendingVerifications.length === 0 ? (
+                      <div style={{
+                        padding: '28px 16px',
+                        textAlign: 'center',
+                        color: '#64748b',
+                        fontSize: '12.5px',
+                        backgroundColor: '#ffffff',
+                        borderRadius: '10px',
+                        border: '1px solid #e2e8f0'
+                      }}>
+                        <div style={{ fontSize: '22px', marginBottom: '6px' }}>✓</div>
+                        <div style={{ fontWeight: '700', color: '#1e3a8a' }}>All caught up</div>
+                        <div style={{ fontSize: '11.5px', marginTop: '2px' }}>No pending design verifications.</div>
+                      </div>
+                    ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {pendingVerifications.map(req => (
                           <div
@@ -3237,15 +3304,70 @@ export default function App() {
                               setShowNotificationsDropdown(false);
                             }}
                             style={{
-                              padding: '8px 10px',
-                              borderRadius: 'var(--border-radius-sm)',
-                              backgroundColor: 'var(--bg-secondary)',
-                              borderLeft: '3.5px solid var(--accent-color)',
+                              padding: '10px 12px',
+                              borderRadius: '10px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid #dbeafe',
+                              boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
                               cursor: currentUser.role === 'Admin' ? 'pointer' : 'default',
                               textAlign: 'left',
-                              position: 'relative'
+                              position: 'relative',
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '10px',
+                              transition: 'border-color 0.15s ease'
                             }}
                           >
+                            <div style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '10px',
+                              backgroundColor: '#eff6ff',
+                              border: '1px solid #bfdbfe',
+                              color: '#1e3a8a',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: '800',
+                              fontSize: '13px',
+                              flexShrink: 0,
+                              marginTop: '1px'
+                            }}>
+                              {String(req.requesterName || 'A').charAt(0).toUpperCase()}
+                            </div>
+
+                            <div style={{ flex: 1, minWidth: 0, paddingRight: '20px' }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a', lineHeight: '1.3' }}>
+                                {req.requesterName} created a design
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '11.5px', color: '#475569' }}>
+                                  Verify design
+                                </span>
+                                <span style={{
+                                  fontSize: '11px',
+                                  fontWeight: '800',
+                                  padding: '1px 7px',
+                                  borderRadius: '999px',
+                                  backgroundColor: '#eff6ff',
+                                  color: '#1d4ed8',
+                                  border: '1px solid #bfdbfe'
+                                }}>
+                                  Lot #{req.lotId}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px' }}>
+                                <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>
+                                  🕒 {req.date}
+                                </span>
+                                {currentUser.role === 'Admin' && (
+                                  <span style={{ fontSize: '10.5px', color: '#2563eb', fontWeight: '700' }}>
+                                    Review →
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
                             <button
                               type="button"
                               onClick={(e) => {
@@ -3256,37 +3378,29 @@ export default function App() {
                                 position: 'absolute',
                                 top: '8px',
                                 right: '8px',
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--text-muted)',
+                                background: '#f1f5f9',
+                                border: '1px solid #e2e8f0',
+                                color: '#64748b',
                                 cursor: 'pointer',
-                                padding: '2px',
+                                width: '20px',
+                                height: '20px',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                borderRadius: '50%',
-                                transition: 'background-color 0.2s'
+                                borderRadius: '50%'
                               }}
                               title="Dismiss notification"
                             >
-                              <X size={12} />
+                              <X size={11} />
                             </button>
-                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main)', paddingRight: '20px' }}>
-                              {req.requesterName} created a design
-                            </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', paddingRight: '20px' }}>
-                              Please verify design Lot No: {req.lotId}
-                            </div>
-                            <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '4px', textAlign: 'right' }}>
-                              {req.date}
-                            </div>
                           </div>
                         ))}
                       </div>
-                    );
-                  })()}
+                    )}
+                  </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             <div className="user-profile">
