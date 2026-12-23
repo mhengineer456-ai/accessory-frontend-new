@@ -1143,6 +1143,10 @@ export default function MaterialIssueView({
   const [selectedDesignId, setSelectedDesignId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showLogs, setShowLogs] = useState(false);
+  const [logDateFrom, setLogDateFrom] = useState('');
+  const [logDateTo, setLogDateTo] = useState('');
+  const [logSortOrder, setLogSortOrder] = useState('newest');
+  const [logQuickDate, setLogQuickDate] = useState('all');
   const [showCalcGuide, setShowCalcGuide] = useState(false);
   const [showRgpModal, setShowRgpModal] = useState(false);
   const [rgpVendorId, setRgpVendorId] = useState('');
@@ -1997,7 +2001,7 @@ export default function MaterialIssueView({
               bom: updatedBom,
               actorName: pName || currentUser?.name || 'Store'
             })
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
 
@@ -4727,1669 +4731,432 @@ export default function MaterialIssueView({
           </div>
 
           {showLogs && (
-            <div className="panel issue-logs-panel animate-scale" style={{ marginTop: '24px' }}>
-              {/* Header & Tabs */}
-              <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <h3 className="panel-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <ClipboardList size={20} className="text-accent" />
-                    <span>Material Issue &amp; Re-issue Audit Reports</span>
-                  </h3>
-
-                  {/* View mode toggle tabs */}
-                  <div style={{
-                    display: 'inline-flex',
-                    backgroundColor: 'var(--bg-secondary)',
-                    padding: '3px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
-                    marginLeft: '8px'
-                  }}>
-                    <button
-                      type="button"
-                      onClick={() => setAuditTab('combined_audit')}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: auditTab === 'combined_audit' ? 'var(--accent-color)' : 'transparent',
-                        color: auditTab === 'combined_audit' ? '#ffffff' : 'var(--text-main)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <Layers size={13} />
-                      <span>Combined Audit (1st Time & Extra)</span>
-                      <span style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        backgroundColor: auditTab === 'combined_audit' ? 'rgba(255,255,255,0.25)' : 'var(--bg-primary)',
-                        color: auditTab === 'combined_audit' ? '#ffffff' : 'var(--text-muted)'
-                      }}>
-                        {lotAuditSummary.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAuditTab('by_lot')}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: auditTab === 'by_lot' ? 'var(--accent-color)' : 'transparent',
-                        color: auditTab === 'by_lot' ? '#ffffff' : 'var(--text-main)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <BarChart3 size={13} />
-                      <span>By-Lot Summary</span>
-                      <span style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        backgroundColor: auditTab === 'by_lot' ? 'rgba(255,255,255,0.25)' : 'var(--bg-primary)',
-                        color: auditTab === 'by_lot' ? '#ffffff' : 'var(--text-muted)'
-                      }}>
-                        {lotAuditSummary.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAuditTab('person_wise')}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: auditTab === 'person_wise' ? 'var(--accent-color)' : 'transparent',
-                        color: auditTab === 'person_wise' ? '#ffffff' : 'var(--text-main)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <User size={13} />
-                      <span>Person-Wise (Issuer)</span>
-                      <span style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        backgroundColor: auditTab === 'person_wise' ? 'rgba(255,255,255,0.25)' : 'var(--bg-primary)',
-                        color: auditTab === 'person_wise' ? '#ffffff' : 'var(--text-muted)'
-                      }}>
-                        {personAuditSummary.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAuditTab('receiver_wise')}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: auditTab === 'receiver_wise' ? 'var(--accent-color)' : 'transparent',
-                        color: auditTab === 'receiver_wise' ? '#ffffff' : 'var(--text-main)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <Users size={13} />
-                      <span>Name-Wise (Receiver)</span>
-                      <span style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        backgroundColor: auditTab === 'receiver_wise' ? 'rgba(255,255,255,0.25)' : 'var(--bg-primary)',
-                        color: auditTab === 'receiver_wise' ? '#ffffff' : 'var(--text-muted)'
-                      }}>
-                        {receiverAuditSummary.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAuditTab('all_logs')}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: auditTab === 'all_logs' ? 'var(--accent-color)' : 'transparent',
-                        color: auditTab === 'all_logs' ? '#ffffff' : 'var(--text-main)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <History size={13} />
-                      <span>All Transaction Slips</span>
-                      <span style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        backgroundColor: auditTab === 'all_logs' ? 'rgba(255,255,255,0.25)' : 'var(--bg-primary)',
-                        color: auditTab === 'all_logs' ? '#ffffff' : 'var(--text-muted)'
-                      }}>
-                        {issueLogs.length}
-                      </span>
-                    </button>
-                  </div>
+            <div className="panel issue-logs-panel animate-scale" style={{ marginTop: '24px', borderRadius: '14px', border: '1.5px solid #cbd5e1', overflow: 'hidden', background: '#ffffff', boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)' }}>
+              {/* Clean Header Bar */}
+              <div style={{
+                padding: '14px 18px',
+                background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <ClipboardList size={18} />
+                  <span style={{ fontSize: '15px', fontWeight: '800' }}>Material Issue Transactions</span>
+                  <span style={{ padding: '2px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.18)', fontSize: '11.5px', fontWeight: '700' }}>
+                    {filteredLogs.length} Slips
+                  </span>
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {auditTab === 'combined_audit' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allExpanded = filteredLotAudits.length > 0 && filteredLotAudits.every(l => !!expandedAuditLots[l.lotId]);
-                        if (allExpanded) {
-                          setExpandedAuditLots({});
-                        } else {
-                          const nextMap = {};
-                          filteredLotAudits.forEach(l => { nextMap[l.lotId] = true; });
-                          setExpandedAuditLots(nextMap);
-                        }
-                      }}
-                      className="btn btn-secondary btn-sm"
-                      style={{ display: 'flex', alignItems: 'center', gap: '5px', height: '32px', padding: '0 10px', fontSize: '12px', fontWeight: '700', whiteSpace: 'nowrap' }}
-                      title="Expand or collapse all lot audit cards"
-                    >
-                      <ChevronDown
-                        size={14}
-                        style={{
-                          transform: (filteredLotAudits.length > 0 && filteredLotAudits.every(l => !!expandedAuditLots[l.lotId])) ? 'rotate(180deg)' : 'none',
-                          transition: 'transform 0.2s'
-                        }}
-                      />
-                      <span>
-                        {(filteredLotAudits.length > 0 && filteredLotAudits.every(l => !!expandedAuditLots[l.lotId])) ? 'Collapse All' : 'Expand All'}
-                      </span>
-                    </button>
-                  )}
-
-                  {auditTab === 'person_wise' && (
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <select
-                        className="form-select"
-                        style={{ height: '32px', fontSize: '12px', padding: '0 8px', borderRadius: '6px' }}
-                        value={personFilter}
-                        onChange={(e) => setPersonFilter(e.target.value)}
-                      >
-                        <option value="all">👤 All Issuers ({personAuditSummary.length})</option>
-                        {personAuditSummary.map((p, idx) => (
-                          <option key={idx} value={p.personName}>{p.personName} ({p.totalTransactions} slips)</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={handleDownloadAllPersonsReportPdf}
-                        style={{ display: 'flex', alignItems: 'center', gap: '5px', height: '32px', padding: '0 10px', fontSize: '12px', fontWeight: '700', whiteSpace: 'nowrap', color: '#1e40af', backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }}
-                        title="Download Consolidated Person-Wise PDF Report"
-                      >
-                        <Download size={13} />
-                        <span>Master PDF</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {auditTab === 'receiver_wise' && (
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <select
-                        className="form-select"
-                        style={{ height: '32px', fontSize: '12px', padding: '0 8px', borderRadius: '6px' }}
-                        value={receiverFilter}
-                        onChange={(e) => setReceiverFilter(e.target.value)}
-                      >
-                        <option value="all">🏷️ All Receivers ({receiverAuditSummary.length})</option>
-                        {receiverAuditSummary.map((r, idx) => (
-                          <option key={idx} value={r.receiverName}>{r.receiverName} ({r.totalTransactions} slips)</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={handleDownloadAllReceiversReportPdf}
-                        style={{ display: 'flex', alignItems: 'center', gap: '5px', height: '32px', padding: '0 10px', fontSize: '12px', fontWeight: '700', whiteSpace: 'nowrap', color: '#0f766e', backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }}
-                        title="Download Consolidated Name-Wise Receiver PDF Report"
-                      >
-                        <Download size={13} />
-                        <span>Master PDF</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {auditTab === 'all_logs' && (
-                    <div style={{
-                      display: 'inline-flex',
-                      backgroundColor: 'var(--bg-secondary, #f1f5f9)',
-                      padding: '2px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border-color, #cbd5e1)'
-                    }}>
-                      <button
-                        type="button"
-                        onClick={() => setLogsCategoryFilter('all')}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '11px',
-                          fontWeight: '700',
-                          borderRadius: '4px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          background: logsCategoryFilter === 'all' ? '#0f172a' : 'transparent',
-                          color: logsCategoryFilter === 'all' ? '#ffffff' : '#64748b'
-                        }}
-                      >
-                        All ({issueLogs.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLogsCategoryFilter('with_bom')}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '11px',
-                          fontWeight: '700',
-                          borderRadius: '4px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          background: logsCategoryFilter === 'with_bom' ? '#2563eb' : 'transparent',
-                          color: logsCategoryFilter === 'with_bom' ? '#ffffff' : '#64748b'
-                        }}
-                      >
-                        With BOM ({issueLogs.filter(l => !l.isReissue && !l.isWithoutBom && !String(l.id || '').toUpperCase().startsWith('EMI') && !String(l.id || '').toUpperCase().startsWith('WO-MI') && !String(l.id || '').toUpperCase().startsWith('BILL-MI')).length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLogsCategoryFilter('without_bom')}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '11px',
-                          fontWeight: '700',
-                          borderRadius: '4px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          background: logsCategoryFilter === 'without_bom' ? '#ea580c' : 'transparent',
-                          color: logsCategoryFilter === 'without_bom' ? '#ffffff' : '#64748b'
-                        }}
-                      >
-                        Without BOM ({issueLogs.filter(l => l.isWithoutBom || String(l.id || '').toUpperCase().startsWith('WO-MI') || String(l.id || '').toUpperCase().startsWith('BILL-MI')).length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLogsCategoryFilter('extra')}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '11px',
-                          fontWeight: '700',
-                          borderRadius: '4px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          background: logsCategoryFilter === 'extra' ? '#059669' : 'transparent',
-                          color: logsCategoryFilter === 'extra' ? '#ffffff' : '#64748b'
-                        }}
-                      >
-                        Extra Material ({issueLogs.filter(l => l.isReissue || String(l.id || '').toUpperCase().startsWith('EMI') || String(l.id || '').toUpperCase().startsWith('RI')).length})
-                      </button>
-                    </div>
-                  )}
-
-                  <div style={{ position: 'relative', width: '230px' }}>
-                    <input
-                      type="text"
-                      className="form-input"
-                      style={{ height: '32px', fontSize: '13px', paddingLeft: '12px' }}
-                      placeholder={
-                        auditTab === 'all_logs' ? "🔍 Search logs..." :
-                          auditTab === 'person_wise' ? "🔍 Search person, lot, material..." :
-                            auditTab === 'receiver_wise' ? "🔍 Search receiver, dept, lot..." :
-                              "🔍 Search lot, garment, material..."
-                      }
-                      value={logSearchQuery}
-                      onChange={(e) => setLogSearchQuery(e.target.value)}
-                    />
-                  </div>
-                  {auditTab === 'all_logs' && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handlePrintAllLogs}
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '32px', padding: '0 12px' }}
-                      title="Print Overall Filtered Transaction Logs"
-                      disabled={filteredLogs.length === 0}
-                    >
-                      <Printer size={14} />
-                      <span>Print Logs</span>
-                    </button>
-                  )}
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    placeholder="🔍 Search challan, lot, material, person..."
+                    value={logSearchQuery}
+                    onChange={(e) => setLogSearchQuery(e.target.value)}
+                    style={{
+                      height: '34px',
+                      width: '260px',
+                      padding: '0 12px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      background: 'rgba(255,255,255,0.96)',
+                      color: '#0f172a',
+                      fontSize: '12.5px',
+                      outline: 'none'
+                    }}
+                  />
+                  <select
+                    value={logsCategoryFilter}
+                    onChange={(e) => setLogsCategoryFilter(e.target.value)}
+                    style={{
+                      height: '34px',
+                      padding: '0 10px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      background: 'rgba(255,255,255,0.96)',
+                      color: '#0f172a',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="all">All Types</option>
+                    <option value="with_bom">With BOM</option>
+                    <option value="without_bom">Without BOM</option>
+                    <option value="extra">Extra / Re-Issue</option>
+                  </select>
                 </div>
               </div>
 
-              {/* TAB 1: Combined Audit Report (1st Time vs Extra Material Issue Matrix) */}
-              {auditTab === 'combined_audit' && (
-                <div>
-                  {/* Aggregate KPI Strip */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '12px',
-                    padding: '14px 16px',
-                    backgroundColor: 'var(--bg-primary)',
-                    borderBottom: '1px solid var(--border-color)'
-                  }}>
-                    <div style={{ padding: '10px 14px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Lots with Material Audit</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                        {lotAuditSummary.length} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>Production Lots</span>
-                      </div>
-                    </div>
+              {/* Date Filter & Sort Toolbar */}
+              {(() => {
+                const parseLogDateMs = (log) => {
+                  const candidates = [log?.date, log?.createdAt, log?.timestamp, log?.issueDate];
+                  for (const raw of candidates) {
+                    if (!raw) continue;
+                    if (typeof raw === 'number' && !isNaN(raw)) return raw;
+                    const s = String(raw).trim();
+                    if (!s) continue;
+                    // DD/MM/YYYY or DD-MM-YYYY with optional HH:mm(:ss)
+                    const dmy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+                    if (dmy) {
+                      const [, dd, mm, yyyy, hh = '0', mi = '0', ss = '0'] = dmy;
+                      const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss));
+                      if (!isNaN(d.getTime())) return d.getTime();
+                    }
+                    // YYYY-MM-DD with optional time
+                    const ymd = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+                    if (ymd) {
+                      const [, yyyy, mm, dd, hh = '0', mi = '0', ss = '0'] = ymd;
+                      const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss));
+                      if (!isNaN(d.getTime())) return d.getTime();
+                    }
+                    const fallback = Date.parse(s);
+                    if (!isNaN(fallback)) return fallback;
+                  }
+                  return 0;
+                };
 
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(37, 99, 235, 0.08)', borderRadius: '6px', border: '1px solid rgba(37, 99, 235, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#2563eb', fontWeight: '700', textTransform: 'uppercase' }}>1st Time Issue Volume</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#1d4ed8', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.initialPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>pieces</span>
-                      </div>
-                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.initialLogs.length, 0)} initial voucher slips
-                      </div>
-                    </div>
+                const toYMD = (d) => {
+                  const y = d.getFullYear();
+                  const m = String(d.getMonth() + 1).padStart(2, '0');
+                  const day = String(d.getDate()).padStart(2, '0');
+                  return `${y}-${m}-${day}`;
+                };
 
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(239, 68, 68, 0.08)', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: '700', textTransform: 'uppercase' }}>Extra Material Volume</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#b91c1c', marginTop: '2px' }}>
-                        +{lotAuditSummary.reduce((sum, l) => sum + l.reissuePieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>pieces</span>
-                      </div>
-                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.reissueLogs.length, 0)} extra requisition slips
-                      </div>
-                    </div>
+                const applyQuickDate = (mode) => {
+                  setLogQuickDate(mode);
+                  if (mode === 'all') {
+                    setLogDateFrom('');
+                    setLogDateTo('');
+                    return;
+                  }
+                  const now = new Date();
+                  const todayStr = toYMD(now);
+                  if (mode === 'today') {
+                    setLogDateFrom(todayStr);
+                    setLogDateTo(todayStr);
+                  } else if (mode === '7d') {
+                    const past = new Date(now);
+                    past.setDate(past.getDate() - 6);
+                    setLogDateFrom(toYMD(past));
+                    setLogDateTo(todayStr);
+                  } else if (mode === '30d') {
+                    const past = new Date(now);
+                    past.setDate(past.getDate() - 29);
+                    setLogDateFrom(toYMD(past));
+                    setLogDateTo(todayStr);
+                  }
+                };
 
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(99, 102, 241, 0.08)', borderRadius: '6px', border: '1px solid rgba(99, 102, 241, 0.25)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase' }}>Total Combined Dispatched</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.totalPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>total pieces</span>
-                      </div>
-                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        Cumulative verified production
-                      </div>
-                    </div>
-                  </div>
+                const fromMs = logDateFrom ? new Date(`${logDateFrom}T00:00:00`).getTime() : null;
+                const toMs = logDateTo ? new Date(`${logDateTo}T23:59:59.999`).getTime() : null;
 
-                  {/* Combined Matrix Lot Cards List */}
-                  <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {filteredLotAudits.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                        {lotAuditSummary.length === 0 ? 'No material transactions recorded yet.' : 'No matching audit records found.'}
-                      </div>
-                    ) : (
-                      filteredLotAudits.map((lotAudit) => {
-                        const materialsList = Object.values(lotAudit.materialsSummary || {});
-                        const hasReissues = lotAudit.reissuePieces > 0 || lotAudit.reissueLogs.length > 0;
-                        const isExpanded = !!expandedAuditLots[lotAudit.lotId]; // Default collapsed: only show full detail when user clicks Expand
+                const displayedLogs = filteredLogs
+                  .map((log, origIdx) => ({ log, ts: parseLogDateMs(log), origIdx }))
+                  .filter(({ ts }) => {
+                    if (fromMs !== null && ts > 0 && ts < fromMs) return false;
+                    if (toMs !== null && ts > 0 && ts > toMs) return false;
+                    if ((fromMs !== null || toMs !== null) && ts === 0) return false;
+                    return true;
+                  })
+                  .sort((a, b) => {
+                    if (a.ts !== b.ts) {
+                      return logSortOrder === 'newest' ? b.ts - a.ts : a.ts - b.ts;
+                    }
+                    return logSortOrder === 'newest' ? a.origIdx - b.origIdx : b.origIdx - a.origIdx;
+                  })
+                  .map(entry => entry.log);
 
-                        return (
-                          <div
-                            key={lotAudit.lotId}
+                const hasAnyFilter = Boolean(logSearchQuery || logsCategoryFilter !== 'all' || logDateFrom || logDateTo || logSortOrder !== 'newest');
+
+                return (
+                  <>
+                    <div style={{
+                      padding: '10px 18px',
+                      background: '#f1f5f9',
+                      borderBottom: '1px solid #cbd5e1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '11px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', marginRight: '4px' }}>
+                          Date Filter:
+                        </span>
+                        {[
+                          { id: 'all', label: 'All' },
+                          { id: 'today', label: 'Today' },
+                          { id: '7d', label: '7 Days' },
+                          { id: '30d', label: '30 Days' }
+                        ].map(pill => (
+                          <button
+                            key={pill.id}
+                            type="button"
+                            onClick={() => applyQuickDate(pill.id)}
                             style={{
-                              backgroundColor: 'var(--bg-primary)',
-                              border: '1px solid var(--border-color)',
-                              borderRadius: '8px',
-                              boxShadow: 'var(--shadow-xs)',
-                              overflow: 'hidden'
+                              padding: '4px 10px',
+                              borderRadius: '999px',
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              border: logQuickDate === pill.id ? '1px solid #1e3a8a' : '1px solid #cbd5e1',
+                              background: logQuickDate === pill.id ? '#1e3a8a' : '#ffffff',
+                              color: logQuickDate === pill.id ? '#ffffff' : '#334155',
+                              cursor: 'pointer'
                             }}
                           >
-                            {/* Lot Header Bar */}
-                            <div style={{
-                              padding: '12px 16px',
-                              backgroundColor: 'var(--bg-secondary)',
-                              borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              flexWrap: 'wrap',
-                              gap: '10px'
-                            }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <strong style={{ fontSize: '14px', color: 'var(--text-main)' }}>
-                                    {lotAudit.lotId && lotAudit.lotId !== 'N/A' ? `Lot ${lotAudit.lotId}` : 'General / No Lot'}
-                                  </strong>
-                                  {lotAudit.design?.lotNo2 && (
-                                    <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', backgroundColor: 'rgba(99, 102, 241, 0.12)', color: '#4f46e5', fontWeight: '700' }}>
-                                      {lotAudit.design.lotNo2}
-                                    </span>
-                                  )}
-                                </div>
-                                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                                  • {lotAudit.category} {lotAudit.brand && lotAudit.brand !== '—' && `(${lotAudit.brand})`}
-                                </span>
-                                <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '12px', backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5', fontWeight: '700' }}>
-                                  {materialsList.length} BOM Components
-                                </span>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                {/* Comparison Pills */}
-                                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '11.5px' }}>
-                                  <span style={{ padding: '3px 8px', borderRadius: '4px', backgroundColor: 'rgba(37, 99, 235, 0.1)', color: '#1d4ed8', fontWeight: '700' }}>
-                                    1st Time: {lotAudit.initialPieces.toLocaleString()} pcs
-                                  </span>
-                                  <span style={{ padding: '3px 8px', borderRadius: '4px', backgroundColor: hasReissues ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-primary)', color: hasReissues ? '#dc2626' : 'var(--text-muted)', fontWeight: '700' }}>
-                                    Extra: {hasReissues ? `+${lotAudit.reissuePieces.toLocaleString()} pcs` : '0 pcs'}
-                                  </span>
-                                  <span style={{ padding: '3px 8px', borderRadius: '4px', backgroundColor: 'rgba(99, 102, 241, 0.15)', color: '#4f46e5', fontWeight: '800' }}>
-                                    Combined: {lotAudit.totalPieces.toLocaleString()} pcs
-                                  </span>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => toggleAuditLotExpand(lotAudit.lotId)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}
-                                >
-                                  <ChevronDown size={13} style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                                  <span>{isExpanded ? 'Collapse' : 'Expand'}</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => setSelectedLotAuditDetail(lotAudit)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}
-                                  title="Open Full Audit Trail Modal"
-                                >
-                                  <Eye size={12} />
-                                  <span>Slips & Details</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-xs"
-                                  onClick={() => handlePrintLotAudit(lotAudit)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}
-                                  title="Print Formal Audit Slip"
-                                >
-                                  <Printer size={12} />
-                                  <span>Print Audit</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => handleDownloadLotAuditPdf(lotAudit)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}
-                                  title="Download Combined Audit PDF"
-                                >
-                                  <FileText size={12} />
-                                  <span>PDF</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* 3 Sequential Sections: 1st Time Issue -> Extra Issue -> Both Combined */}
-                            {isExpanded && (
-                              <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-
-                                {/* 1. FIRST-TIME ISSUE DETAILS (GOOD / INITIAL ALLOCATION) */}
-                                <div style={{ borderRadius: '6px', border: '1px solid #bfdbfe', overflow: 'hidden' }}>
-                                  <div style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    padding: '8px 12px',
-                                    backgroundColor: '#eff6ff',
-                                    borderBottom: '1px solid #bfdbfe',
-                                    fontSize: '11.5px',
-                                    fontWeight: '800',
-                                    color: '#1e40af'
-                                  }}>
-                                    <span>1. FIRST-TIME ISSUE DETAILS (GOOD / INITIAL ALLOCATION)</span>
-                                    <span style={{ fontSize: '11px', fontWeight: '700', backgroundColor: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: '10px' }}>
-                                      {lotAudit.initialPieces.toLocaleString()} Pcs • {lotAudit.initialLogs.length} Slip(s)
-                                    </span>
-                                  </div>
-                                  <div style={{ overflowX: 'auto' }}>
-                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
-                                      <thead>
-                                        <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                                          <th style={{ padding: '7px 10px', width: '30px' }}>#</th>
-                                          <th style={{ padding: '7px 10px', width: '110px' }}>Slip ID</th>
-                                          <th style={{ padding: '7px 10px', width: '130px' }}>Issue Date</th>
-                                          <th style={{ padding: '7px 10px', textAlign: 'right', width: '90px' }}>Pieces</th>
-                                          <th style={{ padding: '7px 10px', width: '150px' }}>Issuer &amp; Receiver</th>
-                                          <th style={{ padding: '7px 10px' }}>First-Time Dispatched Materials</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {lotAudit.initialLogs.length === 0 ? (
-                                          <tr>
-                                            <td colSpan="6" style={{ padding: '10px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                              No initial issue slip recorded for this lot.
-                                            </td>
-                                          </tr>
-                                        ) : (
-                                          lotAudit.initialLogs.map((l, lIdx) => (
-                                            <tr key={lIdx} style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: lIdx % 2 === 0 ? 'transparent' : 'rgba(0,0,0,0.015)' }}>
-                                              <td style={{ padding: '7px 10px', color: 'var(--text-muted)' }}>{lIdx + 1}</td>
-                                              <td style={{ padding: '7px 10px', fontWeight: '700', fontFamily: 'monospace', color: '#2563eb' }}>{l.id}</td>
-                                              <td style={{ padding: '7px 10px' }}>{l.date}</td>
-                                              <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>
-                                                {Number(l.volume || 0).toLocaleString()} pcs
-                                              </td>
-                                              <td style={{ padding: '7px 10px' }}>
-                                                {l.personName || 'Store'}{l.receiverName ? ` → ${l.receiverName}` : ''}
-                                              </td>
-                                              <td style={{ padding: '7px 10px' }}>
-                                                {(l.materials || []).map((m, mIdx) => (
-                                                  <span key={mIdx} style={{ marginRight: '8px', display: 'inline-block' }}>
-                                                    {m.bomItemName || m.name}: <strong style={{ color: 'var(--text-main)' }}>{m.qty} {m.unit || 'pcs'}</strong>{mIdx < l.materials.length - 1 ? ',' : ''}
-                                                  </span>
-                                                ))}
-                                              </td>
-                                            </tr>
-                                          ))
-                                        )}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </div>
-
-                                {/* 2. EXTRA MATERIAL ISSUE DETAILS (WASTAGE & RE-ISSUES) */}
-                                <div style={{
-                                  borderRadius: '6px',
-                                  border: `1px solid ${lotAudit.reissueLogs.length > 0 ? '#fecaca' : '#bbf7d0'}`,
-                                  overflow: 'hidden'
-                                }}>
-                                  <div style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    padding: '8px 12px',
-                                    backgroundColor: lotAudit.reissueLogs.length > 0 ? '#fef2f2' : '#f0fdf4',
-                                    borderBottom: `1px solid ${lotAudit.reissueLogs.length > 0 ? '#fecaca' : '#bbf7d0'}`,
-                                    fontSize: '11.5px',
-                                    fontWeight: '800',
-                                    color: lotAudit.reissueLogs.length > 0 ? '#991b1b' : '#166534'
-                                  }}>
-                                    <span>2. EXTRA MATERIAL ISSUE DETAILS (WASTAGE &amp; RE-ISSUES)</span>
-                                    <span style={{
-                                      fontSize: '11px',
-                                      fontWeight: '700',
-                                      backgroundColor: lotAudit.reissueLogs.length > 0 ? '#fee2e2' : '#dcfce7',
-                                      color: lotAudit.reissueLogs.length > 0 ? '#b91c1c' : '#15803d',
-                                      padding: '2px 8px',
-                                      borderRadius: '10px'
-                                    }}>
-                                      {lotAudit.reissueLogs.length > 0
-                                        ? `+${lotAudit.reissuePieces.toLocaleString()} Pcs • ${lotAudit.reissueLogs.length} Extra Slip(s)`
-                                        : '0 Extra Pcs • Zero Wastage'}
-                                    </span>
-                                  </div>
-                                  {lotAudit.reissueLogs.length === 0 ? (
-                                    <div style={{
-                                      padding: '12px 14px',
-                                      backgroundColor: '#f0fdf4',
-                                      color: '#166534',
-                                      fontSize: '12px',
-                                      fontWeight: '600',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '8px'
-                                    }}>
-                                      <CheckCircle size={16} style={{ color: '#16a34a' }} />
-                                      <span>Zero Extra Material Issued — Standard 1st-Time Issue (0% Extra Wastage). All production pieces completed within original initial dispatch.</span>
-                                    </div>
-                                  ) : (
-                                    <div style={{ overflowX: 'auto' }}>
-                                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
-                                        <thead>
-                                          <tr style={{ backgroundColor: '#fff5f5', borderBottom: '1px solid #fecaca', textAlign: 'left' }}>
-                                            <th style={{ padding: '7px 10px', width: '30px' }}>#</th>
-                                            <th style={{ padding: '7px 10px', width: '110px' }}>Extra Slip ID</th>
-                                            <th style={{ padding: '7px 10px', width: '130px' }}>Issue Date</th>
-                                            <th style={{ padding: '7px 10px', textAlign: 'right', width: '90px' }}>Extra Pcs</th>
-                                            <th style={{ padding: '7px 10px', width: '150px' }}>Reason / Cause</th>
-                                            <th style={{ padding: '7px 10px', width: '150px' }}>Issuer &amp; Receiver</th>
-                                            <th style={{ padding: '7px 10px' }}>Extra Dispatched Materials</th>
-                                            <th style={{ padding: '7px 10px', width: '60px', textAlign: 'center' }}>Slip</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {lotAudit.reissueLogs.map((rLog, rIdx) => (
-                                            <tr key={rIdx} style={{ borderBottom: '1px solid #fee2e2', backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(239, 68, 68, 0.02)' }}>
-                                              <td style={{ padding: '7px 10px', color: 'var(--text-muted)' }}>{rIdx + 1}</td>
-                                              <td style={{ padding: '7px 10px', fontWeight: '700', fontFamily: 'monospace', color: '#dc2626' }}>{rLog.id}</td>
-                                              <td style={{ padding: '7px 10px' }}>{rLog.date}</td>
-                                              <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: '700', color: '#b91c1c' }}>
-                                                +{Number(rLog.volume || 0).toLocaleString()} pcs
-                                              </td>
-                                              <td style={{ padding: '7px 10px', fontWeight: '600', color: '#7f1d1d' }}>
-                                                {rLog.materials && rLog.materials[0]?.reason ? rLog.materials[0].reason : 'Extra Material Requisition'}
-                                              </td>
-                                              <td style={{ padding: '7px 10px' }}>
-                                                {rLog.personName || 'Store'}{rLog.receiverName ? ` → ${rLog.receiverName}` : ''}
-                                              </td>
-                                              <td style={{ padding: '7px 10px' }}>
-                                                {(rLog.materials || []).map((m, mIdx) => (
-                                                  <span key={mIdx} style={{ marginRight: '8px', display: 'inline-block' }}>
-                                                    {m.bomItemName || m.name}: <strong style={{ color: '#b91c1c' }}>+{m.qty} {m.unit || 'pcs'}</strong>{mIdx < rLog.materials.length - 1 ? ',' : ''}
-                                                  </span>
-                                                ))}
-                                              </td>
-                                              <td style={{ padding: '7px 10px', textAlign: 'center' }}>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handlePrintSingleLog(rLog)}
-                                                  className="btn btn-secondary btn-xs"
-                                                  style={{ padding: '2px 6px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                                                  title="Reprint Slip"
-                                                >
-                                                  <Printer size={11} />
-                                                </button>
-                                              </td>
-                                            </tr>
-                                          ))}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  )}
-                                </div>
-
-                                {/* 3. BOTH DETAILS COMBINED (CONSOLIDATED SOURCING & DISPATCHED MATRIX) */}
-                                <div style={{ borderRadius: '6px', border: '1px solid #c7d2fe', overflow: 'hidden' }}>
-                                  <div style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    padding: '8px 12px',
-                                    backgroundColor: '#eef2ff',
-                                    borderBottom: '1px solid #c7d2fe',
-                                    fontSize: '11.5px',
-                                    fontWeight: '800',
-                                    color: '#3730a3'
-                                  }}>
-                                    <span>3. BOTH DETAILS COMBINED (CONSOLIDATED SOURCING &amp; DISPATCHED MATRIX)</span>
-                                    <span style={{ fontSize: '11px', fontWeight: '700', backgroundColor: '#e0e7ff', color: '#4338ca', padding: '2px 8px', borderRadius: '10px' }}>
-                                      Combined Total: {lotAudit.totalPieces.toLocaleString()} Pcs Net
-                                    </span>
-                                  </div>
-                                  <div style={{ overflowX: 'auto' }}>
-                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                                      <thead>
-                                        <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1.5px solid var(--border-color)', textAlign: 'left' }}>
-                                          <th style={{ padding: '8px 10px', width: '30px' }}>#</th>
-                                          <th style={{ padding: '8px 10px' }}>BOM Component</th>
-                                          <th style={{ padding: '8px 10px' }}>Mapped Material</th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'right', backgroundColor: 'rgba(37, 99, 235, 0.05)', color: '#1d4ed8' }}>
-                                            1st Time Issue Qty
-                                          </th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'right', backgroundColor: 'rgba(239, 68, 68, 0.05)', color: '#dc2626' }}>
-                                            Extra Issue Qty
-                                          </th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'right', color: 'var(--text-muted)' }}>
-                                            Returned Qty
-                                          </th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'right', backgroundColor: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5', fontWeight: '800' }}>
-                                            Combined Total Net
-                                          </th>
-                                          <th style={{ padding: '8px 10px', textAlign: 'center' }}>
-                                            Variance / Status
-                                          </th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {materialsList.length === 0 ? (
-                                          <tr>
-                                            <td colSpan={8} style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                              No material details recorded for this lot.
-                                            </td>
-                                          </tr>
-                                        ) : (
-                                          materialsList.map((m, mIdx) => {
-                                            const variancePercent = m.initialQty > 0 ? ((m.reissueQty / m.initialQty) * 100).toFixed(1) : (m.reissueQty > 0 ? '100.0' : '0.0');
-                                            const hasExtra = m.reissueQty > 0;
-
-                                            return (
-                                              <tr key={mIdx} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.15s' }}>
-                                                <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>{mIdx + 1}</td>
-                                                <td style={{ padding: '8px 10px', fontWeight: '700', color: 'var(--text-main)' }}>
-                                                  {m.bomItemName}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', color: 'var(--text-main)' }}>
-                                                  {m.materialName}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#1d4ed8', backgroundColor: 'rgba(37, 99, 235, 0.02)' }}>
-                                                  {m.initialQty > 0 ? `${Number(m.initialQty.toFixed(2))} ${m.unit}` : '—'}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: hasExtra ? '#dc2626' : 'var(--text-muted)', backgroundColor: 'rgba(239, 68, 68, 0.02)' }}>
-                                                  {hasExtra ? (
-                                                    <span style={{ padding: '2px 6px', borderRadius: '4px', backgroundColor: 'rgba(239, 68, 68, 0.1)' }}>
-                                                      +{Number(m.reissueQty.toFixed(2))} {m.unit}
-                                                    </span>
-                                                  ) : (
-                                                    '0'
-                                                  )}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right', color: m.returnedQty > 0 ? '#059669' : 'var(--text-muted)' }}>
-                                                  {m.returnedQty > 0 ? `-${Number(m.returnedQty.toFixed(2))} ${m.unit}` : '0'}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5', backgroundColor: 'rgba(99, 102, 241, 0.05)' }}>
-                                                  {Number(m.totalIssuedQty.toFixed(2))} {m.unit}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                                                  {hasExtra ? (
-                                                    <span style={{ fontSize: '10.5px', fontWeight: '700', padding: '1px 6px', borderRadius: '10px', backgroundColor: 'rgba(239, 68, 68, 0.12)', color: '#dc2626' }}>
-                                                      +{variancePercent}% Extra
-                                                    </span>
-                                                  ) : (
-                                                    <span style={{ fontSize: '10.5px', color: '#059669', fontWeight: '600' }}>
-                                                      Standard 1st Issue
-                                                    </span>
-                                                  )}
-                                                </td>
-                                              </tr>
-                                            );
-                                          })
-                                        )}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </div>
-
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 1: By-Lot Audit Report */}
-              {auditTab === 'by_lot' && (
-                <div>
-                  {/* Aggregate KPI Strip */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '12px',
-                    padding: '14px 16px',
-                    backgroundColor: 'var(--bg-primary)',
-                    borderBottom: '1px solid var(--border-color)'
-                  }}>
-                    <div style={{ padding: '10px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Lots Audited</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                        {lotAuditSummary.length} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>Production Lots</span>
+                            {pill.label}
+                          </button>
+                        ))}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginLeft: '6px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>From</span>
+                          <input
+                            type="date"
+                            value={logDateFrom}
+                            onChange={(e) => { setLogDateFrom(e.target.value); setLogQuickDate('custom'); }}
+                            style={{ height: '30px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '11.5px', background: '#ffffff', color: '#0f172a' }}
+                          />
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>To</span>
+                          <input
+                            type="date"
+                            value={logDateTo}
+                            onChange={(e) => { setLogDateTo(e.target.value); setLogQuickDate('custom'); }}
+                            style={{ height: '30px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '11.5px', background: '#ffffff', color: '#0f172a' }}
+                          />
+                        </div>
                       </div>
-                    </div>
 
-                    <div style={{ padding: '10px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Initial Issues Volume</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.initialPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>pieces</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Re-issue Volume (Wastage)</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--warning)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.reissuePieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>pieces</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px', backgroundColor: 'rgba(99, 102, 241, 0.08)', borderRadius: '6px', border: '1px solid rgba(99, 102, 241, 0.25)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase' }}>Total Pieces Audited</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>
-                        {lotAuditSummary.reduce((sum, l) => sum + l.totalPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>total pieces</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* By-Lot Audit Table */}
-                  <div className="custom-table-container">
-                    <table className="custom-table">
-                      <thead>
-                        <tr>
-                          <th>Lot Number</th>
-                          <th>Garment Category &amp; Brand</th>
-                          <th style={{ textAlign: 'center' }}>Initial Issue (Pcs)</th>
-                          <th style={{ textAlign: 'center' }}>Re-issue (Pcs)</th>
-                          <th style={{ textAlign: 'center', backgroundColor: 'rgba(99, 102, 241, 0.08)' }}>Total Pieces Issued</th>
-                          <th>Audit Trail History</th>
-                          <th className="print-hide" style={{ textAlign: 'center', minWidth: '160px' }}>Audit Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredLotAudits.length === 0 ? (
-                          <tr>
-                            <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '28px' }}>
-                              {lotAuditSummary.length === 0
-                                ? 'No material issue transactions recorded yet.'
-                                : 'No matching lot audit records found.'}
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredLotAudits.map((lotAudit) => {
-                            const hasReissues = lotAudit.reissuePieces > 0 || lotAudit.reissueLogs.length > 0;
-                            const hasReturns = lotAudit.returnLogs.length > 0;
-
-                            return (
-                              <React.Fragment key={lotAudit.lotId}>
-                                <tr>
-                                  <td>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      <strong style={{ fontSize: '13px' }}>
-                                        {lotAudit.lotId && lotAudit.lotId !== 'N/A' ? `Lot ${lotAudit.lotId}` : 'General / No Lot'}
-                                      </strong>
-                                    </div>
-                                  </td>
-                                  <td>
-                                    <div>
-                                      <strong style={{ color: 'var(--text-main)' }}>{lotAudit.category}</strong>
-                                      {lotAudit.brand && lotAudit.brand !== '—' && (
-                                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px' }}>
-                                          Brand: {lotAudit.brand}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td style={{ textAlign: 'center' }}>
-                                    <div style={{ fontWeight: '700', fontSize: '13px' }}>
-                                      {lotAudit.initialPieces > 0 ? `${lotAudit.initialPieces.toLocaleString()} pcs` : '—'}
-                                    </div>
-                                    {lotAudit.initialLogs.length > 0 && (
-                                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                                        {lotAudit.initialLogs[0].date.split(' ')[0]}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: 'center' }}>
-                                    {hasReissues ? (
-                                      <div>
-                                        <span style={{
-                                          display: 'inline-block',
-                                          padding: '2px 8px',
-                                          borderRadius: '12px',
-                                          fontSize: '11px',
-                                          fontWeight: '800',
-                                          backgroundColor: 'var(--warning-light)',
-                                          color: 'var(--warning)'
-                                        }}>
-                                          +{lotAudit.reissuePieces.toLocaleString()} pcs
-                                        </span>
-                                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                          {lotAudit.reissueLogs.length} re-issue{lotAudit.reissueLogs.length > 1 ? 's' : ''}
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <span style={{ color: 'var(--text-muted)' }}>0 pcs</span>
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: 'center', backgroundColor: 'rgba(99, 102, 241, 0.04)' }}>
-                                    <div style={{
-                                      display: 'inline-block',
-                                      padding: '4px 12px',
-                                      borderRadius: '6px',
-                                      fontSize: '13px',
-                                      fontWeight: '800',
-                                      backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                                      color: 'var(--accent-color)',
-                                      border: '1px solid rgba(99, 102, 241, 0.25)'
-                                    }}>
-                                      {lotAudit.totalPieces.toLocaleString()} pieces
-                                    </div>
-                                    {hasReissues && (
-                                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                                        ({lotAudit.initialPieces.toLocaleString()} initial + {lotAudit.reissuePieces.toLocaleString()} re-issue)
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td>
-                                    <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                                        <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>Total Slips: {lotAudit.allLogs.length}</span>
-                                        {hasReissues && (
-                                          <span className="status-badge rejected" style={{ fontSize: '9px', padding: '0 4px' }}>Re-issued</span>
-                                        )}
-                                        {hasReturns && (
-                                          <span className="status-badge verified" style={{ fontSize: '9px', padding: '0 4px' }}>Return</span>
-                                        )}
-                                      </div>
-                                      <div style={{ color: 'var(--text-muted)' }}>
-                                        Last Activity: {lotAudit.allLogs[0]?.date || '—'}
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td className="print-hide" style={{ textAlign: 'center' }}>
-                                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                                      <button
-                                        type="button"
-                                        className="btn btn-secondary btn-xs"
-                                        onClick={() => toggleAuditLotExpand(lotAudit.lotId)}
-                                        style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                        title="Toggle Combined Material Matrix"
-                                      >
-                                        <Layers size={12} />
-                                        <span>{expandedAuditLots[lotAudit.lotId] ? 'Hide Materials' : 'Materials'}</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-secondary btn-xs"
-                                        onClick={() => setSelectedLotAuditDetail(lotAudit)}
-                                        style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                        title="View full audit trail, comparison and material breakdown"
-                                      >
-                                        <Eye size={12} />
-                                        <span>Audit View</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-primary btn-xs"
-                                        onClick={() => handlePrintLotAudit(lotAudit)}
-                                        style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                        title="Print Formal Lot Audit Report"
-                                      >
-                                        <Printer size={12} />
-                                        <span>Print Audit</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-secondary btn-xs"
-                                        onClick={() => handleDownloadLotAuditPdf(lotAudit)}
-                                        style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                        title="Download Combined Audit PDF"
-                                      >
-                                        <FileText size={12} />
-                                        <span>PDF</span>
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                                {expandedAuditLots[lotAudit.lotId] && (
-                                  <tr key={lotAudit.lotId + '-expanded'}>
-                                    <td colSpan="7" style={{ backgroundColor: 'var(--bg-secondary)', padding: '12px 16px' }}>
-                                      <div style={{ backgroundColor: 'var(--bg-primary)', borderRadius: '6px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
-                                        <div style={{ padding: '8px 12px', backgroundColor: 'rgba(99, 102, 241, 0.08)', fontWeight: '700', fontSize: '12px', color: 'var(--text-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                          <span>Combined Material Dispatched Matrix — Lot {lotAudit.lotId}</span>
-                                          <div style={{ display: 'flex', gap: '10px', fontSize: '11px' }}>
-                                            <span style={{ color: '#2563eb' }}>1st Time: {lotAudit.initialPieces.toLocaleString()} pcs</span>
-                                            <span style={{ color: '#dc2626' }}>Extra: +{lotAudit.reissuePieces.toLocaleString()} pcs</span>
-                                            <span style={{ color: '#059669', fontWeight: '800' }}>Combined: {lotAudit.totalPieces.toLocaleString()} pcs</span>
-                                          </div>
-                                        </div>
-                                        <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
-                                          <thead>
-                                            <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', textAlign: 'left' }}>
-                                              <th style={{ padding: '6px 10px' }}>BOM Component</th>
-                                              <th style={{ padding: '6px 10px' }}>Inventory Material</th>
-                                              <th style={{ padding: '6px 10px', textAlign: 'right', color: '#1d4ed8' }}>1st Issue Qty</th>
-                                              <th style={{ padding: '6px 10px', textAlign: 'right', color: '#dc2626' }}>Extra Issue Qty</th>
-                                              <th style={{ padding: '6px 10px', textAlign: 'right' }}>Returned Qty</th>
-                                              <th style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>Combined Net Total</th>
-                                            </tr>
-                                          </thead>
-                                          <tbody>
-                                            {Object.values(lotAudit.materialsSummary || {}).map((m, mIdx) => (
-                                              <tr key={mIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                                <td style={{ padding: '6px 10px', fontWeight: '700' }}>{m.bomItemName}</td>
-                                                <td style={{ padding: '6px 10px' }}>{m.materialName}</td>
-                                                <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: '#1d4ed8' }}>
-                                                  {m.initialQty > 0 ? `${Number(m.initialQty.toFixed(2))} ${m.unit}` : '—'}
-                                                </td>
-                                                <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '600', color: m.reissueQty > 0 ? '#dc2626' : 'var(--text-muted)' }}>
-                                                  {m.reissueQty > 0 ? `+${Number(m.reissueQty.toFixed(2))} ${m.unit}` : '0'}
-                                                </td>
-                                                <td style={{ padding: '6px 10px', textAlign: 'right', color: m.returnedQty > 0 ? '#059669' : 'var(--text-muted)' }}>
-                                                  {m.returnedQty > 0 ? `-${Number(m.returnedQty.toFixed(2))} ${m.unit}` : '0'}
-                                                </td>
-                                                <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '800', color: '#4f46e5' }}>
-                                                  {Number(m.totalIssuedQty.toFixed(2))} {m.unit}
-                                                </td>
-                                              </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            );
-                          })
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <select
+                          value={logSortOrder}
+                          onChange={(e) => setLogSortOrder(e.target.value)}
+                          style={{ height: '30px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '11.5px', fontWeight: '700', background: '#ffffff', color: '#0f172a', cursor: 'pointer' }}
+                        >
+                          <option value="newest">Recent First (Top)</option>
+                          <option value="oldest">Oldest First</option>
+                        </select>
+                        <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#1e3a8a', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '999px' }}>
+                          Showing {Math.min(displayedLogs.length, 150)} / {displayedLogs.length}
+                        </span>
+                        {hasAnyFilter && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLogSearchQuery('');
+                              setLogsCategoryFilter('all');
+                              setLogDateFrom('');
+                              setLogDateTo('');
+                              setLogQuickDate('all');
+                              setLogSortOrder('newest');
+                            }}
+                            style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            ✕ Clear
+                          </button>
                         )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB: Person-Wise (Issuer) Report */}
-              {auditTab === 'person_wise' && (
-                <div>
-                  {/* Aggregated KPI Strip */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '12px',
-                    padding: '14px 16px',
-                    backgroundColor: 'var(--bg-primary)',
-                    borderBottom: '1px solid var(--border-color)'
-                  }}>
-                    <div style={{ padding: '10px 14px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Total Issuing Persons</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                        {personAuditSummary.length} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>Operators</span>
                       </div>
                     </div>
 
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(37, 99, 235, 0.08)', borderRadius: '6px', border: '1px solid rgba(37, 99, 235, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#2563eb', fontWeight: '700', textTransform: 'uppercase' }}>Total Issue Transactions</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#1d4ed8', marginTop: '2px' }}>
-                        {personAuditSummary.reduce((sum, p) => sum + p.totalTransactions, 0)} <span style={{ fontSize: '12px', fontWeight: '600' }}>vouchers</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(16, 185, 129, 0.08)', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#059669', fontWeight: '700', textTransform: 'uppercase' }}>Total Garment Pieces Handled</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#047857', marginTop: '2px' }}>
-                        {personAuditSummary.reduce((sum, p) => sum + p.totalPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>pcs</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(124, 58, 237, 0.08)', borderRadius: '6px', border: '1px solid rgba(124, 58, 237, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#7c3aed', fontWeight: '700', textTransform: 'uppercase' }}>Production Lots Served</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#6d28d9', marginTop: '2px' }}>
-                        {new Set(issueLogs.map(l => l.lotId).filter(Boolean)).size} <span style={{ fontSize: '12px', fontWeight: '600' }}>Unique Lots</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* List of Persons Cards */}
-                  <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {filteredPersonAudits.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                        No person-wise records match the filter criteria.
-                      </div>
-                    ) : (
-                      filteredPersonAudits.map((person, idx) => {
-                        const isExpanded = !!expandedPersonCards[person.personName];
-                        const matList = Object.values(person.materialsSummary);
-                        return (
-                          <div
-                            key={idx}
-                            style={{
-                              backgroundColor: 'var(--bg-secondary)',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              overflow: 'hidden',
-                              boxShadow: 'var(--shadow-sm)'
-                            }}
-                          >
-                            {/* Person Card Header */}
-                            <div style={{
-                              padding: '12px 16px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              backgroundColor: 'var(--bg-primary)',
-                              borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none',
-                              flexWrap: 'wrap',
-                              gap: '10px'
-                            }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <div style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '50%',
-                                  backgroundColor: '#2563eb',
-                                  color: '#fff',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: '800',
-                                  fontSize: '13px'
-                                }}>
-                                  <User size={16} />
-                                </div>
-                                <div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <strong style={{ fontSize: '15px', color: 'var(--text-main)' }}>
-                                      {person.personName}
-                                    </strong>
-                                    <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#dbeafe', color: '#1e40af', fontWeight: '700' }}>
-                                      Issuer / Incharge
-                                    </span>
-                                  </div>
-                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    <span>{person.totalTransactions} Issue Slips</span> •
-                                    <span style={{ color: '#2563eb', fontWeight: '700', marginLeft: '4px' }}>{person.totalPieces.toLocaleString()} pcs volume</span> •
-                                    <span style={{ marginLeft: '4px' }}>{person.uniqueLotsCount} Lots served</span> •
-                                    <span style={{ marginLeft: '4px' }}>{matList.length} Material Types</span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => handleDownloadPersonPdf(person)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', fontWeight: '700', color: '#1e40af', backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }}
-                                  title="Download PDF Report for this Person"
-                                >
-                                  <Download size={13} />
-                                  <span>PDF Report</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => togglePersonCardExpand(person.personName)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
-                                >
-                                  <Eye size={13} />
-                                  <span>{isExpanded ? 'Hide Slips' : `View Slips (${person.logs.length})`}</span>
-                                  <ChevronDown size={13} style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Major Dispatched Materials Chips */}
-                            <div style={{ padding: '10px 16px', backgroundColor: 'var(--bg-secondary)', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', borderBottom: isExpanded ? '1px dashed var(--border-color)' : 'none' }}>
-                              <span style={{ fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)' }}>
-                                Dispatched Materials:
-                              </span>
-                              {matList.slice(0, 8).map((m, mIdx) => (
-                                <span
-                                  key={mIdx}
-                                  style={{
-                                    fontSize: '11px',
-                                    padding: '3px 8px',
-                                    borderRadius: '4px',
-                                    backgroundColor: 'var(--bg-primary)',
-                                    border: '1px solid var(--border-color)',
-                                    color: 'var(--text-main)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
-                                >
-                                  <strong>{m.bomItemName}:</strong> {Number(m.qty.toFixed(1)).toLocaleString()} {m.unit}
-                                </span>
-                              ))}
-                              {matList.length > 8 && (
-                                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>
-                                  +{matList.length - 8} more
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Expanded Slips Table */}
-                            {isExpanded && (
-                              <div style={{ overflowX: 'auto', padding: '0 8px 8px 8px' }}>
-                                <table className="custom-table" style={{ fontSize: '12px', marginTop: '6px' }}>
-                                  <thead>
-                                    <tr style={{ backgroundColor: 'var(--bg-primary)' }}>
-                                      <th style={{ padding: '8px 10px' }}>Slip ID</th>
-                                      <th style={{ padding: '8px 10px' }}>Date</th>
-                                      <th style={{ padding: '8px 10px' }}>Lot #</th>
-                                      <th style={{ padding: '8px 10px' }}>Garment</th>
-                                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Pieces</th>
-                                      <th style={{ padding: '8px 10px' }}>Issued To (Receiver)</th>
-                                      <th style={{ padding: '8px 10px' }}>Materials Dispatched</th>
-                                      <th style={{ padding: '8px 10px', textAlign: 'center' }}>Slip</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {person.logs.map((log) => (
-                                      <tr key={log.id}>
-                                        <td style={{ fontWeight: '700' }}>{log.id}</td>
-                                        <td>{log.date}</td>
-                                        <td>
-                                          <span className={`status-badge ${log.isReissue ? 'pending' : 'po-generated'}`}>
-                                            Lot {log.lotId}
-                                          </span>
-                                        </td>
-                                        <td>{log.category}</td>
-                                        <td style={{ textAlign: 'right', fontWeight: '700' }}>
-                                          {Number(log.volume || 0).toLocaleString()} pcs
-                                        </td>
-                                        <td>
-                                          <strong>{log.receiverName || '—'}</strong>
-                                          {log.receiverDept && <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginLeft: '4px' }}>({log.receiverDept})</span>}
-                                        </td>
-                                        <td>
-                                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                            {(log.materials || []).map((m, mIdx) => (
-                                              <span key={mIdx} style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}>
-                                                {m.bomItemName || m.name}: {m.qty} {m.unit || 'pcs'}
-                                              </span>
-                                            ))}
-                                          </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center' }}>
-                                          <button
-                                            type="button"
-                                            className="btn btn-secondary btn-xs"
-                                            onClick={() => handlePrintSingleLog(log)}
-                                            style={{ padding: '2px 6px', fontSize: '11px' }}
-                                            title="Print Single Slip"
-                                          >
-                                            <Printer size={11} />
-                                          </button>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB: Name-Wise (Receiver) Report */}
-              {auditTab === 'receiver_wise' && (
-                <div>
-                  {/* Aggregated KPI Strip */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '12px',
-                    padding: '14px 16px',
-                    backgroundColor: 'var(--bg-primary)',
-                    borderBottom: '1px solid var(--border-color)'
-                  }}>
-                    <div style={{ padding: '10px 14px', backgroundColor: 'var(--bg-secondary)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600', textTransform: 'uppercase' }}>Total Receivers (Names)</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
-                        {receiverAuditSummary.length} <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)' }}>Persons</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(13, 148, 136, 0.08)', borderRadius: '6px', border: '1px solid rgba(13, 148, 136, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#0d9488', fontWeight: '700', textTransform: 'uppercase' }}>Total Receipts</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#0f766e', marginTop: '2px' }}>
-                        {receiverAuditSummary.reduce((sum, r) => sum + r.totalTransactions, 0)} <span style={{ fontSize: '12px', fontWeight: '600' }}>vouchers</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(16, 185, 129, 0.08)', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#059669', fontWeight: '700', textTransform: 'uppercase' }}>Total Garment Pieces Received</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#047857', marginTop: '2px' }}>
-                        {receiverAuditSummary.reduce((sum, r) => sum + r.totalPieces, 0).toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '600' }}>pcs</span>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', backgroundColor: 'rgba(99, 102, 241, 0.08)', borderRadius: '6px', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
-                      <div style={{ fontSize: '11px', color: '#6366f1', fontWeight: '700', textTransform: 'uppercase' }}>Unique Lots Received</div>
-                      <div style={{ fontSize: '18px', fontWeight: '800', color: '#4f46e5', marginTop: '2px' }}>
-                        {new Set(issueLogs.map(l => l.lotId).filter(Boolean)).size} <span style={{ fontSize: '12px', fontWeight: '600' }}>Production Lots</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* List of Receivers Cards */}
-                  <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {filteredReceiverAudits.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-                        No receiver-wise records match the filter criteria.
-                      </div>
-                    ) : (
-                      filteredReceiverAudits.map((receiver, idx) => {
-                        const isExpanded = !!expandedReceiverCards[receiver.receiverName];
-                        const matList = Object.values(receiver.materialsSummary);
-                        return (
-                          <div
-                            key={idx}
-                            style={{
-                              backgroundColor: 'var(--bg-secondary)',
-                              borderRadius: '8px',
-                              border: '1px solid var(--border-color)',
-                              overflow: 'hidden',
-                              boxShadow: 'var(--shadow-sm)'
-                            }}
-                          >
-                            {/* Receiver Card Header */}
-                            <div style={{
-                              padding: '12px 16px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              backgroundColor: 'var(--bg-primary)',
-                              borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none',
-                              flexWrap: 'wrap',
-                              gap: '10px'
-                            }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <div style={{
-                                  width: '32px',
-                                  height: '32px',
-                                  borderRadius: '50%',
-                                  backgroundColor: '#0d9488',
-                                  color: '#fff',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: '800',
-                                  fontSize: '13px'
-                                }}>
-                                  <Users size={16} />
-                                </div>
-                                <div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <strong style={{ fontSize: '15px', color: 'var(--text-main)' }}>
-                                      {receiver.receiverName}
-                                    </strong>
-                                    <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#ccfbf1', color: '#0f766e', fontWeight: '700' }}>
-                                      Dept: {receiver.department}
-                                    </span>
-                                  </div>
-                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    <span>{receiver.totalTransactions} Receipts</span> •
-                                    <span style={{ color: '#0d9488', fontWeight: '700', marginLeft: '4px' }}>{receiver.totalPieces.toLocaleString()} pcs volume</span> •
-                                    <span style={{ marginLeft: '4px' }}>{receiver.uniqueLotsCount} Lots received</span> •
-                                    <span style={{ marginLeft: '4px' }}>{matList.length} Material Types</span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => handleDownloadReceiverPdf(receiver)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', fontWeight: '700', color: '#0f766e', backgroundColor: '#f0fdfa', borderColor: '#99f6e4' }}
-                                  title="Download PDF Report for this Receiver"
-                                >
-                                  <Download size={13} />
-                                  <span>PDF Report</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => toggleReceiverCardExpand(receiver.receiverName)}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' }}
-                                >
-                                  <Eye size={13} />
-                                  <span>{isExpanded ? 'Hide Slips' : `View Slips (${receiver.logs.length})`}</span>
-                                  <ChevronDown size={13} style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Major Received Materials Chips */}
-                            <div style={{ padding: '10px 16px', backgroundColor: 'var(--bg-secondary)', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', borderBottom: isExpanded ? '1px dashed var(--border-color)' : 'none' }}>
-                              <span style={{ fontSize: '11.5px', fontWeight: '700', color: 'var(--text-muted)' }}>
-                                Received Materials:
-                              </span>
-                              {matList.slice(0, 8).map((m, mIdx) => (
-                                <span
-                                  key={mIdx}
-                                  style={{
-                                    fontSize: '11px',
-                                    padding: '3px 8px',
-                                    borderRadius: '4px',
-                                    backgroundColor: 'var(--bg-primary)',
-                                    border: '1px solid var(--border-color)',
-                                    color: 'var(--text-main)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
-                                >
-                                  <strong>{m.bomItemName}:</strong> {Number(m.qty.toFixed(1)).toLocaleString()} {m.unit}
-                                </span>
-                              ))}
-                              {matList.length > 8 && (
-                                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>
-                                  +{matList.length - 8} more
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Expanded Slips Table */}
-                            {isExpanded && (
-                              <div style={{ overflowX: 'auto', padding: '0 8px 8px 8px' }}>
-                                <table className="custom-table" style={{ fontSize: '12px', marginTop: '6px' }}>
-                                  <thead>
-                                    <tr style={{ backgroundColor: 'var(--bg-primary)' }}>
-                                      <th style={{ padding: '8px 10px' }}>Slip ID</th>
-                                      <th style={{ padding: '8px 10px' }}>Date</th>
-                                      <th style={{ padding: '8px 10px' }}>Lot #</th>
-                                      <th style={{ padding: '8px 10px' }}>Garment</th>
-                                      <th style={{ padding: '8px 10px', textAlign: 'right' }}>Pieces</th>
-                                      <th style={{ padding: '8px 10px' }}>Issued By (Issuer)</th>
-                                      <th style={{ padding: '8px 10px' }}>Materials Received</th>
-                                      <th style={{ padding: '8px 10px', textAlign: 'center' }}>Slip</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {receiver.logs.map((log) => (
-                                      <tr key={log.id}>
-                                        <td style={{ fontWeight: '700' }}>{log.id}</td>
-                                        <td>{log.date}</td>
-                                        <td>
-                                          <span className={`status-badge ${log.isReissue ? 'pending' : 'po-generated'}`}>
-                                            Lot {log.lotId}
-                                          </span>
-                                        </td>
-                                        <td>{log.category}</td>
-                                        <td style={{ textAlign: 'right', fontWeight: '700' }}>
-                                          {Number(log.volume || 0).toLocaleString()} pcs
-                                        </td>
-                                        <td>
-                                          <strong>{log.personName || 'Store Incharge'}</strong>
-                                        </td>
-                                        <td>
-                                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                            {(log.materials || []).map((m, mIdx) => (
-                                              <span key={mIdx} style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}>
-                                                {m.bomItemName || m.name}: {m.qty} {m.unit || 'pcs'}
-                                              </span>
-                                            ))}
-                                          </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center' }}>
-                                          <button
-                                            type="button"
-                                            className="btn btn-secondary btn-xs"
-                                            onClick={() => handlePrintSingleLog(log)}
-                                            style={{ padding: '2px 6px', fontSize: '11px' }}
-                                            title="Print Single Slip"
-                                          >
-                                            <Printer size={11} />
-                                          </button>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: All Transaction Logs (Chronological Flat Table) */}
-              {auditTab === 'all_logs' && (
-                <div className="custom-table-container">
-                  <table className="custom-table">
-                    <thead>
-                      <tr>
-                        <th>Log ID</th>
-                        <th>Issue Category</th>
-                        <th>Lot Number</th>
-                        <th>Garment Category</th>
-                        <th>Volume (Pieces)</th>
-                        <th>Issuer &amp; Receiver</th>
-                        <th>Remarks</th>
-                        <th>Date Issued</th>
-                        <th>Issued Materials Details</th>
-                        <th className="print-hide" style={{ textAlign: 'center' }}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredLogs.length === 0 ? (
-                        <tr>
-                          <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
-                            {issueLogs.length === 0
-                              ? 'No material issues logged for this manufacturing cycle.'
-                              : 'No matching transaction logs found.'}
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredLogs.map((log) => {
-                          const vid = String(log.id || '').toUpperCase();
-                          const isExtra = log.isReissue || vid.startsWith('EMI') || vid.startsWith('RI') || String(log.personName || '').toLowerCase().includes('extra') || String(log.category || '').toLowerCase().includes('extra');
-                          const isWithoutBom = log.isWithoutBom || vid.startsWith('WO-MI') || vid.startsWith('BILL-MI') || vid.startsWith('CH-MI') || vid.startsWith('MI-WO') || String(log.category || '').toLowerCase().includes('without bom');
-
-                          return (
-                            <tr key={log.id}>
-                              <td style={{ fontWeight: 'bold' }}>
-                                {log.id}
-                                {log.isReissue && (
-                                  <span className="status-badge rejected" style={{ fontSize: '9px', padding: '1px 4px', marginLeft: '6px', textTransform: 'uppercase' }}>
-                                    Re-issue
-                                  </span>
-                                )}
-                                {log.isReturn && (
-                                  <span className="status-badge verified" style={{ fontSize: '9px', padding: '1px 4px', marginLeft: '6px', textTransform: 'uppercase', backgroundColor: 'var(--success-light)', color: 'var(--success)' }}>
-                                    Return
-                                  </span>
-                                )}
-                              </td>
-                              <td>
-                                {log.isReturn ? (
-                                  <span style={{ fontSize: '10px', background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                    RETURN
-                                  </span>
-                                ) : log.isReissue ? (
-                                  <span style={{ fontSize: '10px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                    RE-ISSUE
-                                  </span>
-                                ) : isExtra ? (
-                                  <span style={{ fontSize: '10px', background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                    EXTRA MATERIAL
-                                  </span>
-                                ) : isWithoutBom ? (
-                                  <span style={{ fontSize: '10px', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                    WITHOUT BOM
-                                  </span>
-                                ) : (
-                                  <span style={{ fontSize: '10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>
-                                    WITH BOM
-                                  </span>
-                                )}
-                              </td>
-                              <td>
-                                {log.isReturn ? (
-                                  <span className="status-badge" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-muted)' }}>
-                                    {log.lotId && log.lotId !== 'N/A' ? `Lot ${log.lotId}` : 'No Lot'}
-                                  </span>
-                                ) : (
-                                  <span className={`status-badge ${log.isReissue ? 'pending' : 'po-generated'}`}>Lot {log.lotId}</span>
-                                )}
-                              </td>
-                              <td>{log.category}</td>
-                              <td>
-                                {log.isReturn ? (
-                                  <span style={{ color: 'var(--text-muted)' }}>—</span>
-                                ) : (
-                                  <strong>{(log.volume || 0).toLocaleString()} units</strong>
-                                )}
-                              </td>
-                              <td>
-                                <strong>{log.personName || 'System'}</strong>
-                                {log.receiverName && (
-                                  <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                    → {log.receiverName} {log.receiverDept ? `(${log.receiverDept})` : ''}
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                {log.remarks ? (
-                                  <span style={{ fontSize: '11.5px', color: '#475569', fontWeight: '600' }} title={log.remarks}>
-                                    {log.remarks}
-                                  </span>
-                                ) : (
-                                  <span style={{ color: '#94a3b8' }}>—</span>
-                                )}
-                              </td>
-                              <td>{log.date}</td>
-                              <td style={{ fontSize: '12px' }}>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                                  {log.materials.map((m, mIdx) => (
-                                    <span key={mIdx} style={{ backgroundColor: 'var(--bg-primary)', padding: '2px 8px', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
-                                      {m.bomItemName ? (
-                                        <>
-                                          <strong>{m.bomItemName}</strong> ({m.name}): <strong>{m.qty} {m.unit}</strong>
-                                        </>
-                                      ) : (
-                                        <>
-                                          {m.name}: <strong>{m.qty} {m.unit}</strong>
-                                        </>
-                                      )}
-                                    </span>
-                                  ))}
-                                </div>
-                              </td>
-                              <td className="print-hide" style={{ textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-xs"
-                                  onClick={() => handlePrintSingleLog(log)}
-                                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                  title="Print Single Issue Slip"
-                                >
-                                  <Printer size={12} />
-                                  <span>Print</span>
-                                </button>
+                    {/* Clean Transaction Table */}
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                        <thead>
+                          <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #cbd5e1', color: '#475569', fontSize: '11px', fontWeight: '800', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                            <th style={{ padding: '10px 12px', textAlign: 'left', whiteSpace: 'nowrap' }}>CHALLAN #</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>DATE</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>LOT / TYPE</th>
+                            <th style={{ padding: '10px 12px', textAlign: 'left', minWidth: '250px' }}>ISSUED MATERIALS</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>CUTTING</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>PER PC / MULT</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>ISSUED</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>VARIANCE</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>ISSUED BY</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left', whiteSpace: 'nowrap' }}>RECEIVED BY</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left' }}>REMARKS</th>
+                            <th className="print-hide" style={{ padding: '10px 10px', textAlign: 'center' }}>ACTION</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {displayedLogs.length === 0 ? (
+                            <tr>
+                              <td colSpan={12} style={{ textAlign: 'center', color: '#64748b', padding: '28px', fontWeight: '600' }}>
+                                {issueLogs.length === 0 ? 'No material issue transactions logged yet.' : 'No matching transactions found for the selected filters.'}
                               </td>
                             </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                          ) : (
+                            displayedLogs.slice(0, 150).map((log, lIdx) => {
+                        const vid = String(log.id || '').toUpperCase();
+                        const isExtra = log.isReissue || vid.startsWith('EMI') || vid.startsWith('RI') || String(log.category || '').toLowerCase().includes('extra');
+                        const isWithoutBom = log.isWithoutBom || vid.startsWith('WO-MI') || vid.startsWith('BILL-MI') || vid.startsWith('CH-MI') || vid.startsWith('MI-WO') || String(log.category || '').toLowerCase().includes('without bom');
+                        const typeLabel = log.isReturn ? 'RETURN' : isExtra ? 'EXTRA' : isWithoutBom ? 'WITHOUT BOM' : 'WITH BOM';
+                        const typeBg = log.isReturn ? '#f1f5f9' : isExtra ? '#fef2f2' : isWithoutBom ? '#fff7ed' : '#eff6ff';
+                        const typeColor = log.isReturn ? '#475569' : isExtra ? '#b91c1c' : isWithoutBom ? '#c2410c' : '#1d4ed8';
+                        const typeBorder = log.isReturn ? '#cbd5e1' : isExtra ? '#fecaca' : isWithoutBom ? '#fed7aa' : '#bfdbfe';
+
+                        const logItems = Array.isArray(log.materials) ? log.materials : (Array.isArray(log.items) ? log.items : []);
+                        const cuttingQty = Number(log.pieces) || 0;
+                        const totalIssuedQty = logItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+                        const variance = cuttingQty > 0 ? cuttingQty - totalIssuedQty : 0;
+
+                        return (
+                          <tr key={log.id || lIdx} style={{ borderBottom: '1px solid #e2e8f0', background: lIdx % 2 === 0 ? '#ffffff' : '#f8fafc', verticalAlign: 'middle' }}>
+                            {/* CHALLAN # */}
+                            <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                <span style={{ padding: '2px 8px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontWeight: '800', fontSize: '11.5px', fontFamily: 'monospace' }}>
+                                  {log.id}
+                                </span>
+                                <span style={{ fontSize: '10px', fontWeight: '700', color: '#15803d', background: '#dcfce7', border: '1px solid #86efac', padding: '1px 6px', borderRadius: '4px' }}>
+                                  ✓ Saved in DB
+                                </span>
+                                {logItems.length > 1 && (
+                                  <span style={{ fontSize: '10px', fontWeight: '700', color: '#0369a1', background: '#e0f2fe', border: '1px solid #bae6fd', padding: '1px 6px', borderRadius: '4px' }}>
+                                    {logItems.length} items
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* DATE */}
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap', color: '#334155', fontWeight: '600', fontSize: '11.5px' }}>
+                              {log.date || '—'}
+                            </td>
+
+                            {/* LOT / TYPE */}
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12px' }}>
+                                  {log.lotId && log.lotId !== 'N/A' ? `LOT #${log.lotId}` : 'GENERAL'}
+                                </span>
+                                <span style={{ fontSize: '9.5px', fontWeight: '800', padding: '1px 6px', borderRadius: '4px', background: typeBg, color: typeColor, border: `1px solid ${typeBorder}` }}>
+                                  {typeLabel}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* ISSUED MATERIALS */}
+                            <td style={{ padding: '10px 12px' }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                {logItems.map((it, iIdx) => {
+                                  const matObj = materials.find(m => String(m.id) === String(it.materialId));
+                                  const imgUrl = matObj?.imageUrl ? getCleanImageUrl(matObj.imageUrl) : '';
+                                  const codeStr = matObj?.itemCode || matObj?.stCode || it.itemCode || it.materialId || '';
+                                  const locStr = matObj?.location || it.location || '';
+                                  const catStr = matObj?.category || it.bomItemName || '';
+                                  return (
+                                    <div key={iIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', paddingBottom: iIdx < logItems.length - 1 ? '5px' : 0, borderBottom: iIdx < logItems.length - 1 ? '1px dashed #e2e8f0' : 'none' }}>
+                                      {imgUrl && (
+                                        <img src={imgUrl} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ width: '28px', height: '28px', borderRadius: '5px', objectFit: 'cover', border: '1px solid #cbd5e1', flexShrink: 0 }} />
+                                      )}
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                        {catStr && (
+                                          <span style={{ fontSize: '9.5px', fontWeight: '800', color: '#334155', background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '1px 5px', borderRadius: '4px', alignSelf: 'flex-start', textTransform: 'uppercase' }}>
+                                            {catStr}
+                                          </span>
+                                        )}
+                                        <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12px' }}>
+                                          {it.name} {codeStr ? <span style={{ color: '#1e3a8a', fontFamily: 'monospace' }}>[{codeStr}]</span> : ''}: <span style={{ fontWeight: '600' }}>{it.qty} {it.unit || 'pcs'}</span>
+                                        </div>
+                                        {locStr && (
+                                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '4px', alignSelf: 'flex-start' }}>
+                                            {locStr}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+
+                            {/* CUTTING */}
+                            <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '800', color: '#0f172a' }}>{cuttingQty > 0 ? `${cuttingQty.toLocaleString()} Pcs` : '—'}</div>
+                              {cuttingQty > 0 && (
+                                <span style={{ fontSize: '9.5px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px' }}>
+                                  Cutting
+                                </span>
+                              )}
+                            </td>
+
+                            {/* PER PC / MULT */}
+                            <td style={{ padding: '10px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '700', color: '#0f172a' }}>
+                              {logItems[0]?.ratePerPiece ? `${logItems[0].ratePerPiece} / Pc` : '1 / Pc'}
+                            </td>
+
+                            {/* ISSUED */}
+                            <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '800', color: '#1d4ed8' }}>{totalIssuedQty.toLocaleString()} Pcs</div>
+                              <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#b91c1c' }}>ISSUED</div>
+                            </td>
+
+                            {/* VARIANCE */}
+                            <td style={{ padding: '10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {cuttingQty > 0 ? (
+                                variance === 0 ? (
+                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
+                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#dcfce7', border: '1px solid #86efac', color: '#15803d', fontWeight: '800', fontSize: '11px' }}>0 Pcs</span>
+                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#15803d', marginTop: '2px' }}>BALANCED</span>
+                                  </div>
+                                ) : variance > 0 ? (
+                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
+                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontWeight: '800', fontSize: '11px' }}>+{variance.toLocaleString()} Pcs</span>
+                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#1e3a8a', marginTop: '2px' }}>CUTTING BALANCE</span>
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
+                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontWeight: '800', fontSize: '11px' }}>{variance.toLocaleString()} Pcs</span>
+                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#b91c1c', marginTop: '2px' }}>EXCESS</span>
+                                  </div>
+                                )
+                              ) : '—'}
+                            </td>
+
+                            {/* ISSUED BY */}
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap', fontWeight: '700', color: '#0f172a' }}>
+                              {log.personName || '—'}
+                            </td>
+
+                            {/* RECEIVED BY */}
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: '700', color: '#0f172a' }}>{log.receiverName || '—'}</div>
+                              {log.receiverDept && <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', fontWeight: '700' }}>{log.receiverDept}</div>}
+                            </td>
+
+                            {/* REMARKS */}
+                            <td style={{ padding: '10px', color: '#475569', maxWidth: '150px' }}>
+                              {log.remarks || '—'}
+                            </td>
+
+                            {/* ACTION */}
+                            <td className="print-hide" style={{ padding: '10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                onClick={() => handlePrintSingleLog(log)}
+                                style={{ padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: '4px', borderRadius: '6px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1e3a8a', fontWeight: '700', cursor: 'pointer' }}
+                                title="Print Challan"
+                              >
+                                <Printer size={12} />
+                                <span>Print</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 
