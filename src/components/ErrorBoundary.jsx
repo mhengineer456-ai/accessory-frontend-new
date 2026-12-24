@@ -1,10 +1,15 @@
 import React from 'react';
 import { RefreshCw, AlertTriangle, Home } from 'lucide-react';
+import { isChunkLoadError, triggerSafeReload } from '../utils/deploymentManager';
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
     this.state = { hasError: false, error: null, errorInfo: null };
+  }
+
+  static isChunkLoadError(error) {
+    return isChunkLoadError(error);
   }
 
   static getDerivedStateFromError(error) {
@@ -13,6 +18,10 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('ErrorBoundary caught an unhandled error:', error, errorInfo);
+    if (isChunkLoadError(error)) {
+      const reloaded = triggerSafeReload('error_boundary_chunk_error', { forceManual: false });
+      if (reloaded) return;
+    }
     this.setState({ errorInfo });
   }
 

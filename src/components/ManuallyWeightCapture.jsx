@@ -425,7 +425,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             const cached = JSON.parse(localStorage.getItem('po_saved_item_codes') || '[]');
             const cleanCached = Array.isArray(cached) ? cached.filter(ic => !String(ic.item_code || '').startsWith('_TMP_') && !String(ic.item_code || '').startsWith('__TEMP_')) : [];
             if (cleanCached.length > 0) setItemCodesList(cleanCached);
-          } catch (e) {}
+          } catch (e) { }
         }
       })
       .catch(() => {
@@ -433,7 +433,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
           const cached = JSON.parse(localStorage.getItem('po_saved_item_codes') || '[]');
           const cleanCached = Array.isArray(cached) ? cached.filter(ic => !String(ic.item_code || '').startsWith('_TMP_') && !String(ic.item_code || '').startsWith('__TEMP_')) : [];
           if (cleanCached.length > 0) setItemCodesList(cleanCached);
-        } catch (e) {}
+        } catch (e) { }
       });
 
     fetch(`${getBackendUrl()}/api/materials`)
@@ -443,7 +443,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
           setDbMaterials(mats);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const fetchCaptures = async () => {
       try {
@@ -492,7 +492,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             setNextCodeNum(next);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     fetchCaptures();
@@ -608,7 +608,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
       updated = [...updated, formattedUnit];
       try {
         localStorage.setItem('gpdms_custom_units', JSON.stringify(updated));
-      } catch (_) {}
+      } catch (_) { }
       setCustomUnits(updated);
     }
     setForm(p => ({ ...p, unit: formattedUnit }));
@@ -622,7 +622,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
     const updated = customUnits.filter(u => u.toLowerCase() !== unitToRemove.toLowerCase());
     try {
       localStorage.setItem('gpdms_custom_units', JSON.stringify(updated));
-    } catch (_) {}
+    } catch (_) { }
     setCustomUnits(updated);
     if (form.unit === unitToRemove) {
       setForm(p => ({ ...p, unit: 'Pcs' }));
@@ -799,7 +799,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
 
   const handleExecutePrint = () => {
     if (!printTargetData) return;
-    const numStickers = Math.max(1, parseInt(stickerCountToPrint, 10) || 1);
+    const numStickers = Math.max(1, parseInt(printTargetData.totalPackets, 10) || 1);
     setIsPrinting(true);
     setPrintProgressText(`Connecting to Python Printer Service (ws://localhost:8765)...`);
 
@@ -825,6 +825,12 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
           pktLoc = (printTargetData.location && printTargetData.location !== 'Default') ? printTargetData.location : (form.storeLocation || 'Main Store - Rack 1');
         }
         const pktBarcodeId = printTargetData.itemCode || printTargetData.materialCode;
+        const totalPcsNum = Number(printTargetData.pieces) || 0;
+        const unitLabel = printTargetData.unit || 'Pcs';
+        const basePerPkt = numStickers > 0 ? Math.floor((totalPcsNum / numStickers) * 100) / 100 : totalPcsNum;
+        const pktQty = currentPkt === numStickers && numStickers > 1
+          ? Math.round((totalPcsNum - basePerPkt * (numStickers - 1)) * 100) / 100
+          : basePerPkt;
 
         pws.send(JSON.stringify({
           type: 'print_accessory',
@@ -833,10 +839,11 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             materialName: printTargetData.materialName,
             materialCode: printTargetData.itemCode || printTargetData.materialCode,
             category: printTargetData.category || 'ACCESSORY',
-            weight: `${printTargetData.pieces} ${printTargetData.unit || 'Pcs'}`,
-            pieces: String(printTargetData.pieces),
-            quantity: `${printTargetData.pieces} ${printTargetData.unit || 'Pcs'}`,
-            unit: printTargetData.unit || 'Pcs',
+            weight: `${pktQty} ${unitLabel}`,
+            pieces: String(pktQty),
+            totalPieces: String(totalPcsNum),
+            quantity: `${pktQty} ${unitLabel}`,
+            unit: unitLabel,
             operator: printTargetData.storeIncharge || 'Operator',
             receivedBy: printTargetData.storeIncharge || 'Operator',
             authorized: printTargetData.storeIncharge || 'Operator',
@@ -1912,10 +1919,10 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                       (item.uom || '').toLowerCase().includes(q)
                     );
                   }).length === 0 && (
-                    <div style={{ padding: '18px', textAlign: 'center', color: '#94a3b8', fontSize: '13px', fontWeight: '700' }}>
-                      No item codes match "<strong>{itemCodeSearch}</strong>"
-                    </div>
-                  )}
+                      <div style={{ padding: '18px', textAlign: 'center', color: '#94a3b8', fontSize: '13px', fontWeight: '700' }}>
+                        No item codes match "<strong>{itemCodeSearch}</strong>"
+                      </div>
+                    )}
                 </div>
               )}
             </div>
@@ -2041,6 +2048,29 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
               onChange={setF('pieces')}
               placeholder="e.g. 3000"
               style={{ height: '42px', fontSize: '16px', fontWeight: '900', color: '#1d4ed8' }}
+            />
+           </div>
+
+          {/* Simple Packets Count Input */}
+          <div className="form-group" style={{ background: 'rgba(30, 58, 138, 0.04)', padding: '12px', borderRadius: '8px', border: '1.5px solid #cbd5e1' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <label className="wcs-label" style={{ color: '#1e3a8a', fontWeight: '900', margin: 0 }}>
+                Packets / Boxes
+              </label>
+              {Number(form.pieces) > 0 && Number(form.packets) > 0 && (
+                <span style={{ fontSize: '11px', color: '#1e3a8a', fontWeight: '700' }}>
+                  ~{Math.round((Number(form.pieces) / Number(form.packets)) * 100) / 100} / pkt
+                </span>
+              )}
+            </div>
+            <input
+              type="number"
+              min="1"
+              className="wcs-input"
+              value={form.packets}
+              onChange={setF('packets')}
+              placeholder="e.g. 10"
+              style={{ height: '42px', fontSize: '16px', fontWeight: '900', color: '#0f172a' }}
             />
           </div>
 
@@ -3038,105 +3068,95 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
               </div>
             </div>
 
-            {/* Barcode Preview Strip */}
+            {/* Live Sticker Preview Card (shows Per-Packet Qty & Same Barcode ID) */}
+            {(() => {
+              const totalPcsNum = Number(printTargetData.pieces) || 0;
+              const cnt = Math.max(1, parseInt(printTargetData.totalPackets, 10) || 1);
+              const perPkt = Math.round((totalPcsNum / cnt) * 100) / 100;
+              const codeStr = printTargetData.itemCode || printTargetData.materialCode || 'N/A';
+              const unitStr = printTargetData.unit || 'Pcs';
+              return (
+                <div style={{
+                  background: '#ffffff',
+                  border: '2px solid #0f172a',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '16px',
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+                  color: '#0f172a'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #cbd5e1', paddingBottom: '6px', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '10px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Sticker Preview ({cnt} {cnt > 1 ? 'Stickers' : 'Sticker'})
+                    </span>
+                    <span style={{ fontSize: '10.5px', fontWeight: '800', background: '#eff6ff', color: '#1e3a8a', padding: '2px 7px', borderRadius: '5px', border: '1px solid #bfdbfe' }}>
+                      Pkt 1 / {cnt}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '8px' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '13.5px', fontWeight: '900', color: '#0f172a', lineHeight: 1.2 }}>
+                        {printTargetData.materialName}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                        {printTargetData.category || 'ACCESSORY'} • PO: {printTargetData.poNumber}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0, background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', padding: '4px 8px' }}>
+                      <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#15803d', textTransform: 'uppercase' }}>Qty / Packet</div>
+                      <div style={{ fontSize: '14px', fontWeight: '900', color: '#15803d' }}>
+                        {perPkt.toLocaleString()} {unitStr}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', border: '1px dashed #94a3b8', borderRadius: '6px', padding: '6px 10px' }}>
+                    <div>
+                      <div style={{ fontSize: '9.5px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                        Same Barcode ID on All {cnt} Stickers
+                      </div>
+                      <div style={{ fontSize: '14px', fontWeight: '900', color: '#1e3a8a', fontFamily: 'monospace', letterSpacing: '0.06em' }}>
+                        {codeStr}
+                      </div>
+                    </div>
+                    <div style={{ fontFamily: 'monospace', fontSize: '18px', letterSpacing: '-1px', color: '#0f172a', fontWeight: '900', userSelect: 'none' }}>
+                      || ||| | ||| ||
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Locked Sticker Count (Strictly equals Total Packets) */}
             <div style={{
-              background: 'linear-gradient(135deg, rgba(99,102,241,0.08), rgba(99,102,241,0.02))',
-              border: '1.5px solid rgba(99,102,241,0.3)',
+              marginBottom: '18px',
+              padding: '10px 14px',
               borderRadius: '8px',
-              padding: '12px 16px',
-              marginBottom: '16px',
+              border: '1.5px solid #bfdbfe',
+              background: '#eff6ff',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center'
             }}>
               <div>
-                <span style={{ fontSize: '10px', fontWeight: '800', color: '#6366f1', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Barcode (Item Code)
-                </span>
-                <div style={{ fontSize: '14px', fontWeight: '900', color: '#4338ca', fontFamily: 'monospace', letterSpacing: '0.04em' }}>
-                  {printTargetData.itemCode || printTargetData.materialCode}
+                <div style={{ fontSize: '12px', fontWeight: '800', color: '#1e3a8a' }}>
+                  Stickers to Print (Locked to Packets)
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                  Prints exact 1 sticker per packet — cannot be increased or decreased
                 </div>
               </div>
-              <span style={{
-                fontSize: '11px',
-                fontWeight: '800',
-                padding: '4px 8px',
+              <div style={{
+                padding: '6px 14px',
                 borderRadius: '6px',
-                backgroundColor: '#e0e7ff',
-                color: '#4338ca'
+                background: '#1e3a8a',
+                color: '#ffffff',
+                fontSize: '15px',
+                fontWeight: '900',
+                fontFamily: 'monospace'
               }}>
-                {stickerCountToPrint} Label{stickerCountToPrint > 1 ? 's' : ''}
-              </span>
-            </div>
-
-            {/* Sticker Count Input & Presets */}
-            <div style={{ marginBottom: '18px' }}>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: 'var(--text-main)', marginBottom: '8px' }}>
-                How many barcode stickers do you want to print?
-              </label>
-
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setStickerCountToPrint(prev => Math.max(1, (parseInt(prev, 10) || 1) - 1))}
-                  style={{
-                    width: '38px', height: '38px', borderRadius: '6px', border: '1.5px solid var(--border-color)',
-                    background: 'var(--bg-secondary)', color: 'var(--text-main)', fontWeight: '800', fontSize: '16px', cursor: 'pointer'
-                  }}
-                  disabled={isPrinting}
-                >
-                  -
-                </button>
-
-                <input
-                  type="number"
-                  min="1"
-                  max="500"
-                  value={stickerCountToPrint}
-                  onChange={(e) => setStickerCountToPrint(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  disabled={isPrinting}
-                  style={{
-                    flex: 1, height: '38px', textAlign: 'center', fontSize: '16px', fontWeight: '900',
-                    fontFamily: 'monospace', border: '2px solid var(--accent-color)', borderRadius: '6px',
-                    background: 'var(--bg-primary)', color: 'var(--text-main)'
-                  }}
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setStickerCountToPrint(prev => (parseInt(prev, 10) || 1) + 1)}
-                  style={{
-                    width: '38px', height: '38px', borderRadius: '6px', border: '1.5px solid var(--border-color)',
-                    background: 'var(--bg-secondary)', color: 'var(--text-main)', fontWeight: '800', fontSize: '16px', cursor: 'pointer'
-                  }}
-                  disabled={isPrinting}
-                >
-                  +
-                </button>
-              </div>
-
-              {/* Quick Presets */}
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {[1, 2, 5, printTargetData.totalPackets || 1].filter((val, idx, self) => self.indexOf(val) === idx).map(cnt => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    onClick={() => setStickerCountToPrint(cnt)}
-                    disabled={isPrinting}
-                    style={{
-                      padding: '4px 10px',
-                      fontSize: '11.5px',
-                      fontWeight: '700',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-color)',
-                      background: stickerCountToPrint === cnt ? 'var(--accent-color)' : 'var(--bg-secondary)',
-                      color: stickerCountToPrint === cnt ? '#ffffff' : 'var(--text-main)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {cnt === printTargetData.totalPackets && cnt > 1 ? `All Packets (${cnt})` : `${cnt} Sticker${cnt > 1 ? 's' : ''}`}
-                  </button>
-                ))}
+                {Math.max(1, parseInt(printTargetData.totalPackets, 10) || 1)}
               </div>
             </div>
 

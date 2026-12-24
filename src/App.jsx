@@ -22,50 +22,77 @@ import {
   markDbRecordsConfirmedInCache
 } from './utils/issueCache';
 
-// Code-split heavy views with React.lazy for instant initial page loading & smaller initial bundle
-const DashboardView = lazy(() => import('./components/DashboardView'));
-const DesignView = lazy(() => import('./components/DesignView'));
-const MaterialVerificationView = lazy(() => import('./components/MaterialVerificationView'));
-const MaterialIssueView = lazy(() => import('./components/MaterialIssueView'));
-const BarcodeMaterialIssueView = lazy(() => import('./components/BarcodeMaterialIssueView'));
-const ExtraMaterialIssueView = lazy(() => import('./components/ExtraMaterialIssueView'));
-const GeneratePOView = lazy(() => import('./components/GeneratePOView'));
-const ItemCodeGeneratorView = lazy(() => import('./components/ItemCodeGeneratorView'));
-const ConeItemCodeView = lazy(() => import('./components/ConeItemCodeView'));
-const ConeMaterialAddView = lazy(() => import('./components/cone/ConeMaterialAddView'));
-const IssueConeView = lazy(() => import('./components/cone/IssueConeView'));
-const MaterialDetailConeView = lazy(() => import('./components/cone/MaterialDetailConeView'));
-const ConeMaterialReturnView = lazy(() => import('./components/cone/ConeMaterialReturnView'));
-const YarnIssueDetailsView = lazy(() => import('./components/cone/YarnIssueDetailsView'));
-const MaterialDetailsView = lazy(() => import('./components/MaterialDetailsView'));
-const ReportsHistoryView = lazy(() => import('./components/ReportsHistoryView'));
-const SettingsView = lazy(() => import('./components/SettingsView'));
-const AuthView = lazy(() => import('./components/AuthView'));
-const ApprovalQueueView = lazy(() => import('./components/ApprovalQueueView'));
-const ReturnMaterialView = lazy(() => import('./components/ReturnMaterialView'));
-const PuneetZip = lazy(() => import('./components/pogenerate'));
-const HistoryView = lazy(() => import('./components/HistoryView'));
-const PublicScanView = lazy(() => import('./components/PublicScanView'));
-const ScannerLogsView = lazy(() => import('./components/ScannerLogsView'));
-const ScannerDetailsView = lazy(() => import('./components/ScannerDetailsView'));
-const FabricRgpForm = lazy(() => import('./components/rgp'));
-const RgpWithoutBom = lazy(() => import('./components/RgpWithoutBom'));
-const ReDownloadView = lazy(() => import('./components/ReDownloadView'));
-const CombinedTransactionsHubView = lazy(() => import('./components/CombinedTransactionsHubView'));
-const WeightCapture = lazy(() => import('./components/WeightCapture'));
-const ManuallyWeightCapture = lazy(() => import('./components/ManuallyWeightCapture'));
-const MaterialTransferView = lazy(() => import('./components/MaterialTransferView'));
-const POVerificationView = lazy(() => import('./components/POVerificationView'));
-const WarehouseLocationView = lazy(() => import('./components/WarehouseLocationView'));
-const OnlyCutting = lazy(() => import('./components/OnlyCutting'));
-const ElasticIssueView = lazy(() => import('./components/ElasticIssueView'));
-const ZipDoriIssueView = lazy(() => import('./components/ZipDoriIssueView'));
-const ElasticTapeIssueView = lazy(() => import('./components/ElasticTapeIssueView'));
-const ChallanView = lazy(() => import('./components/ChallanView'));
-const WithoutBomMaterialIssueView = lazy(() => import('./components/WithoutBomMaterialIssueView'));
-const AllIssuedAndAddedReport = lazy(() => import('./components/AllIssuedAndAddedReport'));
-const LotCostingView = lazy(() => import('./components/LotCostingView'));
-const BomAllotmentView = lazy(() => import('./components/BomAllotmentView'));
+import {
+  startDeploymentManager,
+  subscribeDeploymentState,
+  getDeploymentSnapshot,
+  triggerSafeReload,
+  clearReloadLoopGuard,
+  isChunkLoadError,
+} from './utils/deploymentManager';
+
+// Retry helper for Vite lazy chunks after a new Vercel deployment
+const lazyWithRetry = (importer) =>
+  lazy(async () => {
+    try {
+      const mod = await importer();
+      clearReloadLoopGuard();
+      return mod;
+    } catch (err) {
+      if (isChunkLoadError(err)) {
+        const reloaded = triggerSafeReload('lazy_chunk_error', { forceManual: false });
+        if (reloaded) {
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    }
+  });
+
+// Code-split heavy views with React.lazy + auto-retry for stale Vercel chunks
+const DashboardView = lazyWithRetry(() => import('./components/DashboardView'));
+const DesignView = lazyWithRetry(() => import('./components/DesignView'));
+const MaterialVerificationView = lazyWithRetry(() => import('./components/MaterialVerificationView'));
+const MaterialIssueView = lazyWithRetry(() => import('./components/MaterialIssueView'));
+const BarcodeMaterialIssueView = lazyWithRetry(() => import('./components/BarcodeMaterialIssueView'));
+const ExtraMaterialIssueView = lazyWithRetry(() => import('./components/ExtraMaterialIssueView'));
+const GeneratePOView = lazyWithRetry(() => import('./components/GeneratePOView'));
+const ItemCodeGeneratorView = lazyWithRetry(() => import('./components/ItemCodeGeneratorView'));
+const ConeItemCodeView = lazyWithRetry(() => import('./components/ConeItemCodeView'));
+const ConeMaterialAddView = lazyWithRetry(() => import('./components/cone/ConeMaterialAddView'));
+const IssueConeView = lazyWithRetry(() => import('./components/cone/IssueConeView'));
+const MaterialDetailConeView = lazyWithRetry(() => import('./components/cone/MaterialDetailConeView'));
+const ConeMaterialReturnView = lazyWithRetry(() => import('./components/cone/ConeMaterialReturnView'));
+const YarnIssueDetailsView = lazyWithRetry(() => import('./components/cone/YarnIssueDetailsView'));
+const MaterialDetailsView = lazyWithRetry(() => import('./components/MaterialDetailsView'));
+const ReportsHistoryView = lazyWithRetry(() => import('./components/ReportsHistoryView'));
+const SettingsView = lazyWithRetry(() => import('./components/SettingsView'));
+const AuthView = lazyWithRetry(() => import('./components/AuthView'));
+const ApprovalQueueView = lazyWithRetry(() => import('./components/ApprovalQueueView'));
+const ReturnMaterialView = lazyWithRetry(() => import('./components/ReturnMaterialView'));
+const PuneetZip = lazyWithRetry(() => import('./components/pogenerate'));
+const HistoryView = lazyWithRetry(() => import('./components/HistoryView'));
+const PublicScanView = lazyWithRetry(() => import('./components/PublicScanView'));
+const ScannerLogsView = lazyWithRetry(() => import('./components/ScannerLogsView'));
+const ScannerDetailsView = lazyWithRetry(() => import('./components/ScannerDetailsView'));
+const FabricRgpForm = lazyWithRetry(() => import('./components/rgp'));
+const RgpWithoutBom = lazyWithRetry(() => import('./components/RgpWithoutBom'));
+const ReDownloadView = lazyWithRetry(() => import('./components/ReDownloadView'));
+const CombinedTransactionsHubView = lazyWithRetry(() => import('./components/CombinedTransactionsHubView'));
+const WeightCapture = lazyWithRetry(() => import('./components/WeightCapture'));
+const ManuallyWeightCapture = lazyWithRetry(() => import('./components/ManuallyWeightCapture'));
+const MaterialTransferView = lazyWithRetry(() => import('./components/MaterialTransferView'));
+const POVerificationView = lazyWithRetry(() => import('./components/POVerificationView'));
+const WarehouseLocationView = lazyWithRetry(() => import('./components/WarehouseLocationView'));
+const OnlyCutting = lazyWithRetry(() => import('./components/OnlyCutting'));
+const ElasticIssueView = lazyWithRetry(() => import('./components/ElasticIssueView'));
+const ZipDoriIssueView = lazyWithRetry(() => import('./components/ZipDoriIssueView'));
+const ElasticTapeIssueView = lazyWithRetry(() => import('./components/ElasticTapeIssueView'));
+const ChallanView = lazyWithRetry(() => import('./components/ChallanView'));
+const WithoutBomMaterialIssueView = lazyWithRetry(() => import('./components/WithoutBomMaterialIssueView'));
+const AllIssuedAndAddedReport = lazyWithRetry(() => import('./components/AllIssuedAndAddedReport'));
+const LotCostingView = lazyWithRetry(() => import('./components/LotCostingView'));
+const BomAllotmentView = lazyWithRetry(() => import('./components/BomAllotmentView'));
 import ErrorBoundary from './components/ErrorBoundary';
 import FastSearchModal from './components/FastSearchModal';
 import { clientDSA } from './utils/dsaSearchEngine';
@@ -324,6 +351,40 @@ PATH_TO_TAB['/bone_po'] = 'material_issue';
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [deploymentState, setDeploymentState] = useState(() => getDeploymentSnapshot());
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+
+  // Production-grade Deployment Update Manager (2-min check + visibility + multi-tab + transaction guard)
+  useEffect(() => {
+    const stopManager = startDeploymentManager();
+    const unsub = subscribeDeploymentState((snap) => {
+      setDeploymentState(snap);
+    });
+    return () => {
+      unsub();
+      stopManager();
+    };
+  }, []);
+
+  // Automatically reload when a new deployment is ready AND no unsaved work / active transactions exist
+  useEffect(() => {
+    if (!deploymentState.updateAvailable) return;
+    if (deploymentState.reloadBlockedByLimit) return;
+    if (!deploymentState.safeToReload) return;
+
+    const timer = setTimeout(() => {
+      const latest = getDeploymentSnapshot();
+      if (latest.updateAvailable && latest.safeToReload && !latest.reloadBlockedByLimit) {
+        triggerSafeReload('auto_safe_idle_reload');
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    deploymentState.updateAvailable,
+    deploymentState.safeToReload,
+    deploymentState.reloadBlockedByLimit,
+    location.pathname,
+  ]);
 
   const [currentUser, setCurrentUser] = useState(null);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState('');
@@ -334,6 +395,11 @@ export default function App() {
 
   const setActiveTab = (tabName) => {
     const targetPath = TAB_ROUTES[tabName] || '/dashboard';
+    const snap = getDeploymentSnapshot();
+    if (snap.updateAvailable && snap.safeToReload && !snap.reloadBlockedByLimit) {
+      triggerSafeReload('route_navigation', { targetUrl: targetPath });
+      return;
+    }
     if (location.pathname !== targetPath) {
       navigate(targetPath);
     }
@@ -4381,6 +4447,76 @@ export default function App() {
         }}
       />
 
+      {/* Non-intrusive New Deployment Notification (shown when waiting on unsaved work or retry cap) */}
+      {deploymentState.updateAvailable && !dismissedUpdateBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '18px',
+            right: '18px',
+            zIndex: 99999,
+            maxWidth: '380px',
+            background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+            color: '#ffffff',
+            borderRadius: '12px',
+            padding: '12px 14px',
+            boxShadow: '0 12px 30px rgba(15, 23, 42, 0.35)',
+            border: '1px solid rgba(147, 197, 253, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            fontSize: '12.5px'
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: '800', marginBottom: '2px' }}>
+              New version available
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#dbeafe', lineHeight: 1.35 }}>
+              {deploymentState.activeTxCount > 0
+                ? `Waiting for ${deploymentState.activeTxCount} active save/API transaction to finish...`
+                : deploymentState.hasUnsaved
+                  ? 'Finish your current form work, or click Update now.'
+                  : 'Ready to load the latest version.'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={deploymentState.activeTxCount > 0}
+            onClick={() => triggerSafeReload('manual_banner_click', { forceManual: true })}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              background: deploymentState.activeTxCount > 0 ? '#64748b' : '#ffffff',
+              color: deploymentState.activeTxCount > 0 ? '#e2e8f0' : '#1e3a8a',
+              fontWeight: '800',
+              fontSize: '11.5px',
+              cursor: deploymentState.activeTxCount > 0 ? 'not-allowed' : 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            Update now
+          </button>
+          <button
+            type="button"
+            onClick={() => setDismissedUpdateBanner(true)}
+            aria-label="Dismiss update notification"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#cbd5e1',
+              cursor: 'pointer',
+              padding: '2px',
+              display: 'flex'
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
     </div>
   );
