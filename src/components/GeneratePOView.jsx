@@ -5302,11 +5302,13 @@ export default function GeneratePOView({
             onClick={() => setPoViewMode('history')}
             style={{
               padding: '8px 20px', borderRadius: '8px', fontSize: '13px', fontWeight: 'bold', height: 'auto', minHeight: 'unset',
-              color: (poViewMode === 'history' || poViewMode === 'report') ? '#fff' : 'var(--text-main)',
+              background: (poViewMode === 'history' || poViewMode === 'report') ? 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)' : 'transparent',
+              color: (poViewMode === 'history' || poViewMode === 'report') ? '#fff' : '#172554',
+              border: (poViewMode === 'history' || poViewMode === 'report') ? 'none' : '1px solid #bfdbfe',
               display: 'flex', alignItems: 'center', gap: '6px'
             }}
           >
-            <History size={16} /> 📊 PO Entries Master Report
+            <History size={16} /> 📊 PO Transactions
           </button>
           <button
             type="button"
@@ -7623,17 +7625,29 @@ export default function GeneratePOView({
           </div>
         </div>
       ) : (poViewMode === 'history' || poViewMode === 'report') ? (
-        <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.02)', backgroundColor: 'var(--bg-primary)' }}>
+        <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1.5px solid #bfdbfe', boxShadow: '0 10px 28px -5px rgba(15, 23, 42, 0.06)', backgroundColor: '#ffffff' }}>
 
           {/* Top Header & Export Action Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '16px', flexWrap: 'wrap' }}>
-            <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>📊 Purchase Order Entries & Master Report</span>
-              </h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                View complete PO entries with line item details, status tracking, person signatures audit, PDF black-border exports, and Excel formatting.
-              </p>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '20px',
+            gap: '16px',
+            flexWrap: 'wrap',
+            paddingBottom: '16px',
+            borderBottom: '2px solid #e2e8f0'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ width: '6px', height: '40px', borderRadius: '4px', background: 'linear-gradient(180deg, #1e3a8a 0%, #3b82f6 100%)' }} />
+              <div>
+                <h3 style={{ fontSize: '1.3rem', fontWeight: '900', margin: 0, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>📊 PO Transactions</span>
+                </h3>
+                <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '3px 0 0 0', fontWeight: '500' }}>
+                  Track all purchase order transactions, line-item breakdowns, approval status, PDF exports, and Excel reports.
+                </p>
+              </div>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -7641,7 +7655,7 @@ export default function GeneratePOView({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={handleExportPOReportPDF}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+                style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', border: '1px solid #fca5a5', backgroundColor: '#fef2f2', cursor: 'pointer' }}
                 title="Export Filtered PO Report to PDF with solid black cell borders"
               >
                 <Download size={14} />
@@ -7652,7 +7666,7 @@ export default function GeneratePOView({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={handleExportPOReportCSV}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', borderColor: '#6ee7b7', backgroundColor: '#ecfdf5' }}
+                style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#059669', border: '1px solid #6ee7b7', backgroundColor: '#ecfdf5', cursor: 'pointer' }}
                 title="Export Filtered PO Report to Excel (CSV)"
               >
                 <Download size={14} />
@@ -7664,7 +7678,7 @@ export default function GeneratePOView({
                 className="btn btn-secondary btn-sm"
                 onClick={fetchLivePOs}
                 disabled={loadingLivePOs}
-                style={{ height: '38px', borderRadius: '8px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700' }}
+                style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#1e3a8a', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer' }}
                 title="Refresh Live PO Records"
               >
                 <RefreshCw size={14} className={loadingLivePOs ? 'spin' : ''} />
@@ -7682,37 +7696,37 @@ export default function GeneratePOView({
             const sentCount = filteredHistoryPOs.filter(p => !p.status || (p.status || '').toLowerCase().includes('sent')).length;
 
             return (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Filtered POs</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>{totalCount}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderLeft: '4px solid #1e3a8a' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Filtered POs</div>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '3px' }}>{totalCount}</div>
                 </div>
 
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Value</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>₹{fmtMoney(totalSum)}</div>
+                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#eff6ff', border: '1px solid #bfdbfe', borderLeft: '4px solid #1d4ed8' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total Value</div>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#1e3a8a', marginTop: '3px' }}>₹{fmtMoney(totalSum)}</div>
                 </div>
 
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--accent-color)', textTransform: 'uppercase' }}>Sent to Vendor</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--accent-color)', marginTop: '2px' }}>{sentCount}</div>
+                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f8fbff', border: '1px solid #bfdbfe', borderLeft: '4px solid #2563eb' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sent to Vendor</div>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#1d4ed8', marginTop: '3px' }}>{sentCount}</div>
                 </div>
 
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#fef3c7', border: '1px solid #fde68a' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#b45309', textTransform: 'uppercase' }}>Pending Approval</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: '#b45309', marginTop: '2px' }}>{pendingCount}</div>
+                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', borderLeft: '4px solid #d97706' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pending Approval</div>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#b45309', marginTop: '3px' }}>{pendingCount}</div>
                 </div>
 
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: '700', color: '#10b981', textTransform: 'uppercase' }}>Completed</div>
-                  <div style={{ fontSize: '20px', fontWeight: '800', color: '#10b981', marginTop: '2px' }}>{completedCount}</div>
+                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderLeft: '4px solid #16a34a' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Completed</div>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#15803d', marginTop: '3px' }}>{completedCount}</div>
                 </div>
               </div>
             );
           })()}
 
           {/* Filters Bar */}
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: 'var(--bg-secondary)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: '#f1f5f9', padding: '11px 14px', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
             <select
               className="FilterSelect"
               value={poDateSort}
@@ -7857,21 +7871,25 @@ export default function GeneratePOView({
                       <tr
                         key={po.id}
                         style={{
-                          borderBottom: '1px solid #eff6ff',
-                          background: rowIndex % 2 === 1 ? 'rgba(245, 243, 255, 0.45)' : '#ffffff',
+                          borderBottom: '1px solid #e2e8f0',
+                          background: rowIndex % 2 === 1 ? '#f8fafc' : '#ffffff',
                           transition: 'background 0.15s ease',
-                          verticalAlign: 'top'
+                          verticalAlign: 'middle'
                         }}
                       >
-                        <td style={{ padding: '14px', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                          <div style={{ fontSize: '12.5px', letterSpacing: '0.01em' }}>{po.poNumber}</div>
-                          {po.designName && po.designName !== 'Custom PO' ? (
-                            <span style={{ backgroundColor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe', fontWeight: '700', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', marginTop: '4px', display: 'inline-block' }}>
-                              {po.designName}
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', marginTop: '3px', display: 'inline-block' }}>General PO</span>
-                          )}
+                        <td style={{ padding: '12px 14px', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '12px', fontFamily: 'monospace' }}>
+                            {po.poNumber}
+                          </span>
+                          <div>
+                            {po.designName && po.designName !== 'Custom PO' ? (
+                              <span style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', fontWeight: '700', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', marginTop: '4px', display: 'inline-block' }}>
+                                {po.designName}
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', marginTop: '4px', display: 'inline-block' }}>General PO</span>
+                            )}
+                          </div>
                         </td>
                         <td style={{ padding: '14px 12px', color: '#0f172a', whiteSpace: 'nowrap' }}>
                           <div style={{ fontWeight: '600', fontSize: '12.5px' }}>{po.date || 'N/A'}</div>
@@ -7959,7 +7977,7 @@ export default function GeneratePOView({
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => handleLoadPOFromHistory(po.poNumber)}
-                              style={{ padding: '5px 10px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '28px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              style={{ padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '29px', display: 'inline-flex', alignItems: 'center', gap: '4px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e3a8a', cursor: 'pointer' }}
                               title="Load PO details into active editor"
                             >
                               <PlusCircle size={12} /> Load
@@ -7968,7 +7986,7 @@ export default function GeneratePOView({
                               type="button"
                               className="btn btn-primary btn-sm"
                               onClick={() => handleDownloadPOFromHistory(po)}
-                              style={{ padding: '5px 10px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '28px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              style={{ padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '29px', display: 'inline-flex', alignItems: 'center', gap: '4px', border: 'none', background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', color: '#ffffff', cursor: 'pointer' }}
                               title="Download Purchase Order PDF"
                             >
                               <Download size={12} /> PDF

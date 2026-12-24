@@ -2,7 +2,7 @@ import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardList, AlertTriangle, CheckCircle, ArrowRight, Layers, HelpCircle, Printer, Trash2, Plus, RotateCcw, X, PrinterCheck, Shield, Send, ChevronDown, Search, FileText, Eye, Info, CheckCircle2, History, TrendingUp, BarChart3, Scan, Barcode, ShoppingCart, Check, User, Users, Download, Building, Package, Sparkles, Zap } from 'lucide-react';
+import { ClipboardList, AlertTriangle, AlertCircle, CheckCircle, ArrowRight, Layers, HelpCircle, Printer, Trash2, Plus, RotateCcw, X, PrinterCheck, Shield, Send, ChevronDown, Search, FileText, Eye, Info, CheckCircle2, History, TrendingUp, BarChart3, Scan, Barcode, ShoppingCart, Check, User, Users, Download, Building, Package, Sparkles, Zap } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import BarcodeMaterialIssueView from './BarcodeMaterialIssueView';
@@ -1176,6 +1176,7 @@ export default function MaterialIssueView({
   const fetchedLotIdRef = useRef('');
   const mappedLotIdRef = useRef('');
   const [formError, setFormError] = useState('');
+  const [missingFields, setMissingFields] = useState([]);
   const [formSuccess, setFormSuccess] = useState('');
   const [returnError, setReturnError] = useState('');
   const issueMode = 'initial';
@@ -1927,14 +1928,36 @@ export default function MaterialIssueView({
       setFormError(`❌ Component "${mismatchedItem.bomItemName}" does not match the material mapped in Lot ${selectedDesign.id}'s BOM! Only the exact mapped materials can be issued.`);
       return;
     }
+    const missingKeys = [];
+    const missingLabels = [];
     if (!personName || !personName.trim()) {
-      setFormError('Please enter the name of the person issuing the materials (Issuer).');
-      return;
+      missingKeys.push('personName');
+      missingLabels.push('Person Name (Issuer)');
     }
     if (!receiverName || !receiverName.trim()) {
-      setFormError('Please enter the received name / person receiving the materials.');
+      missingKeys.push('receiverName');
+      missingLabels.push('Received Name (Receiver)');
+    }
+    if (!receiverDept || !receiverDept.trim()) {
+      missingKeys.push('receiverDept');
+      missingLabels.push('Receiver Department / Line');
+    }
+    if (missingKeys.length > 0) {
+      setMissingFields(missingKeys);
+      setFormError(`⚠️ Please fill required field(s): ${missingLabels.join(', ')}`);
+      const firstId = missingKeys[0] === 'personName'
+        ? 'mi-issuer-input'
+        : missingKeys[0] === 'receiverName'
+          ? 'mi-receiver-input'
+          : 'mi-dept-input';
+      const el = document.getElementById(firstId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => { try { el.focus(); } catch (_) {} }, 250);
+      }
       return;
     }
+    setMissingFields([]);
 
     // For admin: show print preview modal before confirming issue
     // For normal users: submit for approval instead
@@ -3495,44 +3518,65 @@ export default function MaterialIssueView({
                 }}>
                   {/* Person Name (Issuer) */}
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
-                      <span>Person Name (Issuer)</span>
-                      <span style={{ color: 'var(--danger)' }}>*</span>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: missingFields.includes('personName') ? '#b91c1c' : '#1e3a8a' }}>
+                      <span>Person Name (Issuer) <span style={{ color: 'var(--danger)' }}>*</span></span>
+                      {missingFields.includes('personName') && <span style={{ fontSize: '10px', fontWeight: '800', color: '#dc2626' }}>Required</span>}
                     </label>
                     <input
+                      id="mi-issuer-input"
                       type="text"
                       className="form-input"
                       placeholder="e.g. John Doe"
                       value={personName}
-                      onChange={(e) => setPersonName(e.target.value)}
+                      onChange={(e) => {
+                        setPersonName(e.target.value);
+                        if (e.target.value.trim()) setMissingFields(prev => prev.filter(f => f !== 'personName'));
+                      }}
                       disabled={isSelectedDesignAlreadyIssued}
-                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                      style={{
+                        height: '38px',
+                        fontSize: '13px',
+                        backgroundColor: missingFields.includes('personName') ? '#fef2f2' : '#ffffff',
+                        borderColor: missingFields.includes('personName') ? '#ef4444' : undefined
+                      }}
                       required
                     />
                   </div>
 
                   {/* Received Name (Receiver Person) */}
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a' }}>
-                      <span>Received Name (Receiver)</span>
-                      <span style={{ color: 'var(--danger)' }}>*</span>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: missingFields.includes('receiverName') ? '#b91c1c' : '#1e3a8a' }}>
+                      <span>Received Name (Receiver) <span style={{ color: 'var(--danger)' }}>*</span></span>
+                      {missingFields.includes('receiverName') && <span style={{ fontSize: '10px', fontWeight: '800', color: '#dc2626' }}>Required</span>}
                     </label>
                     <input
+                      id="mi-receiver-input"
                       type="text"
                       className="form-input"
                       placeholder="e.g. Masterji / Tailor / Line Incharge"
                       value={receiverName}
-                      onChange={(e) => setReceiverName(e.target.value)}
+                      onChange={(e) => {
+                        setReceiverName(e.target.value);
+                        if (e.target.value.trim()) setMissingFields(prev => prev.filter(f => f !== 'receiverName'));
+                      }}
                       disabled={isSelectedDesignAlreadyIssued}
-                      style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                      style={{
+                        height: '38px',
+                        fontSize: '13px',
+                        backgroundColor: missingFields.includes('receiverName') ? '#fef2f2' : '#ffffff',
+                        borderColor: missingFields.includes('receiverName') ? '#ef4444' : undefined
+                      }}
                       required
                     />
                   </div>
 
                   {/* Receiver Department / Line */}
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: '#1e3a8a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>Receiver Department / Line</span>
+                    <label className="form-label" style={{ fontWeight: '700', fontSize: '12px', marginBottom: '4px', color: missingFields.includes('receiverDept') ? '#b91c1c' : '#1e3a8a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Receiver Department / Line <span style={{ color: 'var(--danger)' }}>*</span></span>
+                      {missingFields.includes('receiverDept') && !isManualReceiverDept && (
+                        <span style={{ fontSize: '10px', fontWeight: '800', color: '#dc2626' }}>Required</span>
+                      )}
                       {isManualReceiverDept && (
                         <button
                           type="button"
@@ -3550,17 +3594,27 @@ export default function MaterialIssueView({
                     </label>
                     {isManualReceiverDept ? (
                       <input
+                        id="mi-dept-input"
                         type="text"
                         className="form-input"
                         placeholder="Type department / line manually..."
                         value={receiverDept}
-                        onChange={(e) => setReceiverDept(e.target.value)}
+                        onChange={(e) => {
+                          setReceiverDept(e.target.value);
+                          if (e.target.value.trim()) setMissingFields(prev => prev.filter(f => f !== 'receiverDept'));
+                        }}
                         disabled={isSelectedDesignAlreadyIssued}
-                        style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff' }}
+                        style={{
+                          height: '38px',
+                          fontSize: '13px',
+                          backgroundColor: missingFields.includes('receiverDept') ? '#fef2f2' : '#ffffff',
+                          borderColor: missingFields.includes('receiverDept') ? '#ef4444' : undefined
+                        }}
                         autoFocus
                       />
                     ) : (
                       <select
+                        id="mi-dept-input"
                         className="form-input"
                         value={receiverDept || ''}
                         onChange={(e) => {
@@ -3570,10 +3624,17 @@ export default function MaterialIssueView({
                             setIsManualReceiverDept(true);
                           } else {
                             setReceiverDept(val);
+                            if (val.trim()) setMissingFields(prev => prev.filter(f => f !== 'receiverDept'));
                           }
                         }}
                         disabled={isSelectedDesignAlreadyIssued}
-                        style={{ height: '38px', fontSize: '13px', backgroundColor: '#ffffff', cursor: 'pointer' }}
+                        style={{
+                          height: '38px',
+                          fontSize: '13px',
+                          backgroundColor: missingFields.includes('receiverDept') ? '#fef2f2' : '#ffffff',
+                          borderColor: missingFields.includes('receiverDept') ? '#ef4444' : undefined,
+                          cursor: 'pointer'
+                        }}
                       >
                         <option value="">-- Select Department --</option>
                         <option value="Stitching">Stitching</option>
@@ -4626,6 +4687,26 @@ export default function MaterialIssueView({
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Bottom Error Banner near Issue Button */}
+                  {formError && (
+                    <div style={{
+                      marginTop: '14px',
+                      padding: '12px 16px',
+                      borderRadius: '10px',
+                      backgroundColor: '#fef2f2',
+                      border: '1.5px solid #fca5a5',
+                      color: '#b91c1c',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}>
+                      <AlertCircle size={17} style={{ flexShrink: 0 }} />
+                      <span>{formError}</span>
+                    </div>
+                  )}
 
                   {/* Bottom Quick Issue Cart Action Bar */}
                   <div style={{

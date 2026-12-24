@@ -11,13 +11,18 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
   const [scanTableMode, setScanTableMode] = useState('all'); // 'all' | 'scan_app'
   const [expandedRowId, setExpandedRowId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const fetchLogs = () => {
-    setLoading(true);
+  const fetchLogs = (silent = false) => {
+    if (!silent && logs.length === 0) {
+      setLoading(true);
+    } else if (!silent) {
+      setRefreshing(true);
+    }
     const backendUrl = getBackendUrl();
     Promise.all([
       fetch(`${backendUrl}/api/scans`).then(r => r.ok ? r.json() : []).catch(() => []),
@@ -95,17 +100,18 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
       })
       .catch(err => {
         console.error('Failed to fetch scans logs:', err);
-        setLogs([]);
+        if (!silent && logs.length === 0) setLogs([]);
       })
       .finally(() => {
         setLoading(false);
+        setRefreshing(false);
       });
   };
 
   useEffect(() => {
-    fetchLogs();
+    fetchLogs(false);
     const poll = setInterval(() => {
-      if (!document.hidden) fetchLogs();
+      if (!document.hidden) fetchLogs(true);
     }, 30000);
     return () => clearInterval(poll);
   }, []);
@@ -242,35 +248,44 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',
+        paddingBottom: '14px',
+        borderBottom: '2px solid #e2e8f0',
         alignItems: 'center',
         marginBottom: '20px',
         flexWrap: 'wrap',
         gap: '16px'
       }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <QrCode size={22} style={{ color: '#004b87' }} />
-            <span>QR Scanner Database Logs</span>
-          </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0 0' }}>
-            Real-time scanner checkpoints for Gate Entry, Material Inward, RGP Dispatches, and Supplier Verification.
-          </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ width: '6px', height: '40px', borderRadius: '4px', background: 'linear-gradient(180deg, #1e3a8a 0%, #3b82f6 100%)' }} />
+          <div>
+            <h2 style={{ margin: 0, fontSize: '21px', fontWeight: '900', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <QrCode size={22} style={{ color: '#1e3a8a' }} />
+              <span>QR Scanner Database Logs</span>
+              <span style={{ fontSize: '10.5px', fontWeight: '800', padding: '2px 9px', borderRadius: '999px', background: '#dcfce7', color: '#15803d', border: '1px solid #86efac' }}>
+                ● Auto-Sync
+              </span>
+            </h2>
+            <p style={{ color: '#64748b', fontSize: '12.5px', margin: '3px 0 0 0', fontWeight: '500' }}>
+              Real-time scanner checkpoints for Gate Entry, Material Inward, RGP Dispatches, and Supplier Verification.
+            </p>
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button
-            onClick={fetchLogs}
+            onClick={() => fetchLogs(false)}
+            disabled={refreshing}
             className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '7px 12px' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '700', padding: '8px 14px', borderRadius: '9px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1e3a8a', cursor: 'pointer' }}
           >
-            <RotateCcw size={13} />
-            <span>Refresh</span>
+            <RotateCcw size={13} className={refreshing ? 'spin' : ''} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
 
           <button
             onClick={handleExportExcel}
             className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '7px 12px', borderColor: '#10b981', color: '#10b981' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '700', padding: '8px 14px', borderRadius: '9px', border: '1px solid #6ee7b7', background: '#ecfdf5', color: '#059669', cursor: 'pointer' }}
           >
             <FileSpreadsheet size={13} />
             <span>Excel</span>
@@ -279,8 +294,8 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
           <button
             onClick={handleExportPDF}
             style={{
-              display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '7px 14px',
-              borderRadius: '8px', border: 'none', background: '#004b87', color: '#ffffff', fontWeight: '700', cursor: 'pointer'
+              display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '8px 16px',
+              borderRadius: '9px', border: 'none', background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', color: '#ffffff', fontWeight: '700', cursor: 'pointer', boxShadow: '0 4px 12px rgba(30, 58, 138, 0.2)'
             }}
           >
             <Download size={13} />
@@ -292,39 +307,39 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
       {/* KPI Ribbon */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-        gap: '10px',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+        gap: '12px',
         marginBottom: '20px'
       }}>
         {[
-          { label: 'Total Scans', value: logs.length, color: '#0284c7', bg: '#e0f2fe' },
-          { label: 'Gate Entries', value: logs.filter(l => l.scan_type === 'gate_entry').length, color: '#10b981', bg: '#d1fae5' },
-          { label: 'Material In', value: logs.filter(l => l.scan_type === 'material_in').length, color: '#3b82f6', bg: '#dbeafe' },
-          { label: 'RGP Issues', value: logs.filter(l => l.scan_type === 'rgp_entry').length, color: '#a855f7', bg: '#f3e8ff' },
-          { label: 'RGP Returns', value: logs.filter(l => l.scan_type === 'rgp_return').length, color: '#ec4899', bg: '#fce7f3' },
-          { label: 'Filtered', value: filteredLogs.length, color: '#f59e0b', bg: '#fef3c7' }
+          { label: 'Total Scans', value: logs.length, color: '#1e3a8a', bg: '#eff6ff', border: '#bfdbfe' },
+          { label: 'Gate Entries', value: logs.filter(l => l.scan_type === 'gate_entry').length, color: '#15803d', bg: '#f0fdf4', border: '#bbf7d0' },
+          { label: 'Material In', value: logs.filter(l => l.scan_type === 'material_in').length, color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
+          { label: 'RGP Issues', value: logs.filter(l => l.scan_type === 'rgp_entry').length, color: '#7e22ce', bg: '#faf5ff', border: '#e9d5ff' },
+          { label: 'RGP Returns', value: logs.filter(l => l.scan_type === 'rgp_return').length, color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' },
+          { label: 'Filtered', value: filteredLogs.length, color: '#b45309', bg: '#fffbeb', border: '#fde68a' }
         ].map((kpi, idx) => (
-          <div key={idx} style={{ padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
-            <div style={{ fontSize: '18px', fontWeight: '800', color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{kpi.label}</div>
+          <div key={idx} style={{ padding: '12px 14px', borderRadius: '11px', background: kpi.bg, border: `1px solid ${kpi.border}`, borderLeft: `4px solid ${kpi.color}` }}>
+            <div style={{ fontSize: '20px', fontWeight: '900', color: kpi.color }}>{kpi.value}</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', marginTop: '2px' }}>{kpi.label}</div>
           </div>
         ))}
       </div>
 
       {/* Switch Tabs: All Scanner Logs vs Mobile App (scan_app) */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-        <div style={{ display: 'inline-flex', background: '#f1f5f9', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '4px', gap: '4px' }}>
+        <div style={{ display: 'inline-flex', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '11px', padding: '4px', gap: '4px' }}>
           <button
             type="button"
             onClick={() => { setScanTableMode('all'); setExpandedRowId(null); }}
             style={{
-              padding: '7px 14px',
-              borderRadius: '7px',
+              padding: '8px 16px',
+              borderRadius: '8px',
               border: 'none',
               fontSize: '12.5px',
               fontWeight: '700',
               cursor: 'pointer',
-              background: scanTableMode === 'all' ? '#004b87' : 'transparent',
+              background: scanTableMode === 'all' ? 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)' : 'transparent',
               color: scanTableMode === 'all' ? '#ffffff' : '#334155'
             }}
           >
@@ -334,13 +349,13 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
             type="button"
             onClick={() => { setScanTableMode('scan_app'); setExpandedRowId(null); }}
             style={{
-              padding: '7px 14px',
-              borderRadius: '7px',
+              padding: '8px 16px',
+              borderRadius: '8px',
               border: 'none',
               fontSize: '12.5px',
               fontWeight: '700',
               cursor: 'pointer',
-              background: scanTableMode === 'scan_app' ? '#004b87' : 'transparent',
+              background: scanTableMode === 'scan_app' ? 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)' : 'transparent',
               color: scanTableMode === 'scan_app' ? '#ffffff' : '#334155'
             }}
           >
@@ -350,13 +365,13 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
             type="button"
             onClick={() => { setScanTableMode('scanner_details_app'); setExpandedRowId(null); }}
             style={{
-              padding: '7px 14px',
-              borderRadius: '7px',
+              padding: '8px 16px',
+              borderRadius: '8px',
               border: 'none',
               fontSize: '12.5px',
               fontWeight: '700',
               cursor: 'pointer',
-              background: scanTableMode === 'scanner_details_app' ? '#004b87' : 'transparent',
+              background: scanTableMode === 'scanner_details_app' ? 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)' : 'transparent',
               color: scanTableMode === 'scanner_details_app' ? '#ffffff' : '#334155'
             }}
           >
@@ -532,10 +547,10 @@ export default function ScannerLogsView({ currencySymbol = 'R' }) {
           <div style={{ fontSize: '12px' }}>Scanned entries will show up here automatically once submitted from QR links.</div>
         </div>
       ) : (
-        <div className="table-responsive" style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+        <div className="table-responsive" style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '12px', boxShadow: '0 4px 14px rgba(15, 23, 42, 0.04)' }}>
           <table className="table table-striped" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
-              <tr style={{ textAlign: 'left', backgroundColor: '#004b87', color: '#ffffff' }}>
+              <tr style={{ textAlign: 'left', background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff' }}>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Scan Time</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Updated At</th>
                 <th style={{ padding: '12px 10px', fontSize: '12px' }}>Lot / Ref No</th>

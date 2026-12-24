@@ -713,7 +713,7 @@ export default function MaterialDetailsView({
         } catch (_) { }
       }
 
-      // Match Item Code record strictly like ItemCodeReportView
+      // Match Item Code record strictly by ST / MT code first (never mix different ST IDs with same name)
       const mItemCode = String(material.itemCode || '').trim();
       const mId = String(material.id || '').trim();
       const mName = String(material.name || '').trim();
@@ -721,13 +721,13 @@ export default function MaterialDetailsView({
       const matchedItemCode = itemCodesList.find(ic => {
         const icCode = String(ic.item_code || '').trim().toLowerCase();
         const icMt = String(ic.mt_code || '').trim().toLowerCase();
-        const icName = String(ic.item_name || '').trim().toLowerCase();
-
         if (mItemCode && icCode === mItemCode.toLowerCase()) return true;
         if (mId && (icCode === mId.toLowerCase() || icMt === mId.toLowerCase())) return true;
-        if (mName && icName && icName === mName.toLowerCase()) return true;
         return false;
-      });
+      }) || (!mItemCode && !mId ? itemCodesList.find(ic => {
+        const icName = String(ic.item_name || '').trim().toLowerCase();
+        return Boolean(mName && icName && icName === mName.toLowerCase());
+      }) : null);
 
       const code = matchedItemCode?.item_code || mItemCode || (mId.toUpperCase().startsWith('ST') ? mId : '');
       const mt = matchedItemCode?.mt_code || (mId.toUpperCase().startsWith('M') ? mId : (material.legacyCode || ''));
@@ -737,21 +737,35 @@ export default function MaterialDetailsView({
       const norm = (val) => String(val || '').trim().toLowerCase();
       const normCode = norm(code);
       const normMt = norm(mt);
+      const normMatId = norm(mId);
       const normName = norm(name);
 
-      // 1. Inwards Matching (strictly identical to ItemCodeReportView)
-      const matchedInwards = rawWeightCaptures.filter(w => {
-        const wCode = norm(w.itemCode);
-        const wMatCode = norm(w.materialCode || w.materialId);
-        const wMatName = norm(w.materialName);
+      const isRecordMatchByStId = (recCode, recMatId, recName) => {
+        const c = norm(recCode);
+        const mid = norm(recMatId);
+        const rName = norm(recName);
 
-        if (normCode && (wCode === normCode || wMatCode === normCode)) return true;
-        if (normMt && (wMatCode === normMt || wCode === normMt)) return true;
-        if (normName && wMatName && wMatName === normName) return true;
+        if (normCode && (c === normCode || mid === normCode)) return true;
+        if (normMt && (c === normMt || mid === normMt)) return true;
+        if (normMatId && (c === normMatId || mid === normMatId)) return true;
+
+        // If this material has an ST ID, never match records that belong to a different ST ID or only share the same name
+        if (normCode) {
+          return false;
+        }
+
+        // Only for legacy materials without any ST ID: allow name match if record also has no ST code
+        const hasRecCode = Boolean(c || mid);
+        if (!hasRecCode && normName && rName && rName === normName) return true;
         return false;
-      });
+      };
 
-      // 2. Issues & Returns Matching (strictly identical to ItemCodeReportView)
+      // 1. Inwards Matching (strictly by ST ID / MT Code / Material ID)
+      const matchedInwards = rawWeightCaptures.filter(w =>
+        isRecordMatchByStId(w.itemCode, w.materialCode || w.materialId, w.materialName)
+      );
+
+      // 2. Issues & Returns Matching (strictly by ST ID / MT Code / Material ID)
       const matchedIssues = [];
       allIssueLogs.forEach(log => {
         let matItems = [];
@@ -760,15 +774,7 @@ export default function MaterialDetailsView({
         } catch (_) { matItems = []; }
 
         matItems.forEach(m => {
-          const mItemCode = norm(m.itemCode);
-          const mMatId = norm(m.materialId);
-          const mNameClean = norm(m.name || m.materialName);
-
-          const isMatch = (
-            (normCode && (mItemCode === normCode || mMatId === normCode)) ||
-            (normMt && (mMatId === normMt || mItemCode === normMt)) ||
-            (normName && mNameClean && mNameClean === normName)
-          );
+          const isMatch = isRecordMatchByStId(m.itemCode, m.materialId || m.materialCode, m.name || m.materialName);
 
           if (isMatch) {
             const isRet = log.isReturn === true || log.isReturn === 1 || String(log.isReturn).toLowerCase() === 'true';
@@ -796,17 +802,10 @@ export default function MaterialDetailsView({
         });
       });
 
-      // 3. Location Transfers Matching (strictly identical to ItemCodeReportView)
-      const matchedTransfers = rawTransfers.filter(t => {
-        const tCode = norm(t.itemCode);
-        const tMatCode = norm(t.materialCode || t.materialId);
-        const tMatName = norm(t.materialName);
-
-        if (normCode && (tCode === normCode || tMatCode === normCode)) return true;
-        if (normMt && (tMatCode === normMt || tCode === normMt)) return true;
-        if (normName && tMatName && tMatName === normName) return true;
-        return false;
-      });
+      // 3. Location Transfers Matching (strictly by ST ID / MT Code / Material ID)
+      const matchedTransfers = rawTransfers.filter(t =>
+        isRecordMatchByStId(t.itemCode, t.materialCode || t.materialId, t.materialName)
+      );
 
       // ── Build Unified Transaction Statement / Ledger ─────────────────────────────
       const txList = [];
