@@ -392,6 +392,106 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
 
   const activeTab = PATH_TO_TAB[location.pathname] || 'dashboard';
+  const currentUserRef = useRef(currentUser);
+  const activeTabRef = useRef(activeTab);
+  const prevLoggedTabRef = useRef(null);
+  useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
+  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+
+  // Attach user & active-tab context headers on backend API mutations for universal audit logging
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.__mhAuditFetchWrapped) return;
+    const origFetch = window.fetch.bind(window);
+    window.__mhAuditFetchWrapped = true;
+    window.fetch = (input, init = {}) => {
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+        const base = getBackendUrl();
+        const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+        if (base && url.startsWith(base) && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          const user = currentUserRef.current;
+          const headers = new Headers(init.headers || (input && typeof input !== 'string' ? input.headers : undefined) || {});
+          if (user?.username && !headers.has('x-user-name')) headers.set('x-user-name', user.username);
+          if (user?.role && !headers.has('x-user-role')) headers.set('x-user-role', user.role);
+          if (activeTabRef.current && !headers.has('x-active-tab')) headers.set('x-active-tab', activeTabRef.current);
+          init = { ...init, headers };
+        }
+      } catch (_) { }
+      return origFetch(input, init);
+    };
+  }, []);
+
+  // Log panel / tab shifts across all panels
+  useEffect(() => {
+    const user = currentUser;
+    if (!user?.username) return;
+    const prev = prevLoggedTabRef.current;
+    if (prev === activeTab) return;
+    prevLoggedTabRef.current = activeTab;
+
+    const panelLabels = {
+      dashboard: 'Dashboard',
+      design: 'Below of Material',
+      material_verification: 'Stock Accessories',
+      rgp: 'Returnable Gate Pass',
+      rgp_without_bom: 'Create RGP (Without BOM)',
+      zip_po: 'Zip Purcharge Orders',
+      dori_po: 'Dori Purcharge Orders',
+      zip_dori_issue: 'Zip & Dori Issue',
+      bone_issue: 'Material Issue',
+      elastic_issue: 'Elastic Issue',
+      elastic_tape_issue: 'Elastic & Tape Issue',
+      generate_po: 'Generate PO',
+      history: 'Production Work',
+      scanner_logs: 'Scanner Log',
+      scanner_details: 'Scanner Details',
+      weight_capture: 'Material Add',
+      material_issue: 'Material Issue',
+      barcode_material_issue: 'Barcode Material Issue',
+      without_bom_material_issue: 'Without BOM Material Issue',
+      extra_material_issue: 'Extra Material Issue',
+      return_material: 'Return Material',
+      material_details: 'Material Detail',
+      material_transfer: 'Material Transfer',
+      warehouse_locations: 'Warehouse Locations',
+      reports_history: 'Report and History',
+      movement_report: 'All Issued & Added Report',
+      settings: 'Setting',
+      approval_queue: user.role === 'Admin' ? 'Approval Queue' : 'My Requests',
+      item_codes: 'Item Code Generator',
+      cone_item_codes: 'Yarn Item Code Master',
+      cone_material_add: 'Yarn Material Add',
+      issue_cone: 'Issue Yarn',
+      material_detail_cone: 'Material Detail Yarn',
+      cone_material_return: 'Yarn Material Return',
+      yarn_issue_details: 'Yarn Issue Details',
+      challan: 'Component Issue Challan',
+      combine_hub: 'Combine RGP, PO & Scans',
+      lot_costing: 'Lot Material Costing',
+      bom_allotment: 'BOM Stock Allotment'
+    };
+
+    const nextLabel = panelLabels[activeTab] || activeTab;
+    const prevLabel = prev ? (panelLabels[prev] || prev) : null;
+    const details = prevLabel
+      ? `Shifted tab/panel from "${prevLabel}" to "${nextLabel}"`
+      : `Opened panel "${nextLabel}"`;
+
+    fetch(`${getBackendUrl()}/api/activity-logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        panel: nextLabel,
+        tab: activeTab,
+        action: 'TAB_SHIFT',
+        entityType: 'NAVIGATION',
+        entityId: activeTab,
+        actorName: user.username,
+        actorRole: user.role || '',
+        details
+      })
+    }).catch(() => { });
+  }, [activeTab, currentUser]);
 
   const setActiveTab = (tabName) => {
     const targetPath = TAB_ROUTES[tabName] || '/dashboard';

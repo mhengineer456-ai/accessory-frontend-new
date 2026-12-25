@@ -145,29 +145,63 @@ const fmtMoney = (n) =>
     maximumFractionDigits: 2,
   });
 
-function generateNextPoNumber(existingPoNumbers) {
-  const parsedNumbers = [];
+function extractPoYear(yearOrDate) {
+  if (typeof yearOrDate === 'number' && yearOrDate >= 2000 && yearOrDate <= 2100) {
+    return yearOrDate;
+  }
+  const s = String(yearOrDate || '').trim();
+  if (/^\d{4}$/.test(s)) {
+    const y = parseInt(s, 10);
+    if (y >= 2000 && y <= 2100) return y;
+  }
+  const isoMatch = s.match(/^(\d{4})[-/]/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    if (y >= 2000 && y <= 2100) return y;
+  }
+  const dmyMatch = s.match(/[-/](\d{4})(?:\s|$)/);
+  if (dmyMatch) {
+    const y = parseInt(dmyMatch[1], 10);
+    if (y >= 2000 && y <= 2100) return y;
+  }
+  return new Date().getFullYear();
+}
+
+function isValidYearPoFormat(poStr, targetYear = null) {
+  const m = String(poStr || '').trim().match(/^PO\/(\d{4})\/(\d+)$/i);
+  if (!m) return false;
+  if (targetYear !== null && parseInt(m[1], 10) !== targetYear) return false;
+  return true;
+}
+
+function poSortValue(poStr) {
+  const s = String(poStr || '').trim();
+  const yrMatch = s.match(/^PO\/(\d{4})\/(\d+)$/i);
+  if (yrMatch) {
+    return parseInt(yrMatch[1], 10) * 1000000 + parseInt(yrMatch[2], 10);
+  }
+  return parseInt(s.replace(/\D/g, ''), 10) || 0;
+}
+
+function generateNextPoNumber(existingPoNumbers, yearOrDate = null) {
+  const targetYear = extractPoYear(yearOrDate);
+  let maxSeq = 0;
   if (Array.isArray(existingPoNumbers)) {
     existingPoNumbers.forEach(poStr => {
       if (poStr) {
-        const match = String(poStr).match(/PO-?(\d+)/i) || String(poStr).match(/\d+/);
+        const match = String(poStr).trim().match(/^PO\/(\d{4})\/(\d+)$/i);
         if (match) {
-          const num = parseInt(match[1] || match[0], 10);
-          // Strictly consider numbers in the 11000 series range (11000 to 11999)
-          if (num >= 11000 && num < 12000) {
-            parsedNumbers.push(num);
+          const y = parseInt(match[1], 10);
+          const seq = parseInt(match[2], 10);
+          if (y === targetYear && seq > maxSeq) {
+            maxSeq = seq;
           }
         }
       }
     });
   }
 
-  if (parsedNumbers.length === 0) {
-    return 'PO-11001';
-  }
-
-  const maxNum = Math.max(...parsedNumbers);
-  return `PO-${maxNum + 1}`;
+  return `PO/${targetYear}/${maxSeq + 1}`;
 }
 
 const blankRow = () => ({
@@ -1540,8 +1574,7 @@ export default function GeneratePOView({
       const isoTs = new Date(raw).getTime();
       if (!isNaN(isoTs) && isoTs > 0) return isoTs;
     }
-    const num = parseInt(String(po.poNumber || po.id || '').replace(/\D/g, ''), 10);
-    return num || 0;
+    return poSortValue(po.poNumber || po.id);
   }, []);
 
   const allVendors = useMemo(() => {
@@ -1661,8 +1694,8 @@ export default function GeneratePOView({
     return filtered.sort((a, b) => {
       const tsA = parsePoDate(a);
       const tsB = parsePoDate(b);
-      const numA = parseInt(String(a.poNumber || a.id || '').replace(/\D/g, ''), 10) || 0;
-      const numB = parseInt(String(b.poNumber || b.id || '').replace(/\D/g, ''), 10) || 0;
+      const numA = poSortValue(a.poNumber || a.id);
+      const numB = poSortValue(b.poNumber || b.id);
 
       if (poDateSort === 'oldest') {
         if (tsA !== tsB && tsA > 0 && tsB > 0) return tsA - tsB;
@@ -2679,6 +2712,8 @@ export default function GeneratePOView({
         const normDesc = normalizeMatToken(rawDesc);
         const rawItemCat = String(itm?.department || itm?.dept || '').trim();
         const normItemCat = normalizeMatToken(rawItemCat);
+        const rawShade = String(itm?.shade || itm?.color || '').trim();
+        const normShade = rawShade.toLowerCase().replace(/\s+/g, ' ');
         if (!normDesc && !normItemCat) return;
         const itemLots = String(itm?.lotNo || itm?.lotNumber || '').split(',').map(normalizeLotToken).filter(Boolean);
         const effLots = itemLots.length > 0 ? itemLots : Array.from(headerLots);
@@ -2688,6 +2723,7 @@ export default function GeneratePOView({
             lotKey,
             normMat: normDesc,
             normItemCat,
+            normShade,
             materialName: rawDesc || rawItemCat,
             itemCategory: rawItemCat,
             poNumber: pNum,
@@ -3170,6 +3206,7 @@ export default function GeneratePOView({
   const [lotGateListMsg, setLotGateListMsg] = useState('');
   const [lotPoStep, setLotPoStep] = useState(1); // 1 = Add Lots & Check Eligibility, 2 = PO Items List, 3 = Signatures & Save
   const [shadePoStep, setShadePoStep] = useState(1); // 1 = Select Lot & Cutting Shades/BOM, 2 = PO Document
+  const [shadeResetKey, setShadeResetKey] = useState(0);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfPreviewMeta, setPdfPreviewMeta] = useState(null);
 
@@ -3753,6 +3790,8 @@ export default function GeneratePOView({
       const descNorm = normalizeMatToken(descRaw);
       const itemNameRaw = String(r?.department || '').trim();
       const itemNameNorm = normalizeMatToken(itemNameRaw);
+      const rowShadeRaw = String(r?.shade || '').trim();
+      const rowShadeNorm = rowShadeRaw.toLowerCase().replace(/\s+/g, ' ');
       const rowLotRaw = String(r?.lotNo || '').trim() || String(matchedDesign?.id || selectedDesignId || '').trim();
       const rowLotNorm = normalizeLotToken(rowLotRaw) || designLotNorm;
       if (!rowLotNorm || (!descNorm && !itemNameNorm)) return;
@@ -3766,6 +3805,7 @@ export default function GeneratePOView({
       const localMatches = poLotMaterialEntries.filter(e =>
         e.lotKey === rowLotNorm &&
         (!currentPoNorm || e.poNumber.toLowerCase() !== currentPoNorm) &&
+        String(e.normShade || '') === rowShadeNorm &&
         (
           (itemNameNorm && e.normItemCat && e.normItemCat === itemNameNorm) ||
           (descNorm && e.normMat && e.normMat === descNorm)
@@ -3775,6 +3815,7 @@ export default function GeneratePOView({
       const serverMatchNums = (
         serverEntry &&
         normalizeLotToken(serverEntry.lotNo) === rowLotNorm &&
+        String(serverEntry.shade || '').trim().toLowerCase().replace(/\s+/g, ' ') === rowShadeNorm &&
         (normalizeMatToken(serverEntry.itemName) === itemNameNorm || normalizeMatToken(serverEntry.description) === descNorm)
       ) ? (serverEntry.existingPoNumbers || []) : [];
 
@@ -3784,9 +3825,10 @@ export default function GeneratePOView({
       ]));
 
       if (existingPoNumbers.length > 0) {
-        const displayLabel = itemNameRaw && descRaw
+        const baseLabel = itemNameRaw && descRaw
           ? `${itemNameRaw} (${descRaw})`
           : (itemNameRaw || descRaw);
+        const displayLabel = rowShadeRaw ? `${baseLabel} [${rowShadeRaw}]` : baseLabel;
         const info = {
           rowIndex: idx,
           lotNo: rowLotRaw.replace(/^(lot\s*#?|#)/i, '').trim() || rowLotNorm,
@@ -3794,7 +3836,7 @@ export default function GeneratePOView({
           existingPoNumbers
         };
         byRowIdx.set(idx, info);
-        const key = `${rowLotNorm}||${itemNameNorm}||${descNorm}`;
+        const key = `${rowLotNorm}||${itemNameNorm}||${descNorm}||${rowShadeNorm}`;
         if (!seenUnique.has(key)) {
           seenUnique.add(key);
           uniqueDupes.push(info);
@@ -3813,6 +3855,8 @@ export default function GeneratePOView({
     const itemNameNorm = normalizeMatToken(itemNameRaw);
     const descRaw = String(candidateRow?.description || '').trim();
     const descNorm = normalizeMatToken(descRaw);
+    const shadeRaw = String(candidateRow?.shade || '').trim();
+    const shadeNorm = shadeRaw.toLowerCase().replace(/\s+/g, ' ');
     const currentPoNorm = String(poNumber || '').trim().toLowerCase();
 
     if (
@@ -3833,6 +3877,7 @@ export default function GeneratePOView({
     const localMatches = poLotMaterialEntries.filter(e =>
       e.lotKey === lotNorm &&
       (!currentPoNorm || e.poNumber.toLowerCase() !== currentPoNorm) &&
+      String(e.normShade || '') === shadeNorm &&
       (
         (itemNameNorm && e.normItemCat && e.normItemCat === itemNameNorm) ||
         (descNorm && e.normMat && e.normMat === descNorm)
@@ -3852,6 +3897,7 @@ export default function GeneratePOView({
             department: itemNameRaw,
             name: descRaw,
             description: descRaw,
+            shade: shadeRaw,
             lotNo: cleanLot
           }]
         })
@@ -3870,11 +3916,12 @@ export default function GeneratePOView({
           lotNo: cleanLot,
           itemName: itemNameRaw,
           description: descRaw,
+          shade: shadeRaw,
           existingPoNumbers: foundPoNumbers
         }
       }));
-      const label = itemNameRaw || descRaw;
-      const alertKey = `${rowIdx}||${lotNorm}||${normalizeMatToken(label)}||${foundPoNumbers.join(',')}`;
+      const label = shadeRaw ? `${itemNameRaw || descRaw} [${shadeRaw}]` : (itemNameRaw || descRaw);
+      const alertKey = `${rowIdx}||${lotNorm}||${normalizeMatToken(label)}||${shadeNorm}||${foundPoNumbers.join(',')}`;
       if (lastRowDupAlertRef.current !== alertKey) {
         lastRowDupAlertRef.current = alertKey;
         alert(`⚠ Already Created!\n\nLot #${cleanLot} + "${label}" already has PO: ${foundPoNumbers.join(', ')}`);
@@ -4041,17 +4088,32 @@ export default function GeneratePOView({
 
 
   // Load PO numbers and sheet config
-  // Immediately fetch authoritative next unique PO number on mount
+  // Immediately fetch authoritative next unique PO number on mount (and when orderDate year changes)
   useEffect(() => {
-    fetch(`${getBackendUrl()}/api/pos/next-number`)
+    const yr = extractPoYear(orderDate);
+    fetch(`${getBackendUrl()}/api/pos/next-number?year=${yr}`)
       .then(r => r.json())
       .then(data => {
-        if (data.success && data.nextPoNumber) {
-          setPoNumber(data.nextPoNumber);
+        if (data.success && isValidYearPoFormat(data.nextPoNumber, yr)) {
+          setPoNumber(prev => {
+            const m = String(prev || '').trim().match(/^PO\/(\d{4})\/(\d+)$/i);
+            if (!prev || (m && parseInt(m[1], 10) !== yr)) {
+              return data.nextPoNumber;
+            }
+            return prev;
+          });
         }
       })
-      .catch(() => { });
-  }, []);
+      .catch(() => {
+        setPoNumber(prev => {
+          const m = String(prev || '').trim().match(/^PO\/(\d{4})\/(\d+)$/i);
+          if (m && parseInt(m[1], 10) !== yr) {
+            return generateNextPoNumber(availablePONumbers, yr);
+          }
+          return prev;
+        });
+      });
+  }, [orderDate]);
 
   useEffect(() => {
     loadAvailablePONumbers();
@@ -4059,12 +4121,13 @@ export default function GeneratePOView({
 
   async function loadAvailablePONumbers(newlyAddedPoNo = null) {
     try {
+      const yr = extractPoYear(orderDate);
       // 1. Fetch server's authoritative next PO number
       let serverNextPo = null;
       try {
-        const sRes = await fetch(`${getBackendUrl()}/api/pos/next-number`);
+        const sRes = await fetch(`${getBackendUrl()}/api/pos/next-number?year=${yr}`);
         const sData = await sRes.json();
-        if (sData.success && sData.nextPoNumber) {
+        if (sData.success && isValidYearPoFormat(sData.nextPoNumber, yr)) {
           serverNextPo = sData.nextPoNumber;
         }
       } catch (_) { }
@@ -4092,16 +4155,12 @@ export default function GeneratePOView({
         combined.push(newlyAddedPoNo.trim());
       }
 
-      // Sort properly descending by number
-      combined.sort((a, b) => {
-        const numA = parseInt(a.replace(/\D/g, ''), 10) || 0;
-        const numB = parseInt(b.replace(/\D/g, ''), 10) || 0;
-        return numB - numA;
-      });
+      // Sort properly descending by year & number
+      combined.sort((a, b) => poSortValue(b) - poSortValue(a));
 
       setAvailablePONumbers(combined);
       if (!prefilledPoData) {
-        const localNext = generateNextPoNumber(combined);
+        const localNext = generateNextPoNumber(combined, orderDate);
         setPoNumber(serverNextPo || localNext);
       }
     } catch (e) {
@@ -4135,15 +4194,16 @@ export default function GeneratePOView({
   }, [prefilledPoData, setPrefilledPoData]);
 
   const handleRegeneratePoNumber = async () => {
+    const yr = extractPoYear(orderDate);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/pos/next-number`);
+      const res = await fetch(`${getBackendUrl()}/api/pos/next-number?year=${yr}`);
       const data = await res.json();
-      if (data.success && data.nextPoNumber) {
+      if (data.success && isValidYearPoFormat(data.nextPoNumber, yr)) {
         setPoNumber(data.nextPoNumber);
         return;
       }
     } catch (_) { }
-    setPoNumber(generateNextPoNumber(availablePONumbers));
+    setPoNumber(generateNextPoNumber(availablePONumbers, yr));
   };
 
   const makeUniquePoNumber = () => {
@@ -4444,18 +4504,20 @@ export default function GeneratePOView({
   });
 
   const resetForm = async () => {
+    const resetDate = todayISO();
+    const yr = extractPoYear(resetDate);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/pos/next-number`);
+      const res = await fetch(`${getBackendUrl()}/api/pos/next-number?year=${yr}`);
       const data = await res.json();
-      if (data.success && data.nextPoNumber) {
+      if (data.success && isValidYearPoFormat(data.nextPoNumber, yr)) {
         setPoNumber(data.nextPoNumber);
       } else {
-        setPoNumber(generateNextPoNumber(availablePONumbers));
+        setPoNumber(generateNextPoNumber(availablePONumbers, yr));
       }
     } catch (_) {
-      setPoNumber(generateNextPoNumber(availablePONumbers));
+      setPoNumber(generateNextPoNumber(availablePONumbers, yr));
     }
-    setOrderDate(todayISO());
+    setOrderDate(resetDate);
     setOrderTime(nowTime());
     setExpectedDate("");
     setExpectedTime("");
@@ -4901,6 +4963,8 @@ export default function GeneratePOView({
       alert(`PO ${payload.meta.poNumber} has been successfully issued & stored in local MySQL database!`);
       resetForm();
       setLotPoStep(1);
+      setShadePoStep(1);
+      setShadeResetKey(k => k + 1);
       setGateLots([]);
       setGateLotInput('');
       setGateSupplierName('');
@@ -6658,7 +6722,44 @@ export default function GeneratePOView({
                     <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '5px', marginBottom: '2px' }}>
                       Supplier Information
                     </div>
-                    <div><strong style={{ color: '#475569' }}>Supplier:</strong> <span style={{ color: '#0f172a', fontWeight: '700' }}>{supplierName || 'N/A'}</span></div>
+                    {poViewMode === 'shade_po' ? (
+                      <>
+                        <div className="print-hide" style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' }}>
+                          <select
+                            className="form-input"
+                            value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__manual__') {
+                                if (allVendors.some(v => v.name === supplierName)) setSupplierName('');
+                              } else {
+                                setSupplierName(val);
+                              }
+                            }}
+                            style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '7px', border: '1.5px solid #cbd5e1', fontWeight: '600' }}
+                          >
+                            <option value="">-- Select Supplier / Vendor --</option>
+                            {allVendors.map(v => (
+                              <option key={v.id || v.name} value={v.name}>{v.name}</option>
+                            ))}
+                            <option value="__manual__">✍️ Enter Supplier Manually...</option>
+                          </select>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Or type supplier / vendor name..."
+                            value={supplierName}
+                            onChange={(e) => setSupplierName(e.target.value)}
+                            style={{ padding: '6px 10px', fontSize: '12px', borderRadius: '7px', border: '1.5px solid #cbd5e1', fontWeight: '700' }}
+                          />
+                        </div>
+                        <div className="print-only" style={{ display: 'none' }}>
+                          <strong style={{ color: '#475569' }}>Supplier:</strong> <span style={{ color: '#0f172a', fontWeight: '700' }}>{supplierName || 'N/A'}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div><strong style={{ color: '#475569' }}>Supplier:</strong> <span style={{ color: '#0f172a', fontWeight: '700' }}>{supplierName || 'N/A'}</span></div>
+                    )}
                   </div>
                 </div>
 
@@ -7158,6 +7259,7 @@ export default function GeneratePOView({
         </div >
       ) : poViewMode === 'shade_po' && shadePoStep === 1 ? (
         <PoShadeOrderView
+          key={shadeResetKey}
           designs={designs}
           onProceedToPo={({ lotNo, supervisor, brand, rows: shadeRows }) => {
             setPoMode('lot');
@@ -7392,6 +7494,7 @@ export default function GeneratePOView({
         </div>
       ) : poViewMode === 'shade_po' && shadePoStep === 1 ? (
         <PoShadeOrderView
+          key={shadeResetKey}
           designs={designs}
           onProceedToPo={({ lotNo, supervisor, brand, rows: shadeRows }) => {
             setPoMode('lot');
@@ -8399,48 +8502,242 @@ export default function GeneratePOView({
       {/* MODAL: Confirm submission supervisor popup */}
       {
         showSupervisorDialog && (
-          <div className="modal-overlay">
-            <div className="modal-content animate-scale" style={{ maxWidth: '420px', borderRadius: '16px' }}>
-              <div className="modal-header">
-                <h3 className="modal-title">Confirm PO Generation</h3>
-                <button className="btn btn-secondary btn-sm" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
-              </div>
-              <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.4' }}>
-                  Please review the signature mappings. This will register the PO in the local MySQL database and prepare your printed pages.
-                </p>
-
-                <div>
-                  <label className="FormLabel">Requisition Raised By *</label>
-                  <input type="text" className="form-input" value={requisitionRaisedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-                </div>
-
-                <div>
-                  <label className="FormLabel">Prepared By *</label>
-                  <input type="text" className="form-input" value={preparedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-                </div>
-
-                <div>
-                  <label className="FormLabel">Authorized By *</label>
-                  <input type="text" className="form-input" value={approvedBy} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
-                </div>
-
-                {supervisorName && (
+          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 9999 }}>
+            <div className="modal-content animate-scale" style={{ maxWidth: '580px', width: '100%', borderRadius: '18px', padding: 0, overflow: 'visible', border: '1px solid rgba(30, 58, 138, 0.2)', boxShadow: '0 24px 48px rgba(15, 23, 42, 0.28)' }}>
+              {/* Navy Blue Gradient Header */}
+              <div style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                padding: '18px 22px',
+                borderTopLeftRadius: '18px',
+                borderTopRightRadius: '18px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '10px',
+                    background: 'rgba(255, 255, 255, 0.14)',
+                    border: '1px solid rgba(255, 255, 255, 0.24)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#ffffff'
+                  }}>
+                    <CheckCircle size={20} />
+                  </div>
                   <div>
-                    <label className="FormLabel">Supervisor Name</label>
-                    <input type="text" className="form-input" value={supervisorName} disabled style={{ background: 'var(--bg-primary)', opacity: 0.7, borderRadius: '8px' }} />
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#ffffff', letterSpacing: '-0.01em' }}>
+                      Confirm PO Generation
+                    </h3>
+                    <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '2px' }}>
+                      Verify supplier &amp; authorization signatures before saving
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {poNumber && (
+                    <span style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      background: 'rgba(255, 255, 255, 0.16)',
+                      border: '1px solid rgba(255, 255, 255, 0.28)',
+                      color: '#ffffff',
+                      fontSize: '11.5px',
+                      fontWeight: '800',
+                      fontFamily: 'monospace'
+                    }}>
+                      {poNumber}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowSupervisorDialog(false)}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      border: '1px solid rgba(255, 255, 255, 0.25)',
+                      background: 'rgba(255, 255, 255, 0.1)',
+                      color: '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Compact PO Summary Strip */}
+                <div style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'var(--bg-primary, #f8fafc)',
+                  border: '1px solid var(--border-color, #e2e8f0)',
+                  fontSize: '12px'
+                }}>
+                  <span><strong style={{ color: 'var(--text-muted)' }}>Order Date:</strong> <strong style={{ color: 'var(--text-main)' }}>{orderDate || 'Today'}</strong></span>
+                  <span><strong style={{ color: 'var(--text-muted)' }}>Total Items:</strong> <strong style={{ color: 'var(--text-main)' }}>{rows.length}</strong></span>
+                  <span><strong style={{ color: 'var(--text-muted)' }}>Supplier:</strong> <strong style={{ color: supplierName ? '#1e3a8a' : '#dc2626' }}>{supplierName || 'Not Selected'}</strong></span>
+                </div>
+
+                {/* Supplier / Vendor Card */}
+                {(poViewMode === 'shade_po' || !supplierName) && (
+                  <div style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    background: 'var(--bg-primary, #f8fafc)',
+                    border: '1px solid var(--border-color, #cbd5e1)'
+                  }}>
+                    <label className="FormLabel" style={{ marginBottom: '8px', display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Supplier / Vendor Name
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+                      <select
+                        className="form-input"
+                        value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__manual__') {
+                            if (allVendors.some(v => v.name === supplierName)) setSupplierName('');
+                          } else {
+                            setSupplierName(val);
+                          }
+                        }}
+                        style={{ borderRadius: '8px', padding: '8px 10px', fontSize: '12.5px', fontWeight: '600' }}
+                      >
+                        <option value="">-- Select Registered Vendor --</option>
+                        {allVendors.map(v => (
+                          <option key={v.id || v.name} value={v.name}>{v.name}</option>
+                        ))}
+                        <option value="__manual__">✍️ Enter Manually...</option>
+                      </select>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Or type supplier / vendor name..."
+                        value={supplierName}
+                        onChange={(e) => setSupplierName(e.target.value)}
+                        style={{ borderRadius: '8px', padding: '8px 10px', fontSize: '12.5px', fontWeight: '700' }}
+                      />
+                    </div>
                   </div>
                 )}
+
+                {/* 2x2 Authorization & Signatures Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+                  <div>
+                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
+                      Requisition Raised By *
+                    </label>
+                    <SmartDropdown
+                      value={requisitionRaisedBy}
+                      onChange={setRequisitionRaisedBy}
+                      options={savedRequisitionNames}
+                      placeholder="Search or type raiser name..."
+                      localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
+                      onSaveToLocalStorage={refreshSavedNames}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
+                      Prepared By *
+                    </label>
+                    <SmartDropdown
+                      value={preparedBy}
+                      onChange={setPreparedBy}
+                      options={savedPreparedNames}
+                      placeholder="Search or type preparer name..."
+                      localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
+                      onSaveToLocalStorage={refreshSavedNames}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
+                      Authorized By *
+                    </label>
+                    <SmartDropdown
+                      value={approvedBy}
+                      onChange={setApprovedBy}
+                      options={savedApprovedNames}
+                      placeholder="Search or type authorizer name..."
+                      localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
+                      onSaveToLocalStorage={refreshSavedNames}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
+                      Supervisor Name
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Enter supervisor name..."
+                      value={supervisorName}
+                      onChange={(e) => setSupervisorName(e.target.value)}
+                      style={{ borderRadius: '8px', height: '42px', padding: '0 12px', fontSize: '13px', fontWeight: '600' }}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                <button className="btn btn-secondary" onClick={() => setShowSupervisorDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
+
+              {/* Clean Footer */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '10px',
+                padding: '14px 22px',
+                borderTop: '1px solid var(--border-color, #e2e8f0)',
+                background: 'var(--bg-primary, #f8fafc)',
+                borderBottomLeftRadius: '18px',
+                borderBottomRightRadius: '18px'
+              }}>
                 <button
-                  className="btn btn-primary"
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowSupervisorDialog(false)}
+                  style={{ borderRadius: '9px', padding: '9px 18px', fontWeight: '700' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
                   onClick={handleConfirmSubmit}
                   disabled={isSubmitting}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    borderRadius: '9px',
+                    padding: '9px 22px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                    color: '#ffffff',
+                    fontSize: '13.5px',
+                    fontWeight: '800',
+                    cursor: isSubmitting ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 4px 12px rgba(30, 58, 138, 0.28)'
+                  }}
                 >
-                  {isSubmitting ? 'Saving...' : <><CheckCircle size={16} /> Confirm Issue</>}
+                  {isSubmitting ? 'Saving...' : <><CheckCircle size={16} /> Confirm &amp; Issue PO</>}
                 </button>
               </div>
             </div>

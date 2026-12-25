@@ -251,6 +251,16 @@ export default function ReportsHistoryView({
   const [ptDateFilter, setPtDateFilter] = useState('all');
   const [ptSort, setPtSort] = useState('latest');
 
+  // All-Panel System Activity & Change Logs states
+  const [allActivityLogs, setAllActivityLogs] = useState([]);
+  const [loadingActivityLogs, setLoadingActivityLogs] = useState(false);
+  const [alSearchQuery, setAlSearchQuery] = useState('');
+  const [alPanelFilter, setAlPanelFilter] = useState('all');
+  const [alActionFilter, setAlActionFilter] = useState('all');
+  const [alDateFilter, setAlDateFilter] = useState('all');
+  const [alSort, setAlSort] = useState('latest');
+  const [expandedActivityLogId, setExpandedActivityLogId] = useState(null);
+
   // Undesigned Cutting Lots Report states
   const [undesignedLots, setUndesignedLots] = useState([]);
   const [loadingUndesigned, setLoadingUndesigned] = useState(false);
@@ -412,6 +422,12 @@ export default function ReportsHistoryView({
       .then(res => res.ok ? res.json() : [])
       .then(data => setDesignHistory(data))
       .catch(err => console.error('Error fetching design history:', err));
+
+    // Fetch all-panel activity logs
+    fetch(`${backendUrl}/api/activity-logs?limit=500`)
+      .then(res => res.ok ? res.json() : [])
+      .then(data => setAllActivityLogs(Array.isArray(data) ? data : []))
+      .catch(err => console.error('Error fetching activity logs:', err));
 
     // Fetch zip orders
     fetch(`${backendUrl}/api/zip-orders`)
@@ -2661,6 +2677,14 @@ export default function ReportsHistoryView({
           color: '#7c3aed',
           bgColor: '#ede9fe',
           count: null
+        },
+        {
+          id: 'all_activity_logs',
+          title: 'All Panel Activity Logs',
+          icon: Activity,
+          color: '#0284c7',
+          bgColor: '#e0f2fe',
+          count: allActivityLogs.length || null
         },
         {
           id: 'analytics_charts',
@@ -5680,6 +5704,257 @@ export default function ReportsHistoryView({
           </div>
         </div>
       )}
+
+      {/* All Panel Activity & Change Logs View */}
+      {activeReportTab === 'all_activity_logs' && (() => {
+        const refreshActivityLogs = () => {
+          setLoadingActivityLogs(true);
+          fetch(`${getBackendUrl()}/api/activity-logs?limit=500`)
+            .then(res => res.ok ? res.json() : [])
+            .then(data => setAllActivityLogs(Array.isArray(data) ? data : []))
+            .catch(err => console.error('Error refreshing activity logs:', err))
+            .finally(() => setLoadingActivityLogs(false));
+        };
+
+        const uniquePanels = Array.from(new Set(allActivityLogs.map(l => l.panel).filter(Boolean))).sort();
+        const nowTs = Date.now();
+        const todayStr = new Date().toISOString().slice(0, 10);
+
+        const filteredActivityLogs = allActivityLogs
+          .filter(l => {
+            if (alPanelFilter !== 'all' && l.panel !== alPanelFilter) return false;
+            if (alActionFilter !== 'all' && String(l.action || '').toUpperCase() !== alActionFilter) return false;
+            if (alDateFilter !== 'all' && l.createdAt) {
+              const d = new Date(l.createdAt);
+              if (!isNaN(d.getTime())) {
+                if (alDateFilter === 'today' && d.toISOString().slice(0, 10) !== todayStr) return false;
+                if (alDateFilter === 'week' && (nowTs - d.getTime()) > 7 * 86400000) return false;
+                if (alDateFilter === 'month' && (nowTs - d.getTime()) > 30 * 86400000) return false;
+              }
+            }
+            if (alSearchQuery.trim()) {
+              const q = alSearchQuery.trim().toLowerCase();
+              const hay = `${l.panel || ''} ${l.tab || ''} ${l.action || ''} ${l.entityId || ''} ${l.actorName || ''} ${l.actorRole || ''} ${l.details || ''}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => alSort === 'oldest' ? (a.id - b.id) : (b.id - a.id));
+
+        return (
+          <div className="panel animate-scale">
+            <div style={{ display: 'block', padding: '20px 20px 0 20px' }}>
+              <div style={styles.headerRow}>
+                <h3 style={styles.title}>
+                  <Activity size={18} style={{ color: 'var(--accent-color)' }} />
+                  <span>All-Panel Activity, Tab Shifts &amp; Change Audit Trail</span>
+                </h3>
+                <div style={{ display: 'flex', gap: '8px' }} className="print-hide">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={refreshActivityLogs}
+                    disabled={loadingActivityLogs}
+                    style={styles.btn}
+                  >
+                    <RefreshCw size={14} className={loadingActivityLogs ? 'spin-animation' : ''} />
+                    <span>{loadingActivityLogs ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => window.print()}
+                    style={styles.btn}
+                  >
+                    <Printer size={14} />
+                    <span>Print Report</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style={styles.filterBar} className="print-hide">
+                <div style={styles.inputWrapper}>
+                  <span style={styles.inputIcon}>
+                    <Search size={14} />
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Search panel, user, ref ID, details..."
+                    value={alSearchQuery}
+                    onChange={(e) => setAlSearchQuery(e.target.value)}
+                    style={styles.input}
+                  />
+                </div>
+                <select
+                  value={alPanelFilter}
+                  onChange={(e) => setAlPanelFilter(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="all">All Panels ({uniquePanels.length})</option>
+                  {uniquePanels.map(p => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <select
+                  value={alActionFilter}
+                  onChange={(e) => setAlActionFilter(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="all">All Actions</option>
+                  <option value="TAB_SHIFT">Tab Shift</option>
+                  <option value="CREATED">Created</option>
+                  <option value="UPDATED">Updated</option>
+                  <option value="DELETED">Deleted</option>
+                  <option value="STATUS_CHANGED">Status Changed</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="SYNCED">Synced</option>
+                </select>
+                <select
+                  value={alDateFilter}
+                  onChange={(e) => setAlDateFilter(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="all">All Dates</option>
+                  <option value="today">Today</option>
+                  <option value="week">Last 7 Days</option>
+                  <option value="month">Last 30 Days</option>
+                </select>
+                <select
+                  value={alSort}
+                  onChange={(e) => setAlSort(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="latest">⬇ Latest First</option>
+                  <option value="oldest">⬆ Oldest First</option>
+                </select>
+                {(alSearchQuery || alPanelFilter !== 'all' || alActionFilter !== 'all' || alDateFilter !== 'all' || alSort !== 'latest') && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setAlSearchQuery('');
+                      setAlPanelFilter('all');
+                      setAlActionFilter('all');
+                      setAlDateFilter('all');
+                      setAlSort('latest');
+                    }}
+                    style={{ ...styles.btn, padding: '0 12px' }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="custom-table-container">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Panel / Module</th>
+                    <th>Action</th>
+                    <th>Operator</th>
+                    <th>Ref / Entity ID</th>
+                    <th>What Changed / Check Details</th>
+                    <th>Timestamp</th>
+                    <th style={{ textAlign: 'center' }}>Changes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredActivityLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '28px' }}>
+                        No panel activity logs matching criteria yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredActivityLogs.map((log, idx) => {
+                      const act = String(log.action || 'UPDATED').toUpperCase();
+                      const badgeColor =
+                        act === 'TAB_SHIFT' ? { backgroundColor: 'rgba(14, 165, 233, 0.14)', color: '#0284c7' }
+                        : act === 'CREATED' ? { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }
+                        : act === 'DELETED' || act === 'REJECTED' ? { backgroundColor: 'rgba(239, 68, 68, 0.14)', color: '#ef4444' }
+                        : act === 'APPROVED' || act === 'SYNCED' ? { backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6' }
+                        : { backgroundColor: 'rgba(245, 158, 11, 0.14)', color: '#d97706' };
+
+                      const hasChanges = Boolean(log.changesJson);
+                      let parsedChanges = null;
+                      if (hasChanges) {
+                        try {
+                          parsedChanges = typeof log.changesJson === 'string' ? JSON.parse(log.changesJson) : log.changesJson;
+                        } catch (_) {
+                          parsedChanges = log.changesJson;
+                        }
+                      }
+
+                      return (
+                        <React.Fragment key={log.id || idx}>
+                          <tr>
+                            <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                            <td style={{ fontWeight: '700', color: 'var(--text-main)' }}>
+                              {log.panel}
+                              {log.tab && <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: '500' }}>{log.tab}</div>}
+                            </td>
+                            <td>
+                              <span className="status-badge" style={{ ...badgeColor, fontWeight: '800', fontSize: '10px', textTransform: 'uppercase' }}>
+                                {act}
+                              </span>
+                            </td>
+                            <td style={{ fontWeight: '600' }}>
+                              {log.actorName || 'System'}
+                              {log.actorRole && <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{log.actorRole}</div>}
+                            </td>
+                            <td style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', color: 'var(--accent-color)' }}>
+                              {log.entityId || '—'}
+                            </td>
+                            <td style={{ fontSize: '12.5px', maxWidth: '380px', wordBreak: 'break-word' }}>{log.details || '—'}</td>
+                            <td style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                              {log.createdAt ? new Date(log.createdAt).toLocaleString('en-GB') : '—'}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              {hasChanges ? (
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ padding: '2px 8px', fontSize: '11px', whiteSpace: 'nowrap' }}
+                                  onClick={() => setExpandedActivityLogId(expandedActivityLogId === log.id ? null : log.id)}
+                                >
+                                  {expandedActivityLogId === log.id ? 'Hide' : 'View Changes'}
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>—</span>
+                              )}
+                            </td>
+                          </tr>
+                          {expandedActivityLogId === log.id && hasChanges && (
+                            <tr style={{ background: 'var(--bg-primary, #f8fafc)' }}>
+                              <td colSpan="8" style={{ padding: '12px 16px', borderLeft: '4px solid var(--accent-color)' }}>
+                                <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                                  Recorded Payload / Change Details ({log.entityType || log.panel})
+                                </div>
+                                <pre style={{
+                                  margin: 0,
+                                  padding: '10px 12px',
+                                  borderRadius: '8px',
+                                  background: 'var(--bg-secondary, #ffffff)',
+                                  border: '1px solid var(--border-color)',
+                                  color: 'var(--text-main)',
+                                  fontSize: '11.5px',
+                                  overflowX: 'auto',
+                                  whiteSpace: 'pre-wrap'
+                                }}>
+                                  {typeof parsedChanges === 'string' ? parsedChanges : JSON.stringify(parsedChanges, null, 2)}
+                                </pre>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Store Audits View */}
       {activeReportTab === 'store_audits' && (
