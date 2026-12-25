@@ -1173,31 +1173,37 @@ export default function RgpRedownload({
         )}
 
         {/* Database Status & Sync Banner */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-          background: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          borderRadius: '8px',
-          padding: '8px 14px',
-          marginBottom: '12px'
-        }}>
+        <div
+          className="rgp-sync-banner"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            background: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: '8px',
+            padding: '8px 14px',
+            marginBottom: '12px'
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{
-              fontSize: '12px',
-              background: '#ecfdf5',
-              color: '#047857',
-              border: '1px solid #a7f3d0',
-              padding: '2px 8px',
-              borderRadius: '6px',
-              fontWeight: '800',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px'
-            }}>
+            <span
+              className="rgp-fast-db-badge"
+              style={{
+                fontSize: '12px',
+                background: '#ecfdf5',
+                color: '#047857',
+                border: '1px solid #a7f3d0',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                fontWeight: '800',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
               ⚡ Fast Database ({rgpMainData.length.toLocaleString('en-IN')} RGPs)
             </span>
             <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>
@@ -1271,18 +1277,21 @@ export default function RgpRedownload({
         </div>
 
         {/* Month / Year Filter & Filtered Report Download Bar */}
-        <div style={{
-          background: "#ffffff",
-          border: "1px solid #e2e8f0",
-          borderRadius: "14px",
-          padding: "12px 18px",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "flex-end",
-          justifyContent: "space-between",
-          gap: "12px",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.03)"
-        }}>
+        <div
+          className="rgp-filter-bar"
+          style={{
+            background: "#ffffff",
+            border: "1px solid #e2e8f0",
+            borderRadius: "14px",
+            padding: "12px 18px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.03)"
+          }}
+        >
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "10px" }}>
             <div>
               <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", marginBottom: "4px", textTransform: "uppercase" }}>
@@ -1338,27 +1347,33 @@ export default function RgpRedownload({
               </button>
 
               {isMonthDropdownOpen && (
-                <div style={{
-                  position: "absolute",
-                  top: "100%",
-                  left: 0,
-                  marginTop: "4px",
-                  width: "225px",
-                  background: "#ffffff",
-                  border: "1.5px solid #cbd5e1",
-                  borderRadius: "10px",
-                  boxShadow: "0 10px 25px rgba(0,0,0,0.12)",
-                  zIndex: 1000,
-                  overflow: "hidden"
-                }}>
-                  <div style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "8px 10px",
-                    borderBottom: "1px solid #e2e8f0",
-                    background: "#f8fafc"
-                  }}>
+                <div
+                  className="rgp-dropdown-menu"
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    marginTop: "4px",
+                    width: "225px",
+                    background: "#ffffff",
+                    border: "1.5px solid #cbd5e1",
+                    borderRadius: "10px",
+                    boxShadow: "0 10px 25px rgba(0,0,0,0.12)",
+                    zIndex: 1000,
+                    overflow: "hidden"
+                  }}
+                >
+                  <div
+                    className="rgp-dropdown-header"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderBottom: "1px solid #e2e8f0",
+                      background: "#f8fafc"
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => setDraftMonths([])}
@@ -1424,7 +1439,6 @@ export default function RgpRedownload({
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: "8px",
-                  background: "#fff",
                   cursor: "pointer",
                   textAlign: "left"
                 }}
@@ -1441,27 +1455,33 @@ export default function RgpRedownload({
               </button>
 
               {isStatusDropdownOpen && (
-                <div style={{
-                  position: "absolute",
-                  top: "100%",
-                  left: 0,
-                  marginTop: "4px",
-                  width: "220px",
-                  background: "#ffffff",
-                  border: "1.5px solid #cbd5e1",
-                  borderRadius: "10px",
-                  boxShadow: "0 10px 25px rgba(0,0,0,0.14)",
-                  zIndex: 1000,
-                  overflow: "hidden"
-                }}>
-                  <div style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "8px 10px",
-                    borderBottom: "1px solid #e2e8f0",
-                    background: "#f8fafc"
-                  }}>
+                <div
+                  className="rgp-dropdown-menu"
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    marginTop: "4px",
+                    width: "220px",
+                    background: "#ffffff",
+                    border: "1.5px solid #cbd5e1",
+                    borderRadius: "10px",
+                    boxShadow: "0 10px 25px rgba(0,0,0,0.14)",
+                    zIndex: 1000,
+                    overflow: "hidden"
+                  }}
+                >
+                  <div
+                    className="rgp-dropdown-header"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "8px 10px",
+                      borderBottom: "1px solid #e2e8f0",
+                      background: "#f8fafc"
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => setDraftStatuses([])}
@@ -1513,6 +1533,7 @@ export default function RgpRedownload({
 
             <button
               type="button"
+              className="rgp-reset-btn"
               onClick={handleResetFilters}
               style={{
                 height: "38px",
@@ -1533,6 +1554,7 @@ export default function RgpRedownload({
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
             <button
               type="button"
+              className="rgp-excel-btn"
               onClick={handleDownloadFilteredRgpExcelReport}
               disabled={filteredMainRecords.length === 0}
               style={{
@@ -1558,6 +1580,7 @@ export default function RgpRedownload({
 
             <button
               type="button"
+              className="rgp-pdf-btn"
               onClick={handleDownloadFilteredRgpPdfReport}
               disabled={filteredMainRecords.length === 0}
               style={{

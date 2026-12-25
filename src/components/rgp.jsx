@@ -3035,13 +3035,16 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   const renderLotSearchStepCard = () => {
     if (rgpMode === "without_bom" && lockWithoutBomRgp) {
       return (
-        <div style={{
-          ...styles.wizardSearchCard,
-          border: '1.5px solid #fecaca',
-          background: 'linear-gradient(180deg, #fff5f5 0%, #ffffff 100%)',
-          textAlign: 'center',
-          padding: '44px 32px'
-        }}>
+        <div
+          className="rgp-locked-card"
+          style={{
+            ...styles.wizardSearchCard,
+            border: '1.5px solid #fecaca',
+            background: 'linear-gradient(180deg, #fff5f5 0%, #ffffff 100%)',
+            textAlign: 'center',
+            padding: '44px 32px'
+          }}
+        >
           <div style={{
             width: '68px',
             height: '68px',
@@ -3060,7 +3063,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           <h2 style={{ fontSize: '1.45rem', fontWeight: '800', color: '#991b1b', margin: '0 0 8px 0' }}>
             Without BOM RGP is Locked
           </h2>
-          <p style={{ fontSize: '0.92rem', color: '#475569', maxWidth: '420px', margin: '0 auto 22px', lineHeight: '1.5' }}>
+          <p className="rgp-locked-desc" style={{ fontSize: '0.92rem', color: '#475569', maxWidth: '420px', margin: '0 auto 22px', lineHeight: '1.5' }}>
             Without BOM RGP mode is locked by default.
           </p>
           <button

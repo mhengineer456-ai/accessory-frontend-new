@@ -372,6 +372,7 @@ export default function SmartSelectWithManual({
         onClick={() => {
           if (!disabled) setIsOpen(prev => !prev);
         }}
+        className="smart-select-trigger"
         onKeyDown={(e) => {
           if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
             e.preventDefault();
@@ -403,7 +404,7 @@ export default function SmartSelectWithManual({
           {renderIcon()}
           
           {value ? (
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#0f172a', fontWeight: '800' }}>
+            <span className="smart-select-value" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#0f172a', fontWeight: '800' }}>
               {value}
             </span>
           ) : (
@@ -487,6 +488,7 @@ export default function SmartSelectWithManual({
       {/* DROPDOWN MENU */}
       {isOpen && (
         <div
+          className="smart-select-dropdown"
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
@@ -507,7 +509,7 @@ export default function SmartSelectWithManual({
         >
           {/* Search Header (if options > 3) */}
           {allOptions.length > 3 && (
-            <div style={{
+            <div className="smart-select-search" style={{
               padding: '8px 10px',
               background: '#f8fafc',
               borderBottom: '1px solid #e2e8f0',
@@ -551,7 +553,7 @@ export default function SmartSelectWithManual({
           )}
 
           {/* Quick Section Label */}
-          <div style={{
+          <div className="smart-select-section-label" style={{
             padding: '6px 12px 4px',
             fontSize: '10.5px',
             fontWeight: '800',
@@ -583,6 +585,8 @@ export default function SmartSelectWithManual({
                 return (
                   <div
                     key={idx}
+                    className="smart-select-option"
+                    data-selected={isSelected ? 'true' : 'false'}
                     onClick={() => handleSelectOption(opt.value)}
                     style={{
                       display: 'flex',
@@ -648,7 +652,7 @@ export default function SmartSelectWithManual({
           </div>
 
           {/* + MANUAL ENTRY ACTION BUTTON AT BOTTOM */}
-          <div style={{
+          <div className="smart-select-footer" style={{
             padding: '8px 10px',
             borderTop: '1.5px dashed #cbd5e1',
             background: currentTheme.bgLight,
@@ -656,6 +660,7 @@ export default function SmartSelectWithManual({
           }}>
             <button
               type="button"
+              className="smart-select-add-btn"
               onClick={handleManualSwitch}
               style={{
                 width: '100%',

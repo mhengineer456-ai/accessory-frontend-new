@@ -504,32 +504,34 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
     <div className="yarn-tablet-container" style={{ maxWidth: '1440px', margin: '0 auto', color: 'var(--text-main, #0f172a)' }}>
       {/* ── HEADER ──────────────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
-        background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(2, 132, 199, 0.06) 100%)',
+        background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
         padding: '16px 20px',
         borderRadius: '16px',
-        border: '1px solid rgba(16, 185, 129, 0.2)'
+        border: '1px solid #1e40af',
+        boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className="yarn-header-icon-box" style={{
-            background: 'linear-gradient(135deg, #059669 0%, #0284c7 100%)',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
             color: '#fff',
-            boxShadow: '0 6px 14px rgba(5, 150, 105, 0.25)'
+            boxShadow: '0 6px 14px rgba(15, 23, 42, 0.2)'
           }}>
             <PackagePlus size={22} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 className="yarn-header-title">
+              <h1 className="yarn-header-title" style={{ color: '#ffffff' }}>
                 Yarn Material Add (Stock Entry)
               </h1>
               <span style={{
                 fontSize: '10.5px',
                 fontWeight: '800',
-                padding: '2px 7px',
+                padding: '2px 8px',
                 borderRadius: '9999px',
-                backgroundColor: '#d1fae5',
-                color: '#065f46',
-                border: '1px solid #a7f3d0'
+                backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                color: '#e0f2fe',
+                border: '1px solid rgba(186, 230, 253, 0.35)'
               }}>
                 Unit: CONE
               </span>
@@ -542,9 +544,10 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
           disabled={loadingMaterials || loadingPurchases || loadingLocations}
           className="yarn-touch-btn"
           style={{
-            border: '1px solid var(--border-color, #cbd5e1)',
-            background: 'var(--card-bg, #fff)',
-            fontWeight: '600'
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            background: 'rgba(255, 255, 255, 0.12)',
+            color: '#ffffff',
+            fontWeight: '700'
           }}
         >
           <RefreshCw size={14} className={(loadingPurchases || loadingLocations) ? 'spin-animation' : ''} />
@@ -656,7 +659,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
 
         <form onSubmit={handleSubmit}>
           {/* Material Identity Section */}
-          <div style={{
+          <div className="yarn-section-box" style={{
             background: '#f8fafc',
             padding: '20px',
             borderRadius: '12px',
@@ -671,13 +674,14 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
               gap: '10px',
               marginBottom: '14px'
             }}>
-              <div style={{ fontSize: '13px', fontWeight: '800', textTransform: 'uppercase', color: '#334155', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Disc size={16} color="#0284c7" />
+              <div style={{ fontSize: '13px', fontWeight: '800', textTransform: 'uppercase', color: 'var(--text-main, #1e3a8a)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Disc size={16} color="#1e3a8a" />
                 <span>Yarn Material Identification (From Code Master)</span>
               </div>
               {onNavigateToItemCodes && (
                 <button
                   type="button"
+                  className="yarn-manage-code-btn"
                   onClick={onNavigateToItemCodes}
                   style={{
                     display: 'inline-flex',
@@ -685,9 +689,9 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                     gap: '6px',
                     padding: '6px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #bae6fd',
-                    background: '#f0f9ff',
-                    color: '#0284c7',
+                    border: '1px solid #bfdbfe',
+                    background: '#eff6ff',
+                    color: '#1e3a8a',
                     fontSize: '12px',
                     fontWeight: '700',
                     cursor: 'pointer'
@@ -711,6 +715,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
               </label>
 
               <div
+                className="yarn-item-select-trigger"
                 onClick={() => setIsMatDropdownOpen(!isMatDropdownOpen)}
                 style={{
                   padding: '11px 14px',
@@ -799,20 +804,23 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
 
               {/* Spacious Dropdown Menu */}
               {isMatDropdownOpen && (
-                <div style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  right: 0,
-                  background: '#ffffff',
-                  border: '1.5px solid #cbd5e1',
-                  borderRadius: '12px',
-                  boxShadow: '0 15px 35px rgba(0,0,0,0.18)',
-                  zIndex: 200,
-                  padding: '10px',
-                  maxHeight: '340px',
-                  overflowY: 'auto'
-                }}>
+                <div
+                  className="yarn-dropdown-panel"
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: 0,
+                    right: 0,
+                    background: '#ffffff',
+                    border: '1.5px solid #cbd5e1',
+                    borderRadius: '12px',
+                    boxShadow: '0 15px 35px rgba(0,0,0,0.18)',
+                    zIndex: 200,
+                    padding: '10px',
+                    maxHeight: '340px',
+                    overflowY: 'auto'
+                  }}
+                >
                   <div style={{ position: 'relative', marginBottom: '8px' }}>
                     <input
                       type="text"
@@ -843,6 +851,8 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                         return (
                           <div
                             key={m.id || m.cone_item_code}
+                            className="yarn-dropdown-row"
+                            data-selected={isSelected ? 'true' : 'false'}
                             onClick={() => {
                               setSelectedMaterial(m);
                               if (m.location) {
@@ -868,7 +878,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? '#e0f2fe' : 'transparent'}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                              <span style={{
+                              <span className="yarn-dropdown-code" style={{
                                 fontFamily: 'monospace',
                                 fontWeight: '800',
                                 fontSize: '12px',
@@ -883,11 +893,11 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                               </span>
                               <div style={{ minWidth: 0, flex: 1 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                  <span style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>
+                                  <span className="yarn-dropdown-title" style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>
                                     {cleanedTitle}
                                   </span>
                                   {m.shade && (
-                                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd', padding: '1px 6px', borderRadius: '4px' }}>
+                                    <span className="yarn-dropdown-pill" style={{ fontSize: '11px', fontWeight: '700', color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd', padding: '1px 6px', borderRadius: '4px' }}>
                                       Shade: {m.shade}
                                     </span>
                                   )}
@@ -896,7 +906,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                                   {m.cone_no && <span>Cone No: <strong>{m.cone_no}</strong></span>}
                                   {m.supplier_name && <span>Supplier: <strong>{m.supplier_name}</strong></span>}
                                   {m.location && (
-                                    <span style={{ color: '#0369a1', backgroundColor: '#e0f2fe', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
+                                    <span className="yarn-dropdown-pill" style={{ color: '#0369a1', backgroundColor: '#e0f2fe', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
                                       📍 {m.location}
                                     </span>
                                   )}
@@ -905,7 +915,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, marginLeft: '12px' }}>
-                              <span style={{
+                              <span className="yarn-dropdown-stock-pill" style={{
                                 fontSize: '11px',
                                 color: '#059669',
                                 fontWeight: '800',
@@ -946,7 +956,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   <span>Yarn Material Name</span>
                   <span style={{ color: '#0284c7', fontSize: '11px', fontWeight: '700', marginLeft: '4px' }}>(Auto-Fetched)</span>
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   ...standardControlStyle,
                   background: selectedMaterial ? '#ffffff' : '#f8fafc',
                   color: selectedMaterial ? '#0f172a' : '#94a3b8',
@@ -977,7 +987,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   <span>Cone No & Shade</span>
                   <span style={{ color: '#0284c7', fontSize: '11px', fontWeight: '700', marginLeft: '4px' }}>(Auto-Fetched)</span>
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   ...standardControlStyle,
                   background: selectedMaterial ? '#ffffff' : '#f8fafc',
                   color: selectedMaterial ? '#0f172a' : '#94a3b8',
@@ -1009,7 +1019,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   <span>Supplier in Master</span>
                   <span style={{ color: '#0284c7', fontSize: '11px', fontWeight: '700', marginLeft: '4px' }}>(Auto-Fetched)</span>
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   ...standardControlStyle,
                   background: selectedMaterial ? '#ffffff' : '#f8fafc',
                   color: selectedMaterial ? '#0f172a' : '#94a3b8',
@@ -1018,7 +1028,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   {selectedMaterial?.supplier_name ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       <Building2 size={14} color="#0284c7" style={{ flexShrink: 0 }} />
-                      <span style={{ fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedMaterial.supplier_name}</span>
+                      <span style={{ fontWeight: '700', color: 'var(--text-main, #0f172a)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedMaterial.supplier_name}</span>
                     </div>
                   ) : (
                     <span style={{ color: '#94a3b8', fontWeight: '500' }}>— No supplier registered —</span>
@@ -1031,14 +1041,14 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                 <label style={standardLabelStyle}>
                   <span>Current Live Stock & Unit</span>
                 </label>
-                <div style={{
+                <div className="yarn-stock-box" style={{
                   ...standardControlStyle,
                   border: '1.5px solid #a7f3d0',
                   background: '#ecfdf5',
                   justifyContent: 'space-between'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                    <span style={{ fontWeight: '800', fontSize: '13px', color: '#065f46', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontWeight: '800', fontSize: '13px', whiteSpace: 'nowrap' }}>
                       {selectedMaterial ? `${selectedMaterial.available_cone_pcs || 0} CONE` : '0 CONE'}
                     </span>
                     {selectedMaterial?.location && (
@@ -1047,7 +1057,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                       </span>
                     )}
                   </div>
-                  <span style={{
+                  <span className="yarn-stock-unit-pill" style={{
                     fontSize: '10px',
                     fontWeight: '800',
                     color: '#065f46',
@@ -1257,14 +1267,16 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                     <button
                       key={opt}
                       type="button"
+                      className="yarn-meter-btn"
+                      data-active={meterOption === opt ? 'true' : 'false'}
                       onClick={() => { setMeterOption(opt); setCustomMeter(''); }}
                       style={{
                         flex: 1,
                         height: '42px',
                         borderRadius: '8px',
-                        border: meterOption === opt ? '2px solid #0284c7' : '1.5px solid #cbd5e1',
-                        background: meterOption === opt ? '#e0f2fe' : '#ffffff',
-                        color: meterOption === opt ? '#0284c7' : '#334155',
+                        border: meterOption === opt ? '2px solid #1e3a8a' : '1.5px solid #cbd5e1',
+                        background: meterOption === opt ? '#eff6ff' : '#ffffff',
+                        color: meterOption === opt ? '#1e3a8a' : '#334155',
                         fontSize: '11px',
                         fontWeight: meterOption === opt ? '800' : '600',
                         cursor: 'pointer',
@@ -1280,6 +1292,8 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   ))}
                   <button
                     type="button"
+                    className="yarn-meter-btn"
+                    data-active={meterOption === 'manual' ? 'true' : 'false'}
                     onClick={() => setMeterOption('manual')}
                     style={{
                       flex: 1,
@@ -1310,7 +1324,7 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                 <span>Total Amount (₹)</span>
                 <span style={{ color: '#64748b', fontSize: '11px', marginLeft: '4px' }}>(Price × Qty)</span>
               </label>
-              <div style={{
+              <div className="yarn-readonly-box" style={{
                 height: '42px',
                 maxHeight: '42px',
                 padding: '0 12px',
@@ -1387,12 +1401,12 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   padding: '0 24px',
                   borderRadius: '8px',
                   border: 'none',
-                  background: 'linear-gradient(135deg, #059669 0%, #0284c7 100%)',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
                   color: '#fff',
                   fontSize: '13.5px',
                   fontWeight: '700',
                   cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)'
+                  boxShadow: '0 4px 12px rgba(30, 58, 138, 0.28)'
                 }}
               >
                 <PackagePlus size={18} />
@@ -1568,22 +1582,22 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
           </div>
         </div>
 
-        <div className="yarn-tablet-table-wrapper" style={{ borderRadius: '10px', overflow: 'hidden', border: '1.5px solid #fde68a' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+        <div className="yarn-tablet-table-wrapper" style={{ borderRadius: '10px', overflow: 'hidden', border: '1.5px solid #cbd5e1' }}>
+          <table className="yarn-staged-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '11px 12px', width: '36px', textAlign: 'center', borderRight: '1px solid #fef3c7' }}>#</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Yarn Item Code</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Yarn Material Name</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7', whiteSpace: 'nowrap' }}>Shade</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Supplier Name</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Bill No</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Location</th>
-                <th style={{ padding: '11px 12px', borderRight: '1px solid #fef3c7' }}>Purchase Date</th>
-                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid #fef3c7' }}>Price (₹)</th>
-                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid #fef3c7' }}>Cone PCS</th>
-                <th style={{ padding: '11px 12px', textAlign: 'center', borderRight: '1px solid #fef3c7' }}>Meter</th>
-                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid #fef3c7' }}>Total Amount (₹)</th>
+              <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', borderBottom: '2px solid #1e3a8a', color: '#ffffff', fontSize: '11.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th style={{ padding: '11px 12px', width: '36px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.12)' }}>#</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Yarn Item Code</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Yarn Material Name</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Shade</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Supplier Name</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Bill No</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Location</th>
+                <th style={{ padding: '11px 12px', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Purchase Date</th>
+                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Price (₹)</th>
+                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Cone PCS</th>
+                <th style={{ padding: '11px 12px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Meter</th>
+                <th style={{ padding: '11px 12px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.12)' }}>Total Amount (₹)</th>
                 <th style={{ padding: '11px 12px' }}>Remarks</th>
               </tr>
             </thead>
@@ -1593,12 +1607,12 @@ export default function ConeMaterialAddView({ currentUser, onNavigateToItemCodes
                   <tr
                     key={p.id || idx}
                     style={{
-                      background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
-                      borderBottom: '1px solid #fed7aa',
+                      background: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                      borderBottom: '1px solid #e2e8f0',
                       transition: 'background-color 0.15s ease'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#eff6ff'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'}
                   >
                     <td style={{ padding: '10px 12px', textAlign: 'center', color: '#64748b', fontWeight: '700', borderRight: '1px solid rgba(254, 215, 170, 0.5)' }}>{idx + 1}</td>
                     <td style={{ padding: '10px 12px', borderRight: '1px solid rgba(254, 215, 170, 0.5)' }}>

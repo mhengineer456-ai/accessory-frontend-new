@@ -133,24 +133,27 @@ function FilterMultiSelectDropdown({
       </button>
 
       {isOpen && (
-        <div style={{
-          position: 'absolute',
-          top: 'calc(100% + 5px)',
-          left: 0,
-          zIndex: 1000,
-          minWidth: '290px',
-          maxWidth: '380px',
-          width: '100%',
-          background: '#ffffff',
-          borderRadius: '10px',
-          border: '1.5px solid #cbd5e1',
-          boxShadow: '0 12px 28px -4px rgba(15, 23, 42, 0.2), 0 8px 12px -6px rgba(15, 23, 42, 0.12)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column'
-        }}>
+        <div
+          className="yarn-filter-dropdown"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 5px)',
+            left: 0,
+            zIndex: 1000,
+            minWidth: '290px',
+            maxWidth: '380px',
+            width: '100%',
+            background: '#ffffff',
+            borderRadius: '10px',
+            border: '1.5px solid #cbd5e1',
+            boxShadow: '0 12px 28px -4px rgba(15, 23, 42, 0.2), 0 8px 12px -6px rgba(15, 23, 42, 0.12)',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column'
+          }}
+        >
           {/* Header: Search and Action Buttons */}
-          <div style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
+          <div className="yarn-filter-dropdown-header" style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}>
             <div style={{ position: 'relative', marginBottom: '8px' }}>
               <input
                 type="text"
@@ -200,6 +203,8 @@ function FilterMultiSelectDropdown({
           <div style={{ maxHeight: '230px', overflowY: 'auto', padding: '4px 6px' }}>
             {/* "All (No Filter)" row */}
             <div
+              className="yarn-filter-dropdown-row"
+              data-selected={selectedValues.length === 0 ? 'true' : 'false'}
               onClick={() => onChange([])}
               style={{
                 display: 'flex',
@@ -222,11 +227,11 @@ function FilterMultiSelectDropdown({
                   onChange={() => onChange([])}
                   style={{ cursor: 'pointer', accentColor: '#0284c7' }}
                 />
-                <span style={{ fontWeight: selectedValues.length === 0 ? '800' : '600', color: selectedValues.length === 0 ? '#0f172a' : '#334155' }}>
+                <span className="yarn-filter-dropdown-label" style={{ fontWeight: selectedValues.length === 0 ? '800' : '600', color: selectedValues.length === 0 ? '#0f172a' : '#334155' }}>
                   All {title} (No Filter)
                 </span>
               </div>
-              <span style={{ fontSize: '10.5px', color: '#64748b', background: '#e2e8f0', padding: '1px 6px', borderRadius: '8px', fontWeight: '700' }}>
+              <span className="yarn-filter-dropdown-count" style={{ fontSize: '10.5px', color: '#64748b', background: '#e2e8f0', padding: '1px 6px', borderRadius: '8px', fontWeight: '700' }}>
                 {totalRecordCount}
               </span>
             </div>
@@ -241,6 +246,8 @@ function FilterMultiSelectDropdown({
                 return (
                   <div
                     key={item.id}
+                    className="yarn-filter-dropdown-row"
+                    data-selected={isChecked ? 'true' : 'false'}
                     onClick={() => handleToggle(item.id)}
                     style={{
                       display: 'flex',
@@ -264,7 +271,7 @@ function FilterMultiSelectDropdown({
                         style={{ cursor: 'pointer', accentColor: '#0284c7' }}
                       />
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                        <span style={{
+                        <span className="yarn-filter-dropdown-label" style={{
                           fontWeight: isChecked ? '800' : '600',
                           color: isChecked ? '#0284c7' : '#0f172a',
                           overflow: 'hidden',
@@ -2033,6 +2040,9 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
               return (
                 <div
                   key={sg.supervisor}
+                  className="yarn-sup-card"
+                  data-selected={isSelected ? 'true' : 'false'}
+                  data-reconciled={isFullyReconciled ? 'true' : 'false'}
                   onClick={() => {
                     setSelectedSupervisors(prev =>
                       prev.includes(sg.supervisor)
@@ -2071,7 +2081,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
                       }}>
                         {sg.supervisor.charAt(0).toUpperCase()}
                       </div>
-                      <span style={{ fontWeight: '800', fontSize: '14px' }}>
+                      <span className="yarn-sup-name" style={{ fontWeight: '800', fontSize: '14px', color: '#0f172a' }}>
                         {sg.supervisor}
                       </span>
                     </div>
@@ -2088,7 +2098,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
                     </span>
                   </div>
 
-                  <div style={{
+                  <div className="yarn-sup-stats" style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(3, 1fr)',
                     gap: '4px',
@@ -2116,7 +2126,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
 
                   {/* Micro Progress Bar */}
                   <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ flex: 1, height: '4px', backgroundColor: '#e2e8f0', borderRadius: '2px', overflow: 'hidden' }}>
+                    <div className="yarn-sup-progress-track" style={{ flex: 1, height: '4px', backgroundColor: '#e2e8f0', borderRadius: '2px', overflow: 'hidden' }}>
                       <div style={{
                         height: '100%',
                         width: `${Math.min(100, parseFloat(sg.recoveryRate))}%`,
@@ -2143,7 +2153,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
           overflow: 'hidden',
           boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
         }}>
-          <div style={{
+          <div className="yarn-ledger-header" style={{
             padding: '16px 20px',
             borderBottom: '1px solid var(--border-color, #e2e8f0)',
             display: 'flex',
@@ -2156,7 +2166,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
               <span style={{ fontWeight: '800', fontSize: '14px' }}>
                 Yarn Issue & Return Vouchers Ledger
               </span>
-              <span style={{
+              <span className="yarn-ledger-count-pill" style={{
                 fontSize: '11px',
                 fontWeight: '700',
                 padding: '2px 8px',
@@ -2174,6 +2184,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
               </div>
               <button
                 type="button"
+                className="yarn-bw-btn"
                 onClick={handleExportTransactionsBwPdf}
                 style={{
                   display: 'inline-flex',
@@ -2195,6 +2206,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
               </button>
               <button
                 type="button"
+                className="yarn-bw-btn-solid"
                 onClick={handlePrintTransactionsBw}
                 style={{
                   display: 'inline-flex',
@@ -2218,7 +2230,7 @@ export default function YarnIssueDetailsView({ currentUser, onNavigateToReturn }
           </div>
 
           <div className="yarn-tablet-table-wrapper" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%', border: '1.5px solid #f59e0b', borderRadius: '10px' }}>
-            <table style={{ width: '100%', minWidth: '1320px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+            <table className="yarn-staged-table" style={{ width: '100%', minWidth: '1320px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
               <thead>
                 <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   <th style={{ padding: '8px 10px', fontWeight: '800', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', fontSize: '11px' }}>Issue Voucher</th>

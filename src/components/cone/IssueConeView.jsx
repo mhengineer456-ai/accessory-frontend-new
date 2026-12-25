@@ -1029,22 +1029,23 @@ export default function IssueConeView({ currentUser }) {
     <div className="yarn-tablet-container" style={{ maxWidth: '1440px', margin: '0 auto', color: 'var(--text-main, #0f172a)' }}>
       {/* ── HEADER ──────────────────────────────────────────────────────── */}
       <div className="yarn-tablet-header" style={{
-        background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, rgba(99, 102, 241, 0.06) 100%)',
+        background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
         padding: '16px 20px',
         borderRadius: '16px',
-        border: '1px solid rgba(2, 132, 199, 0.2)',
-        boxShadow: '0 2px 8px rgba(2, 132, 199, 0.05)'
+        border: '1px solid #1e40af',
+        boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className="yarn-header-icon-box" style={{
-            background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
             color: '#fff',
-            boxShadow: '0 6px 14px rgba(2, 132, 199, 0.25)'
+            boxShadow: '0 6px 14px rgba(15, 23, 42, 0.2)'
           }}>
             <Send size={22} />
           </div>
           <div>
-            <h1 className="yarn-header-title">
+            <h1 className="yarn-header-title" style={{ color: '#ffffff' }}>
               Issue Yarn (Floor & Department Dispatch)
             </h1>
           </div>
@@ -1055,8 +1056,9 @@ export default function IssueConeView({ currentUser }) {
           disabled={loadingMaterials || loadingIssues}
           className="yarn-touch-btn"
           style={{
-            border: '1px solid var(--border-color, #cbd5e1)',
-            background: 'var(--card-bg, #fff)',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            background: 'rgba(255, 255, 255, 0.12)',
+            color: '#ffffff',
             fontWeight: '700'
           }}
         >
@@ -1073,7 +1075,7 @@ export default function IssueConeView({ currentUser }) {
         marginBottom: '18px'
       }}>
         {/* Card 1: Total Items Staged */}
-        <div style={{
+        <div className="yarn-kpi-card" style={{
           background: '#ffffff',
           borderRadius: '12px',
           padding: '14px 18px',
@@ -1099,14 +1101,14 @@ export default function IssueConeView({ currentUser }) {
             <div style={{ fontSize: '11px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Total Items
             </div>
-            <div style={{ fontSize: '20px', fontWeight: '900', color: '#0f172a', lineHeight: '1.2' }}>
+            <div className="yarn-kpi-value" style={{ fontSize: '20px', fontWeight: '900', color: '#0f172a', lineHeight: '1.2' }}>
               {totalStagedItems} <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: '700' }}>ITEMS</span>
             </div>
           </div>
         </div>
 
         {/* Card 2: Total Cones */}
-        <div style={{
+        <div className="yarn-kpi-card" style={{
           background: '#ffffff',
           borderRadius: '12px',
           padding: '14px 18px',
@@ -1139,7 +1141,7 @@ export default function IssueConeView({ currentUser }) {
         </div>
 
         {/* Card 3: Total Quantity / Meters */}
-        <div style={{
+        <div className="yarn-kpi-card" style={{
           background: '#ffffff',
           borderRadius: '12px',
           padding: '14px 18px',
@@ -1172,7 +1174,7 @@ export default function IssueConeView({ currentUser }) {
         </div>
 
         {/* Card 4: Workflow Mode */}
-        <div style={{
+        <div className="yarn-kpi-card" style={{
           background: '#ffffff',
           borderRadius: '12px',
           padding: '14px 18px',
@@ -1275,17 +1277,18 @@ export default function IssueConeView({ currentUser }) {
               e.preventDefault();
               window.dispatchEvent(new CustomEvent('NAVIGATE_TAB', { detail: 'code-master' }));
             }}
+            className="yarn-manage-code-btn"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
               fontSize: '12px',
               fontWeight: '700',
-              color: '#0284c7',
-              backgroundColor: '#f0f9ff',
+              color: '#1e3a8a',
+              backgroundColor: '#eff6ff',
               padding: '6px 12px',
               borderRadius: '7px',
-              border: '1px solid #bae6fd',
+              border: '1px solid #bfdbfe',
               textDecoration: 'none'
             }}
           >
@@ -1308,6 +1311,7 @@ export default function IssueConeView({ currentUser }) {
 
           <div ref={matDropdownRef} style={{ position: 'relative' }}>
             <div
+              className="yarn-item-select-trigger"
               onClick={() => setIsDropdownOpen(prev => !prev)}
               style={{
                 display: 'flex',
@@ -1369,20 +1373,23 @@ export default function IssueConeView({ currentUser }) {
 
             {/* Dropdown Menu */}
             {isDropdownOpen && (
-              <div style={{
-                position: 'absolute',
-                top: '100%',
-                left: 0,
-                right: 0,
-                marginTop: '4px',
-                background: '#fff',
-                border: '1.5px solid #0284c7',
-                borderRadius: '8px',
-                boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
-                zIndex: 60,
-                maxHeight: '270px',
-                overflowY: 'auto'
-              }}>
+              <div
+                className="yarn-dropdown-panel"
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  marginTop: '4px',
+                  background: '#fff',
+                  border: '1.5px solid #0284c7',
+                  borderRadius: '8px',
+                  boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
+                  zIndex: 60,
+                  maxHeight: '270px',
+                  overflowY: 'auto'
+                }}
+              >
                 {loadingMaterials ? (
                   <div style={{ padding: '16px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
                     Loading available yarn stock...
@@ -1398,6 +1405,8 @@ export default function IssueConeView({ currentUser }) {
                     return (
                       <div
                         key={m.cone_item_code}
+                        className="yarn-dropdown-row"
+                        data-selected={isSelected ? 'true' : 'false'}
                         onClick={() => {
                           setSelectedMaterial(m);
                           setSearchMaterialQuery(`${m.cone_item_code}  ${cleanYarnTitle(m.cone_material_name || m.item_name)}`);
@@ -1410,11 +1419,9 @@ export default function IssueConeView({ currentUser }) {
                           justifyContent: 'space-between',
                           borderBottom: '1px solid #f1f5f9',
                           cursor: 'pointer',
-                          background: isSelected ? '#f0f9ff' : '#ffffff',
+                          background: isSelected ? '#f0f9ff' : 'transparent',
                           transition: 'background 0.15s ease'
                         }}
-                        onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.background = '#f8fafc'; }}
-                        onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.background = '#ffffff'; }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <span style={{
@@ -1429,7 +1436,7 @@ export default function IssueConeView({ currentUser }) {
                             {m.cone_item_code}
                           </span>
                           <div>
-                            <div style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
+                            <div className="yarn-dropdown-title" style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
                               {cleanYarnTitle(m.cone_material_name || m.item_name)}
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', gap: '8px', marginTop: '2px' }}>
@@ -1463,7 +1470,7 @@ export default function IssueConeView({ currentUser }) {
 
         {/* ── WHEN NO MATERIAL IS SELECTED YET: Show helpful prompt only ── */}
         {!selectedMaterial && (
-          <div style={{
+          <div className="yarn-info-banner" style={{
             marginTop: '14px',
             padding: '12px 16px',
             background: '#f8fafc',
@@ -1500,7 +1507,7 @@ export default function IssueConeView({ currentUser }) {
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '500', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>
                   Yarn Material Name (Auto-Fetched)
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   height: '42px',
                   padding: '0 12px',
                   borderRadius: '8px',
@@ -1524,7 +1531,7 @@ export default function IssueConeView({ currentUser }) {
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '500', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>
                   Cone No & Shade (Auto-Fetched)
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   height: '42px',
                   padding: '0 12px',
                   borderRadius: '8px',
@@ -1548,7 +1555,7 @@ export default function IssueConeView({ currentUser }) {
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '500', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>
                   Supplier in Master (Auto-Fetched)
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   height: '42px',
                   padding: '0 12px',
                   borderRadius: '8px',
@@ -1572,7 +1579,7 @@ export default function IssueConeView({ currentUser }) {
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '500', color: '#059669', marginBottom: '4px', whiteSpace: 'nowrap' }}>
                   Current Live Stock & Unit
                 </label>
-                <div style={{
+                <div className="yarn-stock-box" style={{
                   height: '42px',
                   padding: '0 12px',
                   borderRadius: '8px',
@@ -1586,7 +1593,7 @@ export default function IssueConeView({ currentUser }) {
                   color: '#065f46'
                 }}>
                   <span>{currentAvailableStock} CONE</span>
-                  <span style={{ fontSize: '10px', color: '#047857', background: '#d1fae5', padding: '2px 6px', borderRadius: '4px', fontWeight: '600' }}>
+                  <span className="yarn-stock-unit-pill" style={{ fontSize: '10px', color: '#047857', background: '#d1fae5', padding: '2px 6px', borderRadius: '4px', fontWeight: '600' }}>
                     UNIT: CONE (LOCKED)
                   </span>
                 </div>
@@ -1594,7 +1601,7 @@ export default function IssueConeView({ currentUser }) {
             </div>
 
             {/* Dispatch Inputs: Meter Presets, Quantity, Calculations, and Add Button */}
-            <div style={{
+            <div className="yarn-dispatch-box" style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
               gap: '14px',
@@ -1615,6 +1622,8 @@ export default function IssueConeView({ currentUser }) {
                     <button
                       type="button"
                       key={opt}
+                      className="yarn-meter-btn"
+                      data-active={meterOption === opt ? 'true' : 'false'}
                       onClick={() => { setMeterOption(opt); setCustomMeter(''); }}
                       style={{
                         flex: 1,
@@ -1635,6 +1644,8 @@ export default function IssueConeView({ currentUser }) {
                   ))}
                   <button
                     type="button"
+                    className="yarn-meter-btn"
+                    data-active={meterOption === 'manual' ? 'true' : 'false'}
                     onClick={() => setMeterOption('manual')}
                     style={{
                       flex: 1,
@@ -1706,7 +1717,7 @@ export default function IssueConeView({ currentUser }) {
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: '#166534', marginBottom: '6px', whiteSpace: 'nowrap' }}>
                   Total Meter / Balance
                 </label>
-                <div style={{
+                <div className="yarn-readonly-box" style={{
                   height: '42px',
                   padding: '0 12px',
                   borderRadius: '8px',
@@ -1843,34 +1854,34 @@ export default function IssueConeView({ currentUser }) {
           )}
         </div>
 
-        {/* Staged Table with Amber Header and #FFEEB3 / White alternating rows */}
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', border: '1.5px solid #f59e0b', borderRadius: '10px' }}>
-          <table style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+        {/* Staged Table with Navy Blue Header and Clean Alternating Rows */}
+        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', border: '1.5px solid #cbd5e1', borderRadius: '10px' }}>
+          <table className="yarn-staged-table" style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
             <thead>
               <tr style={{
-                background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)',
-                color: '#78350f',
-                borderBottom: '2px solid #f59e0b',
+                background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+                color: '#ffffff',
+                borderBottom: '2px solid #1e3a8a',
                 fontWeight: '800',
                 letterSpacing: '0.5px',
                 fontSize: '11px',
                 textTransform: 'uppercase'
               }}>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', width: '36px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', width: '110px', whiteSpace: 'nowrap' }}>Yarn Item Code</th>
-                <th style={{ padding: '8px 12px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap' }}>Material Name</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', whiteSpace: 'nowrap', width: '130px' }}>Colour / Shade</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', textAlign: 'center', whiteSpace: 'nowrap' }}>Meter / Size</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', textAlign: 'center', whiteSpace: 'nowrap' }}>Current Stock</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', textAlign: 'center', background: '#fef08a', whiteSpace: 'nowrap' }}>Issue Qty (CONE)</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', textAlign: 'center', whiteSpace: 'nowrap' }}>Total Meter</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', width: '70px', whiteSpace: 'nowrap' }}>Actions</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', width: '36px', textAlign: 'center', whiteSpace: 'nowrap' }}>#</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', width: '110px', whiteSpace: 'nowrap' }}>Yarn Item Code</th>
+                <th style={{ padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Material Name</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap', width: '130px' }}>Colour / Shade</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', textAlign: 'center', whiteSpace: 'nowrap' }}>Meter / Size</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', textAlign: 'center', whiteSpace: 'nowrap' }}>Current Stock</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', textAlign: 'center', background: 'rgba(255,255,255,0.08)', whiteSpace: 'nowrap' }}>Issue Qty (CONE)</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', textAlign: 'center', whiteSpace: 'nowrap' }}>Total Meter</th>
+                <th style={{ padding: '10px 10px', textAlign: 'center', width: '70px', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {stagedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '36px 16px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
+                  <td className="yarn-staged-empty-td" colSpan={9} style={{ padding: '36px 16px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                       <Package size={32} color="#cbd5e1" />
                       <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#475569' }}>
@@ -1885,16 +1896,16 @@ export default function IssueConeView({ currentUser }) {
               ) : (
                 stagedItems.map((item, idx) => {
                   const isEven = idx % 2 === 0;
-                  const rowBg = isEven ? '#ffffff' : '#FFEEB3';
+                  const rowBg = isEven ? '#ffffff' : '#f8fafc';
                   return (
                     <tr
                       key={item.id}
                       style={{
                         background: rowBg,
-                        borderBottom: '1px solid #fed7aa',
+                        borderBottom: '1px solid #e2e8f0',
                         transition: 'background 0.15s ease'
                       }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#fef08a'; }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = '#eff6ff'; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = rowBg; }}
                     >
                       <td style={{ padding: '8px 10px', borderRight: '1px solid #fed7aa', textAlign: 'center', fontWeight: '800', color: '#78350f', whiteSpace: 'nowrap' }}>
@@ -2255,7 +2266,7 @@ export default function IssueConeView({ currentUser }) {
           <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
             Total Dispatches Logged
           </div>
-          <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '4px' }}>
+          <div className="yarn-kpi-value" style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '4px' }}>
             {issueStats.count} <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: '600' }}>vouchers</span>
           </div>
         </div>
@@ -2378,23 +2389,23 @@ export default function IssueConeView({ currentUser }) {
           </div>
         </div>
 
-        <div className="yarn-tablet-table-wrapper" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%', border: '1.5px solid #f59e0b', borderRadius: '10px' }}>
-          <table style={{ width: '100%', minWidth: '1160px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+        <div className="yarn-tablet-table-wrapper" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%', border: '1.5px solid #cbd5e1', borderRadius: '10px' }}>
+          <table className="yarn-staged-table" style={{ width: '100%', minWidth: '1160px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
             <thead>
-              <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '8px 10px', width: '36px', textAlign: 'center', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>#</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Issue No</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Yarn Item Code</th>
-                <th style={{ padding: '8px 12px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Yarn Material Name</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap', width: '130px' }}>Colour / Shade</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Date & Time</th>
-                <th style={{ padding: '8px 10px', textAlign: 'right', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Issued PCS</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Meter</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Receiver Name</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Supervisor Name</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Issued By</th>
-                <th style={{ padding: '8px 10px', borderRight: '1px solid #fde68a', whiteSpace: 'nowrap' }}>Department</th>
-                <th style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>Slip</th>
+              <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', borderBottom: '2px solid #1e3a8a', color: '#ffffff', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th style={{ padding: '10px 10px', width: '36px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>#</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Issue No</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Yarn Item Code</th>
+                <th style={{ padding: '10px 12px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Yarn Material Name</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap', width: '130px' }}>Colour / Shade</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Date & Time</th>
+                <th style={{ padding: '10px 10px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Issued PCS</th>
+                <th style={{ padding: '10px 10px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Meter</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Receiver Name</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Supervisor Name</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Issued By</th>
+                <th style={{ padding: '10px 10px', borderRight: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap' }}>Department</th>
+                <th style={{ padding: '10px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>Slip</th>
               </tr>
             </thead>
             <tbody>
@@ -2403,12 +2414,12 @@ export default function IssueConeView({ currentUser }) {
                   <tr
                     key={i.id || idx}
                     style={{
-                      background: idx % 2 === 0 ? '#ffffff' : '#FFEEB3',
-                      borderBottom: '1px solid #fed7aa',
+                      background: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                      borderBottom: '1px solid #e2e8f0',
                       transition: 'background-color 0.15s ease'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fef08a'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#FFEEB3'}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#eff6ff'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#f8fafc'}
                   >
                     <td style={{ padding: '7px 10px', textAlign: 'center', color: '#94a3b8', fontSize: '11.5px', whiteSpace: 'nowrap' }}>{idx + 1}</td>
                     <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>

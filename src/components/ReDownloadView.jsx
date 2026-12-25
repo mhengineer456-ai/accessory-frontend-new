@@ -957,10 +957,87 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
         body.dark-theme .redownload-burgundy-shell .po-dash-filter-select,
         body.dark-theme .redownload-burgundy-shell .po-dash-config-toggle,
         body.dark-theme .redownload-burgundy-shell .po-dash-btn-secondary,
-        body.dark-theme .redownload-burgundy-shell .btn-rgp-action {
+        body.dark-theme .redownload-burgundy-shell .btn-rgp-action,
+        body.dark-theme .redownload-burgundy-shell .rgp-select-input,
+        body.dark-theme .redownload-burgundy-shell .rgp-input-text {
           background: #1e293b !important;
           color: #e2e8f0 !important;
           border-color: #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-sync-banner,
+        body.dark-theme .redownload-burgundy-shell .rgp-filter-bar {
+          background: #111a2b !important;
+          border-color: #334155 !important;
+          color: #e2e8f0 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-filter-bar label {
+          color: #94a3b8 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-fast-db-badge {
+          background: rgba(16, 185, 129, 0.16) !important;
+          color: #34d399 !important;
+          border-color: rgba(16, 185, 129, 0.35) !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-dropdown-menu {
+          background: #111a2b !important;
+          border-color: #334155 !important;
+          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6) !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-dropdown-header {
+          background: #1e293b !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-dropdown-menu label {
+          color: #e2e8f0 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-reset-btn {
+          background: #1e293b !important;
+          border-color: #334155 !important;
+          color: #cbd5e1 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-excel-btn {
+          background: rgba(234, 88, 12, 0.15) !important;
+          border-color: rgba(249, 115, 22, 0.5) !important;
+          color: #fb923c !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-pdf-btn {
+          background: rgba(220, 38, 38, 0.15) !important;
+          border-color: rgba(239, 68, 68, 0.5) !important;
+          color: #f87171 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rd-sync-sheet-btn {
+          background: rgba(2, 132, 199, 0.18) !important;
+          border-color: rgba(56, 189, 248, 0.45) !important;
+          color: #38bdf8 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-list-card-header h3,
+        body.dark-theme .redownload-burgundy-shell .rgp-detail-rgp-title {
+          color: #60a5fa !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-badge-count {
+          background: #1e293b !important;
+          color: #93c5fd !important;
+          border: 1px solid #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-item-status {
+          background: #1e293b !important;
+          color: #cbd5e1 !important;
+          border-color: #334155 !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-item-status.status-closed {
+          background: rgba(99, 102, 241, 0.18) !important;
+          color: #a5b4fc !important;
+          border-color: rgba(99, 102, 241, 0.35) !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-item-status.status-active {
+          background: rgba(16, 185, 129, 0.18) !important;
+          color: #34d399 !important;
+          border-color: rgba(16, 185, 129, 0.35) !important;
+        }
+        body.dark-theme .redownload-burgundy-shell .rgp-item-status.status-cancel {
+          background: rgba(239, 68, 68, 0.18) !important;
+          color: #f87171 !important;
+          border-color: rgba(239, 68, 68, 0.35) !important;
         }
         .redownload-burgundy-shell .po-dash-btn-primary,
         .redownload-burgundy-shell .btn-rgp-primary {
@@ -1331,19 +1408,22 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
             };
 
             return (
-              <div style={{
-                background: '#ffffff',
-                border: '1px solid var(--border-color, #e2e8f0)',
-                borderRadius: '14px',
-                padding: '12px 16px',
-                marginBottom: '18px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'flex-end',
-                justifyContent: 'space-between',
-                gap: '12px',
-                boxShadow: '0 2px 10px rgba(0,0,0,0.02)'
-              }}>
+              <div
+                className="rgp-filter-bar"
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid var(--border-color, #e2e8f0)',
+                  borderRadius: '14px',
+                  padding: '12px 16px',
+                  marginBottom: '18px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'flex-end',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.02)'
+                }}
+              >
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '10px' }}>
                   {/* Year Multi-Select */}
                   <div ref={yearDropdownRef} style={{ display: 'flex', flexDirection: 'column', gap: '4px', position: 'relative' }}>
@@ -1352,6 +1432,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                     </label>
                     <button
                       type="button"
+                      className="rgp-select-input"
                       onClick={() => { setIsYearDropdownOpen(p => !p); setIsMonthDropdownOpen(false); }}
                       style={{
                         minWidth: '145px',
@@ -1359,7 +1440,6 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                         padding: '0 10px',
                         borderRadius: '8px',
                         border: '1.5px solid #cbd5e1',
-                        background: '#ffffff',
                         fontSize: '12.5px',
                         fontWeight: '600',
                         color: '#0f172a',
@@ -1380,20 +1460,23 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                       <span style={{ fontSize: '10px', color: '#64748b' }}>▼</span>
                     </button>
                     {isYearDropdownOpen && (
-                      <div style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        marginTop: '4px',
-                        width: '190px',
-                        background: '#ffffff',
-                        border: '1.5px solid #cbd5e1',
-                        borderRadius: '10px',
-                        boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-                        zIndex: 1000,
-                        overflow: 'hidden'
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #BFDBFE', background: '#F8FBFF' }}>
+                      <div
+                        className="rgp-dropdown-menu"
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          marginTop: '4px',
+                          width: '190px',
+                          background: '#ffffff',
+                          border: '1.5px solid #cbd5e1',
+                          borderRadius: '10px',
+                          boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                          zIndex: 1000,
+                          overflow: 'hidden'
+                        }}
+                      >
+                        <div className="rgp-dropdown-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #BFDBFE', background: '#F8FBFF' }}>
                           <button type="button" onClick={() => setDraftYears([])} style={{ border: 'none', background: 'none', color: '#1E3A8A', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
                             All Years (Clear)
                           </button>
@@ -1423,6 +1506,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                     </label>
                     <button
                       type="button"
+                      className="rgp-select-input"
                       onClick={() => { setIsMonthDropdownOpen(p => !p); setIsYearDropdownOpen(false); }}
                       style={{
                         minWidth: '175px',
@@ -1431,7 +1515,6 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                         padding: '0 10px',
                         borderRadius: '8px',
                         border: '1.5px solid #cbd5e1',
-                        background: '#ffffff',
                         fontSize: '12.5px',
                         fontWeight: '600',
                         color: '#0f172a',
@@ -1452,20 +1535,23 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                       <span style={{ fontSize: '10px', color: '#64748b' }}>▼</span>
                     </button>
                     {isMonthDropdownOpen && (
-                      <div style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        marginTop: '4px',
-                        width: '220px',
-                        background: '#ffffff',
-                        border: '1.5px solid #cbd5e1',
-                        borderRadius: '10px',
-                        boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-                        zIndex: 1000,
-                        overflow: 'hidden'
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                      <div
+                        className="rgp-dropdown-menu"
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          marginTop: '4px',
+                          width: '220px',
+                          background: '#ffffff',
+                          border: '1.5px solid #cbd5e1',
+                          borderRadius: '10px',
+                          boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                          zIndex: 1000,
+                          overflow: 'hidden'
+                        }}
+                      >
+                        <div className="rgp-dropdown-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
                           <button type="button" onClick={() => setDraftMonths([])} style={{ border: 'none', background: 'none', color: '#0284c7', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}>
                             All Months (Clear)
                           </button>
@@ -1512,6 +1598,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
 
                   <button
                     type="button"
+                    className="rgp-reset-btn"
                     onClick={handleResetArchiveFilters}
                     style={{ height: '36px', padding: '0 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer' }}
                   >
@@ -1523,6 +1610,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                   <button
                     type="button"
+                    className="rgp-excel-btn"
                     onClick={handleDownloadArchiveExcel}
                     disabled={activeFilteredList.length === 0}
                     style={{
@@ -1547,6 +1635,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
 
                   <button
                     type="button"
+                    className="rgp-pdf-btn"
                     onClick={handleDownloadArchivePdf}
                     disabled={activeFilteredList.length === 0}
                     style={{
@@ -1618,6 +1707,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                       </span>
                       <button
                         type="button"
+                        className="rd-sync-sheet-btn"
                         onClick={handleSyncOldZip}
                         disabled={syncingOldZip}
                         title="Check Google Sheet updated_at and sync new/updated Old Zip records to database"
@@ -1678,6 +1768,7 @@ export default function ReDownloadView({ currencySymbol = 'R', currentUser = nul
                       </div>
                       <button
                         type="button"
+                        className="rd-sync-sheet-btn"
                         onClick={handleSyncOldDori}
                         disabled={syncingOldDori}
                         title="Check Google Sheet updated_at and sync new/updated Old Dori records to database"

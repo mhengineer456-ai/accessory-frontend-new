@@ -1373,6 +1373,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
           style={{
             border: '1px solid var(--border-color, #cbd5e1)',
             background: 'var(--card-bg, #fff)',
+            color: 'var(--text-main, #0f172a)',
             fontWeight: '600'
           }}
         >
@@ -1447,13 +1448,13 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
           paddingBottom: '16px'
         }}>
           <div>
-            <h2 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: '800', margin: 0, color: 'var(--text-main, #0f172a)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <RotateCcw size={20} color="#ea580c" />
               <span>Record Cone Return to Store</span>
             </h2>
 
           </div>
-          <div style={{
+          <div className="yarn-seq-pill" style={{
             fontSize: '12px',
             color: '#ea580c',
             backgroundColor: '#fff7ed',
@@ -1472,7 +1473,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
 
         <form onSubmit={handleReturnSubmit}>
           {/* ── SECTION 1: YARN MATERIAL IDENTIFICATION (FROM CODE MASTER / VOUCHER) ── */}
-          <div style={{
+          <div className="yarn-section-box" style={{
             background: '#f8fafc',
             padding: '20px',
             borderRadius: '12px',
@@ -1487,13 +1488,13 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
               gap: '10px',
               marginBottom: '14px'
             }}>
-              <div style={{ fontSize: '13px', fontWeight: '800', textTransform: 'uppercase', color: '#334155', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ fontSize: '13px', fontWeight: '800', textTransform: 'uppercase', color: 'var(--text-main, #334155)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Disc size={16} color="#0284c7" />
                 <span>Yarn Material Identification (From Code Master)</span>
               </div>
 
               {/* Mode Switcher Buttons */}
-              <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '3px' }}>
+              <div className="yarn-mode-switcher" style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '3px' }}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1890,6 +1891,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                   </label>
 
                   <div
+                    className="yarn-item-select-trigger"
                     onClick={() => setIsItemCodeDropdownOpen(!isItemCodeDropdownOpen)}
                     style={{
                       padding: '11px 14px',
@@ -1978,20 +1980,23 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                   </div>
 
                   {isItemCodeDropdownOpen && (
-                    <div style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 6px)',
-                      left: 0,
-                      right: 0,
-                      background: '#ffffff',
-                      border: '1.5px solid #cbd5e1',
-                      borderRadius: '12px',
-                      boxShadow: '0 15px 35px rgba(0,0,0,0.18)',
-                      zIndex: 200,
-                      padding: '10px',
-                      maxHeight: '340px',
-                      overflowY: 'auto'
-                    }}>
+                    <div
+                      className="yarn-dropdown-panel"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        left: 0,
+                        right: 0,
+                        background: '#ffffff',
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: '12px',
+                        boxShadow: '0 15px 35px rgba(0,0,0,0.18)',
+                        zIndex: 200,
+                        padding: '10px',
+                        maxHeight: '340px',
+                        overflowY: 'auto'
+                      }}
+                    >
                       <div style={{ position: 'relative', marginBottom: '8px' }}>
                         <input
                           type="text"
@@ -2022,6 +2027,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                             return (
                               <div
                                 key={item.cone_item_code}
+                                className="yarn-dropdown-row"
+                                data-selected={isSelected ? 'true' : 'false'}
                                 onClick={() => handleSelectItemCode(item)}
                                 style={{
                                   padding: '10px 14px',
@@ -2038,7 +2045,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                                 onMouseLeave={(e) => e.currentTarget.style.backgroundColor = isSelected ? '#e0f2fe' : 'transparent'}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                                  <span style={{
+                                  <span className="yarn-dropdown-code" style={{
                                     fontFamily: 'monospace',
                                     fontWeight: '800',
                                     fontSize: '12px',
@@ -2053,7 +2060,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                                   </span>
                                   <div style={{ minWidth: 0, flex: 1 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                      <span style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>
+                                      <span className="yarn-dropdown-title" style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>
                                         {cleanedTitle}
                                       </span>
                                     </div>
@@ -2453,6 +2460,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', height: '42px' }}>
                   <div
+                    className="yarn-return-type-pill"
+                    data-active={showEmptyCone ? 'true' : 'false'}
                     onClick={() => {
                       const next = !showEmptyCone;
                       if (!next && !showPartialCone) setShowPartialCone(true);
@@ -2496,6 +2505,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                   </div>
 
                   <div
+                    className="yarn-return-type-pill"
+                    data-active={showEmptyCone ? 'true' : 'false'}
                     onClick={() => {
                       const next = !showPartialCone;
                       if (!next && !showEmptyCone) setShowEmptyCone(true);
@@ -2659,6 +2670,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                     <button
                       type="button"
                       key={opt}
+                      className="yarn-meter-btn"
+                      data-active={meterOption === opt ? 'true' : 'false'}
                       onClick={() => { setMeterOption(opt); setCustomMeter(''); }}
                       style={{
                         flex: 1,
@@ -2679,6 +2692,8 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                   ))}
                   <button
                     type="button"
+                    className="yarn-meter-btn"
+                    data-active={meterOption === 'manual' ? 'true' : 'false'}
                     onClick={() => setMeterOption('manual')}
                     style={{
                       flex: 1,
@@ -2834,14 +2849,17 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
           </div>
 
           {/* ── SECTION 2: PACKING LIST ITEMS / STAGED RETURN CONES (MATCHING ISSUE DESIGN) ── */}
-          <div style={{
-            background: '#ffffff',
-            border: '1.5px solid #f59e0b',
-            borderRadius: '12px',
-            padding: '18px',
-            marginBottom: '20px',
-            boxShadow: '0 4px 12px rgba(245, 158, 11, 0.08)'
-          }}>
+          <div
+            className="yarn-staged-card"
+            style={{
+              background: '#ffffff',
+              border: '1.5px solid #f59e0b',
+              borderRadius: '12px',
+              padding: '18px',
+              marginBottom: '20px',
+              boxShadow: '0 4px 12px rgba(245, 158, 11, 0.08)'
+            }}
+          >
             <div style={{
               display: 'flex',
               justifyContent: 'space-between',
@@ -2906,27 +2924,27 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
               gap: '10px',
               marginBottom: '14px'
             }}>
-              <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <div className="yarn-staged-kpi kpi-neutral" style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Items Staged</div>
-                <div style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>{totalStagedItems} Items</div>
+                <div className="yarn-staged-kpi-val" style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a', marginTop: '2px' }}>{totalStagedItems} Items</div>
               </div>
-              <div style={{ background: '#ecfdf5', padding: '10px 14px', borderRadius: '8px', border: '1px solid #a7f3d0' }}>
+              <div className="yarn-staged-kpi kpi-green" style={{ background: '#ecfdf5', padding: '10px 14px', borderRadius: '8px', border: '1px solid #a7f3d0' }}>
                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#166534', textTransform: 'uppercase' }}>Total Return Cones</div>
-                <div style={{ fontSize: '18px', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>+{totalStagedCones} CONE</div>
+                <div className="yarn-staged-kpi-val" style={{ fontSize: '18px', fontWeight: '900', color: '#15803d', marginTop: '2px' }}>+{totalStagedCones} CONE</div>
               </div>
-              <div style={{ background: '#f0fdf4', padding: '10px 14px', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
+              <div className="yarn-staged-kpi kpi-green" style={{ background: '#f0fdf4', padding: '10px 14px', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#15803d', textTransform: 'uppercase' }}>Empty Cones (Spool)</div>
-                <div style={{ fontSize: '18px', fontWeight: '900', color: '#166534', marginTop: '2px' }}>{totalStagedEmpty} PCS</div>
+                <div className="yarn-staged-kpi-val" style={{ fontSize: '18px', fontWeight: '900', color: '#166534', marginTop: '2px' }}>{totalStagedEmpty} PCS</div>
               </div>
-              <div style={{ background: '#eff6ff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
+              <div className="yarn-staged-kpi kpi-blue" style={{ background: '#eff6ff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#1e40af', textTransform: 'uppercase' }}>Partial Cones (Thread)</div>
-                <div style={{ fontSize: '18px', fontWeight: '900', color: '#1d4ed8', marginTop: '2px' }}>{totalStagedPartial} PCS</div>
+                <div className="yarn-staged-kpi-val" style={{ fontSize: '18px', fontWeight: '900', color: '#1d4ed8', marginTop: '2px' }}>{totalStagedPartial} PCS</div>
               </div>
             </div>
 
             {/* Staged Table with Amber Header and #FFEEB3 / White alternating rows */}
             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', border: '1.5px solid #f59e0b', borderRadius: '10px' }}>
-              <table style={{ width: '100%', minWidth: '940px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+              <table className="yarn-staged-table" style={{ width: '100%', minWidth: '940px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
                 <thead>
                   <tr style={{
                     background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)',
@@ -2952,7 +2970,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                 <tbody>
                   {stagedItems.length === 0 ? (
                     <tr>
-                      <td colSpan={10} style={{ padding: '36px 16px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
+                      <td className="yarn-staged-empty-td" colSpan={10} style={{ padding: '36px 16px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                           <Package size={32} color="#cbd5e1" />
                           <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#475569' }}>
@@ -3070,7 +3088,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
           </div>
 
           {/* ── SECTION 3: RETURN VOUCHER ALLOCATION & STORE RECEIVING DETAILS ── */}
-          <div style={{
+          <div className="yarn-section-box" style={{
             background: '#f8fafc',
             padding: '20px',
             borderRadius: '12px',
@@ -3081,7 +3099,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
               fontSize: '13px',
               fontWeight: '800',
               textTransform: 'uppercase',
-              color: '#334155',
+              color: 'var(--text-main, #334155)',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
@@ -3167,10 +3185,10 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
                     height: '42px',
                     minHeight: '42px',
                     borderRadius: '8px',
-                    border: '1.5px solid #cbd5e1',
+                    border: '1.5px solid var(--border-color, #cbd5e1)',
                     fontSize: '13px',
                     fontWeight: '600',
-                    color: '#0f172a',
+                    color: 'var(--text-main, #0f172a)',
                     boxSizing: 'border-box'
                   }}
                 />
@@ -3215,6 +3233,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
             }}>
               <button
                 type="button"
+                className="yarn-reset-btn"
                 onClick={() => {
                   setSelectedIssue(null);
                   setSelectedItemCode('');
@@ -3380,7 +3399,7 @@ export default function ConeMaterialReturnView({ currentUser, preselectedIssue, 
         </div>
 
         <div className="yarn-tablet-table-wrapper">
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+          <table className="yarn-staged-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
             <thead>
               <tr style={{ background: 'linear-gradient(180deg, #fef3c7 0%, #fde68a 100%)', borderBottom: '2px solid #f59e0b', color: '#78350f', fontSize: '11.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <th style={{ padding: '10px 12px', width: '36px', textAlign: 'center', borderRight: '1px solid #fde68a' }}>#</th>

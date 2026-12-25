@@ -130,7 +130,6 @@ export default function StaffAutoSuggestInput({
           onBlur={handleBlur}
           placeholder={placeholder}
           required={required}
-          list={listId}
           autoComplete="off"
           className={className}
           style={{
@@ -176,16 +175,9 @@ export default function StaffAutoSuggestInput({
         </button>
       </div>
 
-      {/* Native datalist for browser fallback & mobile keyboards */}
-      <datalist id={listId}>
-        {allSuggestions.map((sug) => (
-          <option key={sug} value={sug} />
-        ))}
-      </datalist>
-
       {/* Floating Auto-Suggestion Dropdown */}
       {isOpen && filteredSuggestions.length > 0 && (
-        <div style={{
+        <div className="staff-suggest-dropdown" style={{
           position: 'absolute',
           top: 'calc(100% + 4px)',
           left: 0,
@@ -199,7 +191,7 @@ export default function StaffAutoSuggestInput({
           animation: 'fadeIn 0.15s ease'
         }}>
           {/* Header */}
-          <div style={{
+          <div className="staff-suggest-header" style={{
             padding: '6px 12px',
             backgroundColor: '#f8fafc',
             borderBottom: '1px solid #e2e8f0',
@@ -224,6 +216,8 @@ export default function StaffAutoSuggestInput({
               return (
                 <div
                   key={name}
+                  className="staff-suggest-item"
+                  data-selected={isSelected ? 'true' : 'false'}
                   onMouseDown={(e) => {
                     e.preventDefault(); // prevent blur before click
                     handleSelectName(name);
@@ -249,7 +243,7 @@ export default function StaffAutoSuggestInput({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{
+                    <div className="staff-suggest-avatar" style={{
                       width: '24px',
                       height: '24px',
                       borderRadius: '50%',
