@@ -219,6 +219,22 @@ export default function RgpDyeingView({
           setRgpIssueLogs(issData);
           localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(issData));
         }
+      } else {
+        // Fallback to /api/settings if backend hasn't been restarted with /api/rgp-dyeing-issues yet
+        const stRes = await fetch(`${getBackendUrl()}/api/settings`).catch(() => null);
+        if (stRes && stRes.ok) {
+          const stData = await stRes.json();
+          const rawLogs = stData?.rgp_dyeing_issue_logs;
+          if (rawLogs) {
+            try {
+              const parsed = typeof rawLogs === 'string' ? JSON.parse(rawLogs) : rawLogs;
+              if (Array.isArray(parsed)) {
+                setRgpIssueLogs(parsed);
+                localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(parsed));
+              }
+            } catch (_) {}
+          }
+        }
       }
     } catch (err) {
       console.warn('Failed to fetch RGP Dyeing data:', err);
@@ -383,12 +399,23 @@ export default function RgpDyeingView({
     const updatedLogs = [newLog, ...rgpIssueLogs];
     setIsSavingIssue(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/rgp-dyeing-issues`, {
+      let res = await fetch(`${getBackendUrl()}/api/rgp-dyeing-issues`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newLog)
       });
-      if (!res.ok) throw new Error('Failed to save RGP issue record to rgp_dyeing_issue table.');
+      if (res.status === 404) {
+        // Backend server not yet restarted with /api/rgp-dyeing-issues; fallback to settings (auto-migrates on next restart)
+        res = await fetch(`${getBackendUrl()}/api/settings/rgp_dyeing_issue_logs`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: JSON.stringify(updatedLogs) })
+        });
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to save RGP issue (HTTP ${res.status}).`);
+      }
       setRgpIssueLogs(updatedLogs);
       try {
         localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(updatedLogs));
