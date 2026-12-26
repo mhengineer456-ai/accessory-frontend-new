@@ -77,6 +77,7 @@ const ScannerLogsView = lazyWithRetry(() => import('./components/ScannerLogsView
 const ScannerDetailsView = lazyWithRetry(() => import('./components/ScannerDetailsView'));
 const FabricRgpForm = lazyWithRetry(() => import('./components/rgp'));
 const RgpWithoutBom = lazyWithRetry(() => import('./components/RgpWithoutBom'));
+const RgpDyeingView = lazyWithRetry(() => import('./components/RgpDyeingView'));
 const ReDownloadView = lazyWithRetry(() => import('./components/ReDownloadView'));
 const CombinedTransactionsHubView = lazyWithRetry(() => import('./components/CombinedTransactionsHubView'));
 const WeightCapture = lazyWithRetry(() => import('./components/WeightCapture'));
@@ -118,6 +119,7 @@ const hasTabAccess = (tabName, role) => {
       'material_verification',
       'rgp',
       'rgp_without_bom',
+      'rgp_dyeing',
       'zip_po',
       'dori_po',
       'zip_dori_issue',
@@ -168,6 +170,7 @@ const hasTabAccess = (tabName, role) => {
       'material_verification',
       'rgp',
       'rgp_without_bom',
+      'rgp_dyeing',
       'zip_po',
       'dori_po',
       'zip_dori_issue',
@@ -219,6 +222,7 @@ const hasTabAccess = (tabName, role) => {
       'approval_queue',
       'rgp',
       'rgp_without_bom',
+      'rgp_dyeing',
       'generate_po',
       're_download',
       'combine_hub',
@@ -281,6 +285,7 @@ const TAB_ROUTES = {
   scanner_details: '/scanner-details',
   rgp: '/rgp',
   rgp_without_bom: '/rgp-without-bom',
+  rgp_dyeing: '/rgp-dyeing',
   weight_capture: '/weight-capture',
   manually_weight_capture: '/manually-weight-capture',
   material_transfer: '/material-transfer',
@@ -325,6 +330,8 @@ const PATH_TO_TAB = Object.entries(TAB_ROUTES).reduce((acc, [tab, path]) => {
   '/rgp-without-bom': 'rgp_without_bom',
   '/rgp_without_bom': 'rgp_without_bom',
   '/create-rgp-without-bom': 'rgp_without_bom',
+  '/rgp-dyeing': 'rgp_dyeing',
+  '/rgp_dyeing': 'rgp_dyeing',
   '/reports/all-issued-added': 'movement_report',
   '/reports/movement-register': 'movement_report',
   '/all-issued-added': 'movement_report',
@@ -419,6 +426,148 @@ export default function App() {
       } catch (_) { }
       return origFetch(input, init);
     };
+
+    const panelLabelsMap = {
+      dashboard: 'Dashboard',
+      design: 'Below of Material',
+      material_verification: 'Stock Accessories',
+      rgp: 'Returnable Gate Pass',
+      rgp_without_bom: 'Create RGP (Without BOM)',
+      rgp_dyeing: 'RGP Dyeing',
+      zip_po: 'Zip Purcharge Orders',
+      dori_po: 'Dori Purcharge Orders',
+      zip_dori_issue: 'Zip & Dori Issue',
+      bone_issue: 'Material Issue',
+      elastic_issue: 'Elastic Issue',
+      elastic_tape_issue: 'Elastic & Tape Issue',
+      generate_po: 'Generate PO',
+      history: 'Production Work',
+      scanner_logs: 'Scanner Log',
+      scanner_details: 'Scanner Details',
+      weight_capture: 'Material Add',
+      material_issue: 'Material Issue',
+      barcode_material_issue: 'Barcode Material Issue',
+      without_bom_material_issue: 'Without BOM Material Issue',
+      extra_material_issue: 'Extra Material Issue',
+      return_material: 'Return Material',
+      material_details: 'Material Detail',
+      material_transfer: 'Material Transfer',
+      warehouse_locations: 'Warehouse Locations',
+      reports_history: 'Report and History',
+      movement_report: 'All Issued & Added Report',
+      settings: 'Setting',
+      approval_queue: 'Approval Queue',
+      item_codes: 'Item Code Generator',
+      cone_item_codes: 'Yarn Item Code Master',
+      cone_material_add: 'Yarn Material Add',
+      issue_cone: 'Issue Yarn',
+      material_detail_cone: 'Material Detail Yarn',
+      cone_material_return: 'Yarn Material Return',
+      yarn_issue_details: 'Yarn Issue Details',
+      challan: 'Component Issue Challan',
+      combine_hub: 'Combine RGP, PO & Scans',
+      lot_costing: 'Lot Material Costing',
+      bom_allotment: 'BOM Stock Allotment'
+    };
+
+    // Intercept <a download="..."> clicks across all panels to log report/PDF/Excel downloads
+    const origAnchorClick = HTMLAnchorElement.prototype.click;
+    let lastDownloadKey = '';
+    let lastDownloadAt = 0;
+    HTMLAnchorElement.prototype.click = function (...args) {
+      try {
+        const dlName = this.getAttribute('download') || this.download;
+        const user = currentUserRef.current;
+        if (dlName && user?.username) {
+          const now = Date.now();
+          const key = `${activeTabRef.current}||${dlName}`;
+          if (key !== lastDownloadKey || now - lastDownloadAt > 1500) {
+            lastDownloadKey = key;
+            lastDownloadAt = now;
+            const tab = activeTabRef.current || 'dashboard';
+            origFetch(`${getBackendUrl()}/api/activity-logs`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                panel: panelLabelsMap[tab] || tab,
+                tab,
+                action: 'DOWNLOAD_REPORT',
+                entityType: 'REPORT',
+                entityId: String(dlName).slice(0, 140),
+                actorName: user.username,
+                actorRole: user.role || '',
+                details: `Downloaded "${dlName}" from ${panelLabelsMap[tab] || tab}`
+              })
+            }).catch(() => { });
+          }
+        }
+      } catch (_) { }
+      return origAnchorClick.apply(this, args);
+    };
+
+    // Intercept window.print() across all panels
+    const origPrint = window.print.bind(window);
+    window.print = (...args) => {
+      try {
+        const user = currentUserRef.current;
+        if (user?.username) {
+          const tab = activeTabRef.current || 'dashboard';
+          origFetch(`${getBackendUrl()}/api/activity-logs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              panel: panelLabelsMap[tab] || tab,
+              tab,
+              action: 'PRINT',
+              entityType: 'REPORT',
+              entityId: tab,
+              actorName: user.username,
+              actorRole: user.role || '',
+              details: `User "${user.username}" triggered Print in "${panelLabelsMap[tab] || tab}"`
+            })
+          }).catch(() => { });
+        }
+      } catch (_) { }
+      return origPrint(...args);
+    };
+
+    // Track sub-tab / section / button checks inside main content across all panels
+    let lastClickKey = '';
+    let lastClickAt = 0;
+    const handleGlobalCheckClick = (e) => {
+      try {
+        const user = currentUserRef.current;
+        if (!user?.username) return;
+        const target = e.target?.closest?.('button, [role="tab"], [role="button"], a[href]');
+        if (!target) return;
+        if (!target.closest('.main-content')) return;
+        const rawLabel = (target.innerText || target.getAttribute('aria-label') || target.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        if (!rawLabel || rawLabel.length < 2) return;
+        const label = rawLabel.slice(0, 55);
+        const tab = activeTabRef.current || 'dashboard';
+        const key = `${tab}||${label}`;
+        const now = Date.now();
+        if (key === lastClickKey && now - lastClickAt < 1500) return;
+        lastClickKey = key;
+        lastClickAt = now;
+        const panelName = panelLabelsMap[tab] || tab;
+        origFetch(`${getBackendUrl()}/api/activity-logs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            panel: panelName,
+            tab,
+            action: 'CHECK_ACTION',
+            entityType: 'UI_CHECK',
+            entityId: label,
+            actorName: user.username,
+            actorRole: user.role || '',
+            details: `User "${user.username}" in "${panelName}" checked/clicked "${label}"`
+          })
+        }).catch(() => { });
+      } catch (_) { }
+    };
+    document.addEventListener('click', handleGlobalCheckClick, true);
   }, []);
 
   // Log panel / tab shifts across all panels
@@ -435,6 +584,7 @@ export default function App() {
       material_verification: 'Stock Accessories',
       rgp: 'Returnable Gate Pass',
       rgp_without_bom: 'Create RGP (Without BOM)',
+      rgp_dyeing: 'RGP Dyeing',
       zip_po: 'Zip Purcharge Orders',
       dori_po: 'Dori Purcharge Orders',
       zip_dori_issue: 'Zip & Dori Issue',
@@ -474,8 +624,8 @@ export default function App() {
     const nextLabel = panelLabels[activeTab] || activeTab;
     const prevLabel = prev ? (panelLabels[prev] || prev) : null;
     const details = prevLabel
-      ? `Shifted tab/panel from "${prevLabel}" to "${nextLabel}"`
-      : `Opened panel "${nextLabel}"`;
+      ? `User "${user.username}" (${user.role || 'User'}) shifted tab from "${prevLabel}" to "${nextLabel}"`
+      : `User "${user.username}" (${user.role || 'User'}) opened tab "${nextLabel}"`;
 
     fetch(`${getBackendUrl()}/api/activity-logs`, {
       method: 'POST',
@@ -841,6 +991,7 @@ export default function App() {
       material_verification: 'Stock Accessories',
       rgp: 'Returnable Gate Pass',
       rgp_without_bom: 'Create RGP (Without BOM)',
+      rgp_dyeing: 'RGP Dyeing',
       zip_po: 'Zip Purcharge Orders',
       dori_po: 'Dori Purcharge Orders',
       zip_dori_issue: 'Zip & Dori Issue',
@@ -1268,10 +1419,10 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
 
-    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'lot_costing', 'zip_po', 'dori_po', 'zip_dori_issue', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
+    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'lot_costing', 'zip_po', 'dori_po', 'zip_dori_issue', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
     const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue', 'zip_dori_issue']);
-    const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
-    const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
+    const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
+    const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
     const ISSUE_TABS = new Set(['dashboard', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
     const FULL_HISTORY_TABS = new Set(['bom_allotment', 'reports', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
 
@@ -1341,6 +1492,23 @@ export default function App() {
 
   const handleLogout = (reasonMsg = null) => {
     const cleanMsg = typeof reasonMsg === 'string' ? reasonMsg : '';
+    const prevUser = currentUserRef.current;
+    if (prevUser?.username) {
+      fetch(`${getBackendUrl()}/api/activity-logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          panel: 'Authentication',
+          tab: activeTabRef.current || 'dashboard',
+          action: 'LOGOUT',
+          entityType: 'AUTH',
+          entityId: prevUser.username,
+          actorName: prevUser.username,
+          actorRole: prevUser.role || '',
+          details: `User "${prevUser.username}" (${prevUser.role || 'User'}) logged out${cleanMsg ? ' (Session expired)' : ''}`
+        })
+      }).catch(() => { });
+    }
     clearAuthSession(cleanMsg);
     if (cleanMsg) {
       setSessionExpiredNotice(cleanMsg);
@@ -2544,6 +2712,22 @@ export default function App() {
           onLoginSuccess={(user) => {
             setSessionExpiredNotice('');
             setCurrentUser(user);
+            if (user?.username) {
+              fetch(`${getBackendUrl()}/api/activity-logs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  panel: 'Authentication',
+                  tab: getRolePanel(user?.role) === 'yarn' ? 'material_detail_cone' : 'dashboard',
+                  action: 'LOGIN',
+                  entityType: 'AUTH',
+                  entityId: user.username,
+                  actorName: user.username,
+                  actorRole: user.role || '',
+                  details: `User "${user.username}" (${user.role || 'User'}) logged in`
+                })
+              }).catch(() => { });
+            }
             if (getRolePanel(user?.role) === 'yarn') {
               setActiveTab('material_detail_cone');
             }
@@ -2698,6 +2882,9 @@ export default function App() {
                     <li className={`sidebar-subitem ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
                       <span className="sidebar-text">⚡ RGP (Without BOM)</span>
                     </li>
+                    <li className={`sidebar-subitem ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                      <span className="sidebar-text">🎨 RGP Dyeing</span>
+                    </li>
                     <li className={`sidebar-subitem ${activeTab === 'zip_po' ? 'active' : ''}`} onClick={() => { handleTabClick('zip_po'); setPrefilledPoType('zip'); }} title="Zip Purcharge Orders">
                       <span className="sidebar-text">Zip Purcharge Orders</span>
                     </li>
@@ -2800,6 +2987,9 @@ export default function App() {
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
                       <span className="sidebar-text">⚡ RGP (Without BOM)</span>
+                    </li>
+                    <li className={`sidebar-subitem ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                      <span className="sidebar-text">🎨 RGP Dyeing</span>
                     </li>
                     <li className={`sidebar-subitem ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO">
                       <span className="sidebar-text">Generate PO</span>
@@ -2924,6 +3114,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
                   <Zap size={18} />
                   <span className="sidebar-text">RGP (Without BOM)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                  <Tag size={18} />
+                  <span className="sidebar-text">RGP Dyeing</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'zip_po' ? 'active' : ''}`} onClick={() => { handleTabClick('zip_po'); setPrefilledPoType('zip'); }} title="Zip Purcharge Orders">
                   <FileText size={18} />
@@ -3056,6 +3250,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
                   <Zap size={18} />
                   <span className="sidebar-text">RGP (Without BOM)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                  <Tag size={18} />
+                  <span className="sidebar-text">RGP Dyeing</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO">
                   <FileText size={18} />
@@ -3233,6 +3431,7 @@ export default function App() {
                 {activeTab === 'design' && 'Below of Material'}
                 {activeTab === 'material_verification' && 'Stock Accessories'}
                 {activeTab === 'rgp' && 'Returnable Gate Pass'}
+                {activeTab === 'rgp_dyeing' && 'RGP Dyeing'}
                 {activeTab === 'zip_po' && 'Zip Purcharge Orders'}
                 {activeTab === 'dori_po' && 'Dori Purcharge Orders'}
                 {activeTab === 'zip_dori_issue' && 'Zip & Dori Issue'}
@@ -4156,6 +4355,16 @@ export default function App() {
                 <RgpWithoutBom
                   currentUser={currentUser}
                   onNavigate={handleTabClick}
+                />
+              )}
+
+              {activeTab === 'rgp_dyeing' && currentUser && (
+                <RgpDyeingView
+                  currentUser={currentUser}
+                  designs={designs}
+                  materials={materials}
+                  vendors={vendors}
+                  onBack={() => handleTabClick('rgp')}
                 />
               )}
 

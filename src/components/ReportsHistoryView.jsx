@@ -255,9 +255,12 @@ export default function ReportsHistoryView({
   const [allActivityLogs, setAllActivityLogs] = useState([]);
   const [loadingActivityLogs, setLoadingActivityLogs] = useState(false);
   const [alSearchQuery, setAlSearchQuery] = useState('');
+  const [alIdFilter, setAlIdFilter] = useState('');
+  const [alRoleFilter, setAlRoleFilter] = useState('all');
   const [alPanelFilter, setAlPanelFilter] = useState('all');
   const [alActionFilter, setAlActionFilter] = useState('all');
   const [alDateFilter, setAlDateFilter] = useState('all');
+  const [alCustomDate, setAlCustomDate] = useState('');
   const [alSort, setAlSort] = useState('latest');
   const [expandedActivityLogId, setExpandedActivityLogId] = useState(null);
 
@@ -2663,28 +2666,12 @@ export default function ReportsHistoryView({
           count: null
         },
         {
-          id: 'store_audits',
-          title: 'Store Audits',
-          icon: Scale,
-          color: '#db2777',
-          bgColor: '#fce7f3',
-          count: null
-        },
-        {
-          id: 'designer_audits',
-          title: 'Designer Audits',
-          icon: Users,
-          color: '#7c3aed',
-          bgColor: '#ede9fe',
-          count: null
-        },
-        {
           id: 'all_activity_logs',
-          title: 'All Panel Activity Logs',
+          title: 'Audit Logs (All Panels)',
           icon: Activity,
-          color: '#0284c7',
-          bgColor: '#e0f2fe',
-          count: allActivityLogs.length || null
+          color: '#1e3a8a',
+          bgColor: '#eff6ff',
+          count: null
         },
         {
           id: 'analytics_charts',
@@ -5705,7 +5692,7 @@ export default function ReportsHistoryView({
         </div>
       )}
 
-      {/* All Panel Activity & Change Logs View */}
+      {/* Combined Audit Logs (Design + Store + All Panels) View */}
       {activeReportTab === 'all_activity_logs' && (() => {
         const refreshActivityLogs = () => {
           setLoadingActivityLogs(true);
@@ -5716,30 +5703,129 @@ export default function ReportsHistoryView({
             .finally(() => setLoadingActivityLogs(false));
         };
 
-        const uniquePanels = Array.from(new Set(allActivityLogs.map(l => l.panel).filter(Boolean))).sort();
-        const nowTs = Date.now();
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const parseAnyTs = (val) => {
+          if (!val) return 0;
+          const s = String(val).trim();
+          const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?/i);
+          if (dmy) {
+            let hr = parseInt(dmy[4] || '0', 10);
+            const mn = parseInt(dmy[5] || '0', 10);
+            const ap = (dmy[7] || '').toUpperCase();
+            if (ap === 'PM' && hr < 12) hr += 12;
+            if (ap === 'AM' && hr === 12) hr = 0;
+            const d = new Date(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10), hr, mn);
+            if (!isNaN(d.getTime())) return d.getTime();
+          }
+          const d = new Date(s);
+          return isNaN(d.getTime()) ? 0 : d.getTime();
+        };
 
-        const filteredActivityLogs = allActivityLogs
+        const toIsoDate = (ms) => {
+          if (!ms) return '';
+          const d = new Date(ms);
+          if (isNaN(d.getTime())) return '';
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        };
+
+        const classifyRoleCategory = (role, panel, action) => {
+          const r = String(role || '').toLowerCase();
+          const p = String(panel || '').toLowerCase();
+          const a = String(action || '').toLowerCase();
+          if (r.includes('design') || p.includes('design') || p.includes('below of material') || p.includes('bom')) return 'Designer';
+          if (r.includes('store') || r.includes('yarn') || p.includes('store') || p.includes('material') || p.includes('yarn') || p.includes('issue') || p.includes('rgp') || p.includes('return') || p.includes('transfer') || p.includes('warehouse') || a.includes('material')) return 'Store';
+          if (r.includes('admin') || p.includes('setting') || p.includes('approval') || p.includes('user') || p.includes('po') || p.includes('auth') || p.includes('report')) return 'Admin';
+          return 'Store';
+        };
+
+        const combinedAuditRows = [
+          ...(Array.isArray(allActivityLogs) ? allActivityLogs : []).map(l => {
+            const ms = parseAnyTs(l.createdAt);
+            return {
+              uid: `sal-${l.id}`,
+              category: classifyRoleCategory(l.actorRole, l.panel, l.action),
+              panel: l.panel || 'System',
+              tab: l.tab || '',
+              action: String(l.action || 'UPDATED').toUpperCase(),
+              actorName: l.actorName || 'System',
+              actorRole: l.actorRole || '',
+              entityId: l.entityId || '',
+              details: l.details || '',
+              ts: ms,
+              isoDate: toIsoDate(ms),
+              timestampDisplay: ms ? new Date(ms).toLocaleString('en-GB') : '—',
+              changesJson: l.changesJson || null
+            };
+          }),
+          ...(getStoreAudits() || []).map((s, idx) => {
+            const ms = parseAnyTs(s.date);
+            return {
+              uid: `store-${s.id || idx}`,
+              category: 'Store',
+              panel: 'Store Audits',
+              tab: 'store',
+              action: String(s.type || 'MATERIAL ISSUE').toUpperCase(),
+              actorName: s.operator || 'Store',
+              actorRole: 'Store',
+              entityId: s.id || '',
+              details: s.details || '',
+              ts: ms,
+              isoDate: toIsoDate(ms),
+              timestampDisplay: formatDateTime(s.date),
+              changesJson: s.raw || s
+            };
+          }),
+          ...(Array.isArray(designHistory) ? designHistory : []).map((h, idx) => {
+            const ms = parseAnyTs(h.timestamp);
+            return {
+              uid: `des-${h.id || idx}`,
+              category: 'Designer',
+              panel: 'Design Panel',
+              tab: 'design',
+              action: String(h.action || 'CREATED').toUpperCase(),
+              actorName: h.actorName || 'Designer',
+              actorRole: 'Designer',
+              entityId: h.lotId ? `Lot #${h.lotId}` : '',
+              details: h.details || '',
+              ts: ms,
+              isoDate: toIsoDate(ms),
+              timestampDisplay: h.timestamp || '—',
+              changesJson: h
+            };
+          })
+        ];
+
+        const uniquePanels = Array.from(new Set(combinedAuditRows.map(l => l.panel).filter(Boolean))).sort();
+        const uniqueActions = Array.from(new Set(combinedAuditRows.map(l => l.action).filter(Boolean))).sort();
+        const nowTs = Date.now();
+        const todayStr = toIsoDate(nowTs);
+
+        const filteredActivityLogs = combinedAuditRows
           .filter(l => {
+            if (alRoleFilter !== 'all' && l.category.toLowerCase() !== alRoleFilter.toLowerCase()) return false;
             if (alPanelFilter !== 'all' && l.panel !== alPanelFilter) return false;
-            if (alActionFilter !== 'all' && String(l.action || '').toUpperCase() !== alActionFilter) return false;
-            if (alDateFilter !== 'all' && l.createdAt) {
-              const d = new Date(l.createdAt);
-              if (!isNaN(d.getTime())) {
-                if (alDateFilter === 'today' && d.toISOString().slice(0, 10) !== todayStr) return false;
-                if (alDateFilter === 'week' && (nowTs - d.getTime()) > 7 * 86400000) return false;
-                if (alDateFilter === 'month' && (nowTs - d.getTime()) > 30 * 86400000) return false;
-              }
+            if (alActionFilter !== 'all' && l.action !== alActionFilter) return false;
+            if (alCustomDate && l.isoDate !== alCustomDate) return false;
+            if (!alCustomDate && alDateFilter !== 'all' && l.ts > 0) {
+              if (alDateFilter === 'today' && l.isoDate !== todayStr) return false;
+              if (alDateFilter === 'week' && (nowTs - l.ts) > 7 * 86400000) return false;
+              if (alDateFilter === 'month' && (nowTs - l.ts) > 30 * 86400000) return false;
+            }
+            if (alIdFilter.trim()) {
+              const idQ = alIdFilter.trim().toLowerCase();
+              const idHay = `${l.entityId || ''} ${l.details || ''}`.toLowerCase();
+              if (!idHay.includes(idQ)) return false;
             }
             if (alSearchQuery.trim()) {
               const q = alSearchQuery.trim().toLowerCase();
-              const hay = `${l.panel || ''} ${l.tab || ''} ${l.action || ''} ${l.entityId || ''} ${l.actorName || ''} ${l.actorRole || ''} ${l.details || ''}`.toLowerCase();
+              const hay = `${l.category} ${l.panel} ${l.tab} ${l.action} ${l.entityId} ${l.actorName} ${l.actorRole} ${l.details}`.toLowerCase();
               if (!hay.includes(q)) return false;
             }
             return true;
           })
-          .sort((a, b) => alSort === 'oldest' ? (a.id - b.id) : (b.id - a.id));
+          .sort((a, b) => alSort === 'oldest' ? (a.ts - b.ts) : (b.ts - a.ts));
 
         return (
           <div className="panel animate-scale">
@@ -5747,9 +5833,12 @@ export default function ReportsHistoryView({
               <div style={styles.headerRow}>
                 <h3 style={styles.title}>
                   <Activity size={18} style={{ color: 'var(--accent-color)' }} />
-                  <span>All-Panel Activity, Tab Shifts &amp; Change Audit Trail</span>
+                  <span>Unified Audit Logs (Design, Store &amp; All Panels)</span>
+                  <span style={{ fontSize: '11px', fontWeight: '800', padding: '2px 8px', borderRadius: '999px', background: 'rgba(30, 58, 138, 0.1)', color: '#1e3a8a', marginLeft: '6px' }}>
+                    {filteredActivityLogs.length} Logs
+                  </span>
                 </h3>
-                <div style={{ display: 'flex', gap: '8px' }} className="print-hide">
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} className="print-hide">
                   <button
                     className="btn btn-secondary btn-sm"
                     onClick={refreshActivityLogs}
@@ -5758,6 +5847,40 @@ export default function ReportsHistoryView({
                   >
                     <RefreshCw size={14} className={loadingActivityLogs ? 'spin-animation' : ''} />
                     <span>{loadingActivityLogs ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      const headers = ['#', 'Role / Dept', 'Panel', 'Action', 'Operator', 'ID / Ref', 'Details', 'Timestamp'];
+                      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                      const csvRows = [
+                        headers.join(','),
+                        ...filteredActivityLogs.map((l, i) => [
+                          i + 1,
+                          esc(l.category),
+                          esc(l.panel),
+                          esc(l.action),
+                          esc(l.actorName || 'System'),
+                          esc(l.entityId || ''),
+                          esc(l.details || ''),
+                          esc(l.timestampDisplay || '')
+                        ].join(','))
+                      ];
+                      const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `Unified_Audit_Logs_${new Date().toISOString().slice(0, 10)}.csv`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(url);
+                    }}
+                    disabled={filteredActivityLogs.length === 0}
+                    style={styles.btn}
+                  >
+                    <Download size={14} />
+                    <span>Download CSV</span>
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"
@@ -5770,19 +5893,48 @@ export default function ReportsHistoryView({
                 </div>
               </div>
 
-              <div style={styles.filterBar} className="print-hide">
-                <div style={styles.inputWrapper}>
+              <div style={{ ...styles.filterBar, gap: '8px', flexWrap: 'wrap' }} className="print-hide">
+                {/* Search Option */}
+                <div style={{ ...styles.inputWrapper, minWidth: '200px' }}>
                   <span style={styles.inputIcon}>
                     <Search size={14} />
                   </span>
                   <input
                     type="text"
-                    placeholder="Search panel, user, ref ID, details..."
+                    placeholder="Search user, details, panel..."
                     value={alSearchQuery}
                     onChange={(e) => setAlSearchQuery(e.target.value)}
                     style={styles.input}
                   />
                 </div>
+
+                {/* ID Filter Option */}
+                <div style={{ ...styles.inputWrapper, minWidth: '160px', maxWidth: '190px' }}>
+                  <span style={styles.inputIcon}>
+                    <Filter size={13} />
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Filter ID (Lot / PO / Ref)..."
+                    value={alIdFilter}
+                    onChange={(e) => setAlIdFilter(e.target.value)}
+                    style={styles.input}
+                  />
+                </div>
+
+                {/* Role / Dept Filter: Admin, Store, Designer */}
+                <select
+                  value={alRoleFilter}
+                  onChange={(e) => setAlRoleFilter(e.target.value)}
+                  style={styles.select}
+                >
+                  <option value="all">All Roles (Store / Admin / Designer)</option>
+                  <option value="Store">Store</option>
+                  <option value="Admin">Admin</option>
+                  <option value="Designer">Designer</option>
+                </select>
+
+                {/* Panel Filter */}
                 <select
                   value={alPanelFilter}
                   onChange={(e) => setAlPanelFilter(e.target.value)}
@@ -5793,24 +5945,23 @@ export default function ReportsHistoryView({
                     <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
+
+                {/* Action Filter */}
                 <select
                   value={alActionFilter}
                   onChange={(e) => setAlActionFilter(e.target.value)}
                   style={styles.select}
                 >
                   <option value="all">All Actions</option>
-                  <option value="TAB_SHIFT">Tab Shift</option>
-                  <option value="CREATED">Created</option>
-                  <option value="UPDATED">Updated</option>
-                  <option value="DELETED">Deleted</option>
-                  <option value="STATUS_CHANGED">Status Changed</option>
-                  <option value="APPROVED">Approved</option>
-                  <option value="REJECTED">Rejected</option>
-                  <option value="SYNCED">Synced</option>
+                  {uniqueActions.map(act => (
+                    <option key={act} value={act}>{act}</option>
+                  ))}
                 </select>
+
+                {/* Quick Date Filter */}
                 <select
                   value={alDateFilter}
-                  onChange={(e) => setAlDateFilter(e.target.value)}
+                  onChange={(e) => { setAlDateFilter(e.target.value); setAlCustomDate(''); }}
                   style={styles.select}
                 >
                   <option value="all">All Dates</option>
@@ -5818,6 +5969,17 @@ export default function ReportsHistoryView({
                   <option value="week">Last 7 Days</option>
                   <option value="month">Last 30 Days</option>
                 </select>
+
+                {/* Specific Date Picker */}
+                <input
+                  type="date"
+                  value={alCustomDate}
+                  onChange={(e) => setAlCustomDate(e.target.value)}
+                  title="Filter by exact date"
+                  style={{ ...styles.select, padding: '0 10px', width: 'auto' }}
+                />
+
+                {/* Sort */}
                 <select
                   value={alSort}
                   onChange={(e) => setAlSort(e.target.value)}
@@ -5826,14 +5988,18 @@ export default function ReportsHistoryView({
                   <option value="latest">⬇ Latest First</option>
                   <option value="oldest">⬆ Oldest First</option>
                 </select>
-                {(alSearchQuery || alPanelFilter !== 'all' || alActionFilter !== 'all' || alDateFilter !== 'all' || alSort !== 'latest') && (
+
+                {(alSearchQuery || alIdFilter || alRoleFilter !== 'all' || alPanelFilter !== 'all' || alActionFilter !== 'all' || alDateFilter !== 'all' || alCustomDate || alSort !== 'latest') && (
                   <button
                     className="btn btn-secondary btn-sm"
                     onClick={() => {
                       setAlSearchQuery('');
+                      setAlIdFilter('');
+                      setAlRoleFilter('all');
                       setAlPanelFilter('all');
                       setAlActionFilter('all');
                       setAlDateFilter('all');
+                      setAlCustomDate('');
                       setAlSort('latest');
                     }}
                     style={{ ...styles.btn, padding: '0 12px' }}
@@ -5849,10 +6015,11 @@ export default function ReportsHistoryView({
                 <thead>
                   <tr>
                     <th>#</th>
+                    <th>Role / Dept</th>
                     <th>Panel / Module</th>
                     <th>Action</th>
                     <th>Operator</th>
-                    <th>Ref / Entity ID</th>
+                    <th>ID / Ref</th>
                     <th>What Changed / Check Details</th>
                     <th>Timestamp</th>
                     <th style={{ textAlign: 'center' }}>Changes</th>
@@ -5861,16 +6028,24 @@ export default function ReportsHistoryView({
                 <tbody>
                   {filteredActivityLogs.length === 0 ? (
                     <tr>
-                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '28px' }}>
-                        No panel activity logs matching criteria yet.
+                      <td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '28px' }}>
+                        No audit logs matching criteria.
                       </td>
                     </tr>
                   ) : (
-                    filteredActivityLogs.map((log, idx) => {
+                    filteredActivityLogs.slice(0, 500).map((log, idx) => {
                       const act = String(log.action || 'UPDATED').toUpperCase();
+                      const roleBadge =
+                        log.category === 'Designer' ? { backgroundColor: 'rgba(124, 58, 237, 0.14)', color: '#7c3aed' }
+                        : log.category === 'Admin' ? { backgroundColor: 'rgba(30, 58, 138, 0.14)', color: '#1e3a8a' }
+                        : { backgroundColor: 'rgba(219, 39, 119, 0.14)', color: '#db2777' };
+
                       const badgeColor =
-                        act === 'TAB_SHIFT' ? { backgroundColor: 'rgba(14, 165, 233, 0.14)', color: '#0284c7' }
-                        : act === 'CREATED' ? { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }
+                        act === 'LOGIN' || act === 'LOGOUT' ? { backgroundColor: 'rgba(99, 102, 241, 0.14)', color: '#4f46e5' }
+                        : act === 'TAB_SHIFT' ? { backgroundColor: 'rgba(14, 165, 233, 0.14)', color: '#0284c7' }
+                        : act === 'CHECK_ACTION' ? { backgroundColor: 'rgba(100, 116, 139, 0.14)', color: '#475569' }
+                        : act === 'DOWNLOAD_REPORT' || act === 'PRINT' ? { backgroundColor: 'rgba(20, 184, 166, 0.14)', color: '#0d9488' }
+                        : act === 'CREATED' || act.includes('INWARD') ? { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }
                         : act === 'DELETED' || act === 'REJECTED' ? { backgroundColor: 'rgba(239, 68, 68, 0.14)', color: '#ef4444' }
                         : act === 'APPROVED' || act === 'SYNCED' ? { backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6' }
                         : { backgroundColor: 'rgba(245, 158, 11, 0.14)', color: '#d97706' };
@@ -5886,12 +6061,16 @@ export default function ReportsHistoryView({
                       }
 
                       return (
-                        <React.Fragment key={log.id || idx}>
+                        <React.Fragment key={log.uid || idx}>
                           <tr>
                             <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                            <td>
+                              <span className="status-badge" style={{ ...roleBadge, fontWeight: '800', fontSize: '10px', textTransform: 'uppercase' }}>
+                                {log.category}
+                              </span>
+                            </td>
                             <td style={{ fontWeight: '700', color: 'var(--text-main)' }}>
                               {log.panel}
-                              {log.tab && <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: '500' }}>{log.tab}</div>}
                             </td>
                             <td>
                               <span className="status-badge" style={{ ...badgeColor, fontWeight: '800', fontSize: '10px', textTransform: 'uppercase' }}>
@@ -5902,32 +6081,32 @@ export default function ReportsHistoryView({
                               {log.actorName || 'System'}
                               {log.actorRole && <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{log.actorRole}</div>}
                             </td>
-                            <td style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', color: 'var(--accent-color)' }}>
+                            <td style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: '700', color: 'var(--accent-color)', whiteSpace: 'nowrap' }}>
                               {log.entityId || '—'}
                             </td>
-                            <td style={{ fontSize: '12.5px', maxWidth: '380px', wordBreak: 'break-word' }}>{log.details || '—'}</td>
+                            <td style={{ fontSize: '12.5px', maxWidth: '360px', wordBreak: 'break-word' }}>{log.details || '—'}</td>
                             <td style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                              {log.createdAt ? new Date(log.createdAt).toLocaleString('en-GB') : '—'}
+                              {log.timestampDisplay}
                             </td>
                             <td style={{ textAlign: 'center' }}>
                               {hasChanges ? (
                                 <button
                                   className="btn btn-secondary btn-sm"
                                   style={{ padding: '2px 8px', fontSize: '11px', whiteSpace: 'nowrap' }}
-                                  onClick={() => setExpandedActivityLogId(expandedActivityLogId === log.id ? null : log.id)}
+                                  onClick={() => setExpandedActivityLogId(expandedActivityLogId === log.uid ? null : log.uid)}
                                 >
-                                  {expandedActivityLogId === log.id ? 'Hide' : 'View Changes'}
+                                  {expandedActivityLogId === log.uid ? 'Hide' : 'View'}
                                 </button>
                               ) : (
                                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>—</span>
                               )}
                             </td>
                           </tr>
-                          {expandedActivityLogId === log.id && hasChanges && (
+                          {expandedActivityLogId === log.uid && hasChanges && (
                             <tr style={{ background: 'var(--bg-primary, #f8fafc)' }}>
-                              <td colSpan="8" style={{ padding: '12px 16px', borderLeft: '4px solid var(--accent-color)' }}>
+                              <td colSpan="9" style={{ padding: '12px 16px', borderLeft: '4px solid var(--accent-color)' }}>
                                 <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                                  Recorded Payload / Change Details ({log.entityType || log.panel})
+                                  Recorded Details ({log.panel} • {log.entityId || log.action})
                                 </div>
                                 <pre style={{
                                   margin: 0,

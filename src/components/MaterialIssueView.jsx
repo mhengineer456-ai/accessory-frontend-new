@@ -1218,6 +1218,27 @@ export default function MaterialIssueView({
   const [previewIssue, setPreviewIssue] = useState(null); // { design, pieces, items, isReissue, personName }
   // Print prompt shown AFTER confirming issue
   const [showPrintPrompt, setShowPrintPrompt] = useState(null); // same shape as previewIssue
+  const [cuttingHeaderQtyMap, setCuttingHeaderQtyMap] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${getBackendUrl()}/api/cutting-headers`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        const map = {};
+        rows.forEach((h) => {
+          const lot = String(h?.Lot_Number || h?.lot_number || h?.lotNo || '').trim();
+          const qty = Number(h?.Cutting_Qty ?? h?.cutting_qty ?? h?.cuttingQty ?? 0);
+          if (lot && qty > 0) {
+            map[lot] = qty;
+          }
+        });
+        setCuttingHeaderQtyMap(map);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   // Return Modal states
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
@@ -5081,9 +5102,59 @@ export default function MaterialIssueView({
                         const typeBorder = log.isReturn ? '#cbd5e1' : isExtra ? '#fecaca' : isWithoutBom ? '#fed7aa' : '#bfdbfe';
 
                         const logItems = Array.isArray(log.materials) ? log.materials : (Array.isArray(log.items) ? log.items : []);
-                        const cuttingQty = Number(log.pieces) || 0;
-                        const totalIssuedQty = logItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
-                        const variance = cuttingQty > 0 ? cuttingQty - totalIssuedQty : 0;
+                        const matchedDesign = (designs || []).find(d => String(d.id) === String(log.lotId));
+                        const headerCuttingQty = Number(cuttingHeaderQtyMap[String(log.lotId || '').trim()]) || 0;
+                        const cuttingQty = headerCuttingQty > 0
+                          ? headerCuttingQty
+                          : Number(matchedDesign?.quantity || matchedDesign?.cuttingQty || log.volume || log.pieces || log.cuttingQty || 0);
+
+                        const categoryGroupsMap = {};
+                        logItems.forEach((it) => {
+                          const matObj = materials.find(m => String(m.id) === String(it.materialId));
+                          const rawCat = matObj?.category || it.bomItemName || 'GENERAL';
+                          const catKey = String(rawCat).trim().toUpperCase();
+                          if (!categoryGroupsMap[catKey]) {
+                            categoryGroupsMap[catKey] = {
+                              catKey,
+                              label: String(rawCat).trim(),
+                              items: [],
+                              issuedQty: 0,
+                              unit: it.unit || 'Pcs',
+                              ratePerPiece: Number(it.ratePerPiece) || 1
+                            };
+                          }
+                          categoryGroupsMap[catKey].items.push(it);
+                          categoryGroupsMap[catKey].issuedQty += Number(it.qty) || 0;
+                        });
+                        const categoryGroups = Object.values(categoryGroupsMap).map((grp) => {
+                          const expectedQty = cuttingQty > 0 ? cuttingQty * grp.ratePerPiece : 0;
+                          const variance = cuttingQty > 0 ? Math.round((expectedQty - grp.issuedQty) * 100) / 100 : 0;
+                          return { ...grp, expectedQty, variance };
+                        });
+                        const hasMultipleCategories = categoryGroups.length > 1;
+                        const renderVarianceBadge = (val, catLabel = null) => {
+                          const badgeBg = val === 0 ? '#dcfce7' : val > 0 ? '#eff6ff' : '#fef2f2';
+                          const badgeBorder = val === 0 ? '#86efac' : val > 0 ? '#bfdbfe' : '#fecaca';
+                          const badgeColor = val === 0 ? '#15803d' : val > 0 ? '#1d4ed8' : '#b91c1c';
+                          const statusColor = val === 0 ? '#15803d' : val > 0 ? '#1e3a8a' : '#b91c1c';
+                          const statusText = val === 0 ? 'BALANCED' : val > 0 ? 'CUTTING BALANCE' : 'EXCESS';
+                          const qtyText = val === 0 ? '0 Pcs' : val > 0 ? `+${val.toLocaleString()} Pcs` : `${val.toLocaleString()} Pcs`;
+                          return (
+                            <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                              {catLabel && (
+                                <span style={{ fontSize: '8.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                  {catLabel}
+                                </span>
+                              )}
+                              <span style={{ padding: '2px 8px', borderRadius: '5px', background: badgeBg, border: `1px solid ${badgeBorder}`, color: badgeColor, fontWeight: '800', fontSize: '11px' }}>
+                                {qtyText}
+                              </span>
+                              <span style={{ fontSize: '9px', fontWeight: '800', color: statusColor, letterSpacing: '0.03em' }}>
+                                {statusText}
+                              </span>
+                            </div>
+                          );
+                        };
 
                         return (
                           <tr key={log.id || lIdx} style={{ borderBottom: '1px solid #e2e8f0', background: lIdx % 2 === 0 ? '#ffffff' : '#f8fafc', verticalAlign: 'middle' }}>
@@ -5158,43 +5229,65 @@ export default function MaterialIssueView({
 
                             {/* CUTTING */}
                             <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                              <div style={{ fontWeight: '800', color: '#0f172a' }}>{cuttingQty > 0 ? `${cuttingQty.toLocaleString()} Pcs` : '—'}</div>
-                              {cuttingQty > 0 && (
-                                <span style={{ fontSize: '9.5px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px' }}>
-                                  Cutting
-                                </span>
-                              )}
+                              {cuttingQty > 0 ? (
+                                <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                                  <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '12.5px' }}>{cuttingQty.toLocaleString()} Pcs</span>
+                                  <span style={{ fontSize: '9.5px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '4px' }}>
+                                    CUTTING
+                                  </span>
+                                </div>
+                              ) : '—'}
                             </td>
 
                             {/* PER PC / MULT */}
                             <td style={{ padding: '10px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '700', color: '#0f172a' }}>
-                              {logItems[0]?.ratePerPiece ? `${logItems[0].ratePerPiece} / Pc` : '1 / Pc'}
+                              {hasMultipleCategories ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                                  {categoryGroups.map((grp, gIdx) => (
+                                    <div key={grp.catKey} style={{ paddingBottom: gIdx < categoryGroups.length - 1 ? '6px' : 0, borderBottom: gIdx < categoryGroups.length - 1 ? '1px dashed #e2e8f0' : 'none', width: '100%' }}>
+                                      <div style={{ fontSize: '8.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>{grp.label}</div>
+                                      <div>{grp.ratePerPiece} / Pc</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span>{categoryGroups[0]?.ratePerPiece || 1} / Pc</span>
+                              )}
                             </td>
 
                             {/* ISSUED */}
                             <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                              <div style={{ fontWeight: '800', color: '#1d4ed8' }}>{totalIssuedQty.toLocaleString()} Pcs</div>
-                              <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#b91c1c' }}>ISSUED</div>
+                              {hasMultipleCategories ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
+                                  {categoryGroups.map((grp, gIdx) => (
+                                    <div key={grp.catKey} style={{ paddingBottom: gIdx < categoryGroups.length - 1 ? '6px' : 0, borderBottom: gIdx < categoryGroups.length - 1 ? '1px dashed #e2e8f0' : 'none', width: '100%', textAlign: 'right' }}>
+                                      <div style={{ fontSize: '8.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>{grp.label}</div>
+                                      <div style={{ fontWeight: '800', color: '#1d4ed8' }}>{grp.issuedQty.toLocaleString()} {grp.unit || 'Pcs'}</div>
+                                      <div style={{ fontSize: '9px', fontWeight: '800', color: '#b91c1c' }}>ISSUED</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <>
+                                  <div style={{ fontWeight: '800', color: '#1d4ed8' }}>{(categoryGroups[0]?.issuedQty || 0).toLocaleString()} {categoryGroups[0]?.unit || 'Pcs'}</div>
+                                  <div style={{ fontSize: '9.5px', fontWeight: '800', color: '#b91c1c' }}>ISSUED</div>
+                                </>
+                              )}
                             </td>
 
                             {/* VARIANCE */}
                             <td style={{ padding: '10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {cuttingQty > 0 ? (
-                                variance === 0 ? (
-                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
-                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#dcfce7', border: '1px solid #86efac', color: '#15803d', fontWeight: '800', fontSize: '11px' }}>0 Pcs</span>
-                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#15803d', marginTop: '2px' }}>BALANCED</span>
-                                  </div>
-                                ) : variance > 0 ? (
-                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
-                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontWeight: '800', fontSize: '11px' }}>+{variance.toLocaleString()} Pcs</span>
-                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#1e3a8a', marginTop: '2px' }}>CUTTING BALANCE</span>
+                              {cuttingQty > 0 && categoryGroups.length > 0 ? (
+                                hasMultipleCategories ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                                    {categoryGroups.map((grp, gIdx) => (
+                                      <div key={grp.catKey} style={{ paddingBottom: gIdx < categoryGroups.length - 1 ? '6px' : 0, borderBottom: gIdx < categoryGroups.length - 1 ? '1px dashed #e2e8f0' : 'none', width: '100%', display: 'flex', justifyContent: 'center' }}>
+                                        {renderVarianceBadge(grp.variance, grp.label)}
+                                      </div>
+                                    ))}
                                   </div>
                                 ) : (
-                                  <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
-                                    <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontWeight: '800', fontSize: '11px' }}>{variance.toLocaleString()} Pcs</span>
-                                    <span style={{ fontSize: '9px', fontWeight: '800', color: '#b91c1c', marginTop: '2px' }}>EXCESS</span>
-                                  </div>
+                                  renderVarianceBadge(categoryGroups[0].variance)
                                 )
                               ) : '—'}
                             </td>
@@ -5353,7 +5446,7 @@ export default function MaterialIssueView({
                     <div>
                       <h3 className="modal-title" style={{ margin: 0 }}>Material Issue Slip — Preview</h3>
                       <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                        Review the slip before confirming. Click Print to print 2 copies (Original + Duplicate).
+                        Review the slip before confirming. You can print a single-page issue slip after issuing.
                       </p>
                     </div>
                   </div>
@@ -5554,7 +5647,7 @@ export default function MaterialIssueView({
                     Do you want to print the issue slip?
                   </p>
                   <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Printing will produce <strong>2 copies</strong> — Original Copy &amp; Duplicate Copy
+                    Printing will produce <strong>1 copy</strong> — Single Page Issue Slip
                   </p>
                 </div>
 
@@ -5609,18 +5702,18 @@ export default function MaterialIssueView({
                     }}
                   >
                     <Printer size={16} />
-                    <span>Yes, Print 2 Copies</span>
+                    <span>Yes, Print (1 Page)</span>
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Hidden dual-copy print layout — only visible when printing via prompt */}
+          {/* Hidden single-page print layout — only visible when printing via prompt */}
           {showPrintPrompt && (
             <div className="issue-preview-print-layout">
-              {['ORIGINAL COPY', 'DUPLICATE COPY'].map((copyLabel, copyIdx) => (
-                <div key={copyIdx} className={copyIdx === 0 ? 'print-copy' : 'print-copy print-copy-second'}>
+              {['ORIGINAL COPY'].map((copyLabel, copyIdx) => (
+                <div key={copyIdx} className="print-copy print-copy-second">
                   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '100%', flex: 1, justifyContent: 'space-between' }}>
                     <div>
                       {/* Copy stamp */}

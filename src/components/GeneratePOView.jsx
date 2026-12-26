@@ -424,17 +424,17 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
     gstPercentage = 0
   } = options;
 
-  const doc = new jsPDF({ unit: "pt", format: "a3" });
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
 
   const drawPODocument = (rowsWithValues, isSupplierCopy = false) => {
     doc.setFont("helvetica", "normal");
-    doc.setLineWidth(0.8);
+    doc.setLineWidth(0.75);
 
     const page = {
       w: doc.internal.pageSize.getWidth(),
       h: doc.internal.pageSize.getHeight(),
-      m: 48,
-      gap: 12
+      m: 28,
+      gap: 8
     };
 
     const setSize = (s) => doc.setFontSize(s);
@@ -463,13 +463,13 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       doc.rect(x, y, w, h, style);
     };
 
-    const SIG_H = 92;
-    const QR_TITLE_H = 18;
-    const QR_SIDE = qrSide || 96;
-    const BOTTOM_QR_H = QR_TITLE_H + 8 + QR_SIDE + 10;
-    const FOOTER_HEIGHT = BOTTOM_QR_H + 12 + SIG_H + 8;
+    const SIG_H = 74;
+    const QR_TITLE_H = 16;
+    const QR_SIDE = Math.min(qrSide || 70, 70);
+    const BOTTOM_QR_H = QR_TITLE_H + 6 + QR_SIDE + 8;
+    const FOOTER_HEIGHT = BOTTOM_QR_H + 8 + SIG_H + 6;
     const FOOTER_START_Y = page.h - page.m - FOOTER_HEIGHT;
-    const CONTENT_MAX_Y = FOOTER_START_Y - 20;
+    const CONTENT_MAX_Y = FOOTER_START_Y - 12;
 
     let y = page.m;
 
@@ -478,7 +478,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         drawFooterOnPage();
         doc.addPage();
         doc.setDrawColor(0, 0, 0);
-        roundRect(24, 24, page.w - 48, page.h - 48, 8, "S");
+        roundRect(14, 14, page.w - 28, page.h - 28, 6, "S");
         y = page.m;
         drawPageHeader(isSupplierCopy);
         return true;
@@ -486,14 +486,28 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       return false;
     };
 
+    const isShadePo = Boolean(
+      options.isShadePo ||
+      payload?.meta?.poViewMode === 'shade_po' ||
+      (shadeEnabled && (rowsWithValues || []).some(r => String(r?.shade || '').trim()))
+    );
+
     const drawPageHeader = (isSupplierCopyHeader = false) => {
-      setSize(20);
+      const innerW = page.w - 2 * page.m;
+      const bannerH = 30;
+      doc.setFillColor(15, 23, 42);
+      doc.roundedRect(page.m, y - 10, innerW, bannerH, 5, 5, "F");
+
+      doc.setTextColor(255, 255, 255);
+      setSize(13);
       bold();
-      const headerText = isSupplierCopyHeader ? "PURCHASE ORDER (SUPPLIER COPY)" : "PURCHASE ORDER (ORIGINAL)";
-      text(headerText, page.w / 2, y, { align: "center" });
+      const baseTitle = isShadePo ? "PURCHASE ORDER SHADE" : "PURCHASE ORDER";
+      const headerText = isSupplierCopyHeader ? `${baseTitle} (SUPPLIER COPY)` : `${baseTitle} (ORIGINAL)`;
+      text(headerText, page.w / 2, y + 9, { align: "center" });
+
+      doc.setTextColor(0, 0, 0);
       normal();
-      line(page.m, y + 6, page.w - page.m, y + 6);
-      y += 26;
+      y += 28;
     };
 
     const drawFooterOnPage = () => {
@@ -502,53 +516,55 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const x1 = page.m, x2 = x1 + colW + page.gap, x3 = x2 + colW + page.gap;
 
       const sigTop = page.h - page.m - SIG_H;
-      const blockTop = sigTop - 12 - BOTTOM_QR_H;
+      const blockTop = sigTop - 8 - BOTTOM_QR_H;
 
       // 1. MATERIAL RECEIVED Scanner Box
-      roundRect(x1, blockTop, colW, BOTTOM_QR_H, 7, "S");
-      setSize(10);
-      bold(); text("MATERIAL RECEIVED", x1 + 10, blockTop + 14); normal();
-      line(x1 + 10, blockTop + 18, x1 + colW - 10, blockTop + 18);
+      roundRect(x1, blockTop, colW, BOTTOM_QR_H, 6, "S");
+      setSize(8.5);
+      bold(); text("MATERIAL RECEIVED", x1 + 8, blockTop + 12); normal();
+      line(x1 + 8, blockTop + 15, x1 + colW - 8, blockTop + 15);
       if (qrRecvImage) {
-        const qx = x1 + 10 + (colW - 20 - QR_SIDE) / 2;
-        const qy = blockTop + 18 + 10;
+        const qx = x1 + 8 + (colW - 16 - QR_SIDE) / 2;
+        const qy = blockTop + 16 + 5;
         try { doc.addImage(qrRecvImage, "PNG", qx, qy, QR_SIDE, QR_SIDE); } catch { }
       }
 
       // 2. STORE SCANNER Box
-      roundRect(x2, blockTop, colW, BOTTOM_QR_H, 7, "S");
-      setSize(10);
-      bold(); text("STORE SCANNER", x2 + 10, blockTop + 14); normal();
-      line(x2 + 10, blockTop + 18, x2 + colW - 10, blockTop + 18);
+      roundRect(x2, blockTop, colW, BOTTOM_QR_H, 6, "S");
+      setSize(8.5);
+      bold(); text("STORE SCANNER", x2 + 8, blockTop + 12); normal();
+      line(x2 + 8, blockTop + 15, x2 + colW - 8, blockTop + 15);
       const storeQR = qrStoreImage || qrRecvImage;
       if (storeQR) {
-        const qx = x2 + 10 + (colW - 20 - QR_SIDE) / 2;
-        const qy = blockTop + 18 + 10;
+        const qx = x2 + 8 + (colW - 16 - QR_SIDE) / 2;
+        const qy = blockTop + 16 + 5;
         try { doc.addImage(storeQR, "PNG", qx, qy, QR_SIDE, QR_SIDE); } catch { }
       }
 
       // 3. REMARKS Box
-      roundRect(x3, blockTop, colW, BOTTOM_QR_H, 7, "S");
-      setSize(10);
-      bold(); ctext("REMARKS", x3 + colW / 2, blockTop + 14); normal();
-      line(x3 + 10, blockTop + 18, x3 + colW - 10, blockTop + 18);
+      roundRect(x3, blockTop, colW, BOTTOM_QR_H, 6, "S");
+      setSize(8.5);
+      bold(); ctext("REMARKS", x3 + colW / 2, blockTop + 12); normal();
+      line(x3 + 8, blockTop + 15, x3 + colW - 8, blockTop + 15);
 
       if (payload.meta?.remarks && payload.meta.remarks.trim() !== "") {
-        const remarksLines = doc.splitTextToSize(payload.meta.remarks, colW - 20);
-        const totalTextHeight = remarksLines.length * 12;
+        setSize(8);
+        const remarksLines = doc.splitTextToSize(payload.meta.remarks, colW - 16);
+        const totalTextHeight = remarksLines.length * 10;
         const boxCenterY = blockTop + BOTTOM_QR_H / 2;
-        const textStartY = boxCenterY - totalTextHeight / 2 + 6;
-        const minStartY = blockTop + 28;
+        const textStartY = boxCenterY - totalTextHeight / 2 + 5;
+        const minStartY = blockTop + 25;
         const actualStartY = Math.max(textStartY, minStartY);
 
         let ry = actualStartY;
         remarksLines.forEach(lineText => {
-          if (ry < blockTop + BOTTOM_QR_H - 10) {
+          if (ry < blockTop + BOTTOM_QR_H - 8) {
             ctext(lineText.trim(), x3 + colW / 2, ry);
-            ry += 12;
+            ry += 10;
           }
         });
       } else {
+        setSize(8);
         const boxCenterY = blockTop + BOTTOM_QR_H / 2;
         ctext("No remarks provided", x3 + colW / 2, boxCenterY, { fontStyle: "italic", opacity: 0.5 });
       }
@@ -559,29 +575,31 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const xSig3 = xSig2 + sigColWidth + page.gap;
       const xSig4 = xSig3 + sigColWidth + page.gap;
 
-      [xSig1, xSig2, xSig3, xSig4].forEach((x) => roundRect(x, sigTop, sigColWidth, SIG_H, 7, "S"));
+      [xSig1, xSig2, xSig3, xSig4].forEach((x) => roundRect(x, sigTop, sigColWidth, SIG_H, 6, "S"));
 
+      setSize(7.5);
       bold();
-      text("REQUISITION RAISED BY", xSig1 + 10, sigTop + 16);
-      text("PREPARED BY", xSig2 + 10, sigTop + 16);
-      text("APPROVED BY", xSig3 + 10, sigTop + 16);
-      text("SUPPLIER'S", xSig4 + 10, sigTop + 16);
+      text("REQUISITION RAISED BY", xSig1 + 7, sigTop + 12);
+      text("PREPARED BY", xSig2 + 7, sigTop + 12);
+      text("APPROVED BY", xSig3 + 7, sigTop + 12);
+      text("SUPPLIER'S", xSig4 + 7, sigTop + 12);
       normal();
 
       const writeSig = (x, showRequisitionName, showPreparedName, showApprovedName) => {
-        const baseY = sigTop + SIG_H - 26;
-        text("Signature", x + 10, baseY - 10);
-        line(x + 10, baseY - 8, x + sigColWidth - 10, baseY - 8);
-        text("Name:", x + 10, baseY + 2);
+        const baseY = sigTop + SIG_H - 22;
+        setSize(7.5);
+        text("Signature", x + 7, baseY - 8);
+        line(x + 7, baseY - 6, x + sigColWidth - 7, baseY - 6);
+        text("Name:", x + 7, baseY + 3);
 
         if (x === xSig1 && showRequisitionName && payload.meta?.requisitionRaisedBy) {
-          text(payload.meta.requisitionRaisedBy, x + 46, baseY + 2);
+          text(payload.meta.requisitionRaisedBy, x + 33, baseY + 3);
         } else if (x === xSig2 && showPreparedName && payload.meta?.preparedBy) {
-          text(payload.meta.preparedBy, x + 46, baseY + 2);
+          text(payload.meta.preparedBy, x + 33, baseY + 3);
         } else if (x === xSig3 && showApprovedName && payload.meta?.approvedBy) {
-          text(payload.meta.approvedBy, x + 46, baseY + 2);
+          text(payload.meta.approvedBy, x + 33, baseY + 3);
         }
-        text("Date:", x + 10, baseY + 14);
+        text("Date:", x + 7, baseY + 14);
       };
 
       writeSig(xSig1, true, false, false);
@@ -591,7 +609,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
     };
 
     doc.setDrawColor(0, 0, 0);
-    roundRect(24, 24, page.w - 48, page.h - 48, 8, "S");
+    roundRect(14, 14, page.w - 28, page.h - 28, 6, "S");
     drawPageHeader(isSupplierCopy);
 
     (function drawTopSection() {
@@ -606,8 +624,8 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const x2 = x1 + wPO + page.gap;
       const x3 = x2 + wSup + page.gap;
 
-      const metaPad = 12;
-      const labelValueGap = 20;
+      const metaPad = 8;
+      const labelValueGap = 8;
 
       const mRows = [
         ["PO #", (payload.meta?.poNumber || "").replace(/\s+/g, "")],
@@ -621,37 +639,38 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         ...(payload.meta?.approvedBy ? [["Approved By", payload.meta.approvedBy]] : []),
       ];
 
-      let totalMetaHeight = 22 + 16;
+      setSize(8.5);
+      let totalMetaHeight = 18 + 10;
       mRows.forEach(([label, value]) => {
         const labelWidth = doc.getTextWidth(`${label}:`);
         const valueX = metaPad + labelWidth + labelValueGap;
         const maxValueWidth = wPO - valueX - metaPad;
-        const valueLines = doc.splitTextToSize(value || "", maxValueWidth);
-        totalMetaHeight += 16 + (Math.max(0, valueLines.length - 1) * 16);
+        const valueLines = doc.splitTextToSize(value || "", Math.max(40, maxValueWidth));
+        totalMetaHeight += 12 + (Math.max(0, valueLines.length - 1) * 11);
       });
       const metaH = totalMetaHeight;
 
-      const supPad = 12;
+      const supPad = 8;
       const supBodyW = wSup - supPad * 2;
       const supLines = [
         payload.supplierName || "",
-        // ...wrap(payload.supplierAddress || "", supBodyW),
-        // ...(payload.supplierPhone ? [`Phone: ${payload.supplierPhone}`] : []),
-        // ...(payload.supplierEmail ? [`Email: ${payload.supplierEmail}`] : []),
       ];
-      const supH = 22 + supLines.filter(Boolean).length * 12 + 16;
+      const supH = 18 + supLines.filter(Boolean).length * 11 + 12;
 
-      const gateH = QR_TITLE_H + 8 + QR_SIDE + 10;
+      const gateH = QR_TITLE_H + 6 + QR_SIDE + 8;
       const blockH = Math.max(metaH, supH, gateH);
 
       if (needSpaceForContent(blockH)) return;
 
-      roundRect(x1, y, wPO, blockH, 7, "S");
-      setSize(13);
-      bold(); text("PO DETAILS", x1 + 12, y + 14); normal();
-      line(x1 + 12, y + 18, x1 + wPO - 12, y + 18);
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x1 + 1, y + 1, wPO - 2, 16, "F");
+      roundRect(x1, y, wPO, blockH, 6, "S");
+      setSize(9.5);
+      bold(); text("PO DETAILS", x1 + 8, y + 12); normal();
+      line(x1, y + 17, x1 + wPO, y + 17);
 
-      let my = y + 30;
+      setSize(8.5);
+      let my = y + 27;
       mRows.forEach(([label, value]) => {
         const labelX = x1 + metaPad;
         const labelWidth = doc.getTextWidth(`${label}:`);
@@ -659,30 +678,35 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         const maxValueWidth = wPO - (valueX - x1) - metaPad;
         bold(); text(`${label}:`, labelX, my);
         normal();
-        const valueLines = doc.splitTextToSize(value || "", maxValueWidth);
+        const valueLines = doc.splitTextToSize(value || "", Math.max(40, maxValueWidth));
         valueLines.forEach((line, idx) => {
-          text(line, valueX, my + (idx * 16));
+          text(line, valueX, my + (idx * 11));
         });
-        my += 16 + (Math.max(0, valueLines.length - 1) * 16);
+        my += 12 + (Math.max(0, valueLines.length - 1) * 11);
       });
 
-      roundRect(x2, y, wSup, blockH, 7, "S");
-      setSize(13);
-      bold(); text("SUPPLIER", x2 + 12, y + 14); normal();
-      line(x2 + 12, y + 18, x2 + wSup - 12, y + 18);
-      let sy = y + 30;
-      supLines.forEach((ln) => { if (ln) { text(ln, x2 + supPad, sy); sy += 12; } });
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x2 + 1, y + 1, wSup - 2, 16, "F");
+      roundRect(x2, y, wSup, blockH, 6, "S");
+      setSize(9.5);
+      bold(); text("SUPPLIER", x2 + 8, y + 12); normal();
+      line(x2, y + 17, x2 + wSup, y + 17);
+      setSize(8.5);
+      let sy = y + 27;
+      supLines.forEach((ln) => { if (ln) { text(ln, x2 + supPad, sy); sy += 11; } });
 
-      roundRect(x3, y, wGate, blockH, 7, "S");
-      setSize(12);
-      bold(); text("GATE IN — SCAN (FORM)", x3 + 12, y + 14); normal();
-      line(x3 + 12, y + 18, x3 + wGate - 12, y + 18);
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x3 + 1, y + 1, wGate - 2, 16, "F");
+      roundRect(x3, y, wGate, blockH, 6, "S");
+      setSize(9);
+      bold(); text("GATE IN — SCAN (FORM)", x3 + 8, y + 12); normal();
+      line(x3, y + 17, x3 + wGate, y + 17);
       if (qrGateImage) {
-        const qx = x3 + 12 + (wGate - 24 - QR_SIDE) / 2;
-        const qy = y + 18 + 10;
+        const qx = x3 + 8 + (wGate - 16 - QR_SIDE) / 2;
+        const qy = y + 17 + 6;
         try { doc.addImage(qrGateImage, "PNG", qx, qy, QR_SIDE, QR_SIDE); } catch { }
       }
-      y += blockH + 16;
+      y += blockH + 10;
     })();
 
     (function drawTable() {
@@ -767,88 +791,98 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         xs.push(cumulativeX);
       }
 
-      const headerH = 30, baseH = 24;
+      const headerH = 22, baseH = 18;
 
       const drawTableHeader = () => {
         if (needSpaceForContent(headerH)) { }
-        doc.setDrawColor(0, 0, 0);
+        doc.setFillColor(15, 23, 42);
+        doc.rect(x0, y, innerW, headerH, "F");
+        doc.setDrawColor(15, 23, 42);
         drawRect(x0, y, innerW, headerH);
-        setSize(12); bold();
+        doc.setTextColor(255, 255, 255);
+        setSize(8); bold();
         cols.forEach((c, i) => {
-          const cx = c.align === "right" ? xs[i + 1] - 10 :
+          const cx = c.align === "right" ? xs[i + 1] - 5 :
             c.align === "center" ? (xs[i] + xs[i + 1]) / 2 :
-              xs[i] + 10;
+              xs[i] + 5;
           const opt = c.align === "right" ? { align: "right" } :
             c.align === "center" ? { align: "center" } :
               {};
-          text(c.title, cx, y + 20, opt);
+          text(c.title, cx, y + 14, opt);
           if (i > 0) {
-            doc.setDrawColor(0, 0, 0);
+            doc.setDrawColor(51, 65, 85);
             line(xs[i], y, xs[i], y + headerH);
           }
         });
+        doc.setTextColor(0, 0, 0);
+        doc.setDrawColor(0, 0, 0);
         normal();
         y += headerH;
       };
 
       const drawTableRow = (r, idx) => {
+        setSize(8.5); normal();
         const descColIndex = cols.findIndex(col => col.key === "description");
         const brandColIndex = brandEnabled ? cols.findIndex(col => col.key === "brand") : -1;
         const shadeColIndex = shadeEnabled ? cols.findIndex(col => col.key === "shade") : -1;
-        const descWidth = descColIndex >= 0 ? cols[descColIndex].w - 20 : 0;
-        const brandWidth = brandColIndex >= 0 ? cols[brandColIndex].w - 20 : 0;
-        const shadeWidth = shadeColIndex >= 0 ? cols[shadeColIndex].w - 20 : 0;
+        const descWidth = descColIndex >= 0 ? cols[descColIndex].w - 10 : 0;
+        const brandWidth = brandColIndex >= 0 ? cols[brandColIndex].w - 10 : 0;
+        const shadeWidth = shadeColIndex >= 0 ? cols[shadeColIndex].w - 10 : 0;
 
-        const descLines = doc.splitTextToSize(r.description || "", descWidth);
-        const brandLines = brandEnabled ? doc.splitTextToSize(r.brand || "", brandWidth) : [];
-        const shadeLines = shadeEnabled ? doc.splitTextToSize(r.shade || "", shadeWidth) : [];
-        const rowH = Math.max(baseH, descLines.length * 14 + 10, brandLines.length * 14 + 10, shadeLines.length * 14 + 10);
+        const descLines = doc.splitTextToSize(r.description || "", Math.max(20, descWidth));
+        const brandLines = brandEnabled ? doc.splitTextToSize(r.brand || "", Math.max(20, brandWidth)) : [];
+        const shadeLines = shadeEnabled ? doc.splitTextToSize(r.shade || "", Math.max(20, shadeWidth)) : [];
+        const rowH = Math.max(baseH, descLines.length * 10 + 7, brandLines.length * 10 + 7, shadeLines.length * 10 + 7);
 
         if (needSpaceForContent(rowH)) {
           drawTableHeader();
         }
 
+        if (idx % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(x0, y, innerW, rowH, "F");
+        }
         doc.setDrawColor(0, 0, 0);
         drawRect(x0, y, innerW, rowH);
         for (let i = 1; i < xs.length - 1; i++) {
           doc.setDrawColor(0, 0, 0);
           line(xs[i], y, xs[i], y + rowH);
         }
-        const yy = y + 16;
+        const yy = y + 12;
 
         let colIndex = 0;
-        rtext(r.line ?? idx + 1, xs[colIndex + 1] - 10, yy);
+        rtext(r.line ?? idx + 1, xs[colIndex + 1] - 5, yy);
         colIndex++;
-        text(r.department || "", xs[colIndex] + 10, yy);
+        text(r.department || "", xs[colIndex] + 5, yy);
         colIndex++;
-        descLines.forEach((ln, j) => text(ln, xs[colIndex] + 10, yy + j * 14));
+        descLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
         colIndex++;
 
         if (brandEnabled) {
           if (brandLines.length > 0) {
-            brandLines.forEach((ln, j) => text(ln, xs[colIndex] + 10, yy + j * 14));
+            brandLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
           } else {
-            text(r.brand || "", xs[colIndex] + 10, yy);
+            text(r.brand || "", xs[colIndex] + 5, yy);
           }
           colIndex++;
         }
 
         if (shadeEnabled) {
           if (shadeLines.length > 0) {
-            shadeLines.forEach((ln, j) => text(ln, xs[colIndex] + 10, yy + j * 14));
+            shadeLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
           } else {
-            text(r.shade || "", xs[colIndex] + 10, yy);
+            text(r.shade || "", xs[colIndex] + 5, yy);
           }
           colIndex++;
         }
 
         text(r.uom || "", (xs[colIndex] + xs[colIndex + 1]) / 2, yy, { align: "center" });
         colIndex++;
-        rtext(r._qtyStr, xs[colIndex + 1] - 10, yy);
+        rtext(r._qtyStr, xs[colIndex + 1] - 5, yy);
         colIndex++;
-        rtext(r._rateStr, xs[colIndex + 1] - 10, yy);
+        rtext(r._rateStr, xs[colIndex + 1] - 5, yy);
         colIndex++;
-        rtext(r._amtStr, xs[colIndex + 1] - 10, yy);
+        rtext(r._amtStr, xs[colIndex + 1] - 5, yy);
 
         y += rowH;
         return (+r.qty || 0) * r._rateValue;
@@ -865,35 +899,39 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const rateColIndex = cols.findIndex(col => col.key === "rate");
       const totalQty = rows.reduce((sum, r) => sum + (+r.qty || 0), 0);
 
-      const subtotalH = 26;
-      if (needSpaceForContent(subtotalH + (gstEnabled && !isSupplierCopy ? 26 : 0) + 30)) {
+      const subtotalH = 20;
+      if (needSpaceForContent(subtotalH + (gstEnabled && !isSupplierCopy ? 20 : 0) + 24)) {
         drawTableHeader();
       }
 
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x0, y, innerW, subtotalH, "F");
       doc.setDrawColor(0, 0, 0);
       drawRect(x0, y, innerW, subtotalH);
-      for (let i = 1; i < xs.length - 1; i++) {
+      const qtyColIndex = cols.findIndex(col => col.key === "qty");
+      for (let i = Math.max(1, qtyColIndex); i < xs.length - 1; i++) {
         doc.setDrawColor(0, 0, 0);
         line(xs[i], y, xs[i], y + subtotalH);
       }
-      setSize(12); bold();
-      text("TOTAL QTY", x0 + 10, y + 18);
-      const qtyColIndex = cols.findIndex(col => col.key === "qty");
+      setSize(9); bold();
+      text("TOTAL QTY", x0 + 6, y + 13);
       if (qtyColIndex >= 0) {
-        rtext(totalQty.toLocaleString(), xs[qtyColIndex + 1] - 10, y + 18);
+        rtext(totalQty.toLocaleString(), xs[qtyColIndex + 1] - 5, y + 13);
       }
       normal();
       y += subtotalH;
 
+      doc.setFillColor(248, 250, 252);
+      doc.rect(x0, y, innerW, subtotalH, "F");
       doc.setDrawColor(0, 0, 0);
       drawRect(x0, y, innerW, subtotalH);
       if (rateColIndex >= 0) {
         doc.setDrawColor(0, 0, 0);
         line(xs[rateColIndex], y, xs[rateColIndex], y + subtotalH);
       }
-      setSize(12); bold();
-      text("SUBTOTAL", x0 + 10, y + 18);
-      rtext(money(totalSum), xs[xs.length - 1] - 10, y + 18);
+      setSize(9); bold();
+      text("SUBTOTAL", x0 + 6, y + 13);
+      rtext(money(totalSum), xs[xs.length - 1] - 5, y + 13);
       normal();
       y += subtotalH;
 
@@ -904,24 +942,24 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
           doc.setDrawColor(0, 0, 0);
           line(xs[rateColIndex], y, xs[rateColIndex], y + subtotalH);
         }
-        setSize(12); bold();
-        text(`GST ${gstPercentage}%`, x0 + 10, y + 18);
-        rtext(money(finalGstAmount), xs[xs.length - 1] - 10, y + 18);
+        setSize(9); bold();
+        text(`GST ${gstPercentage}%`, x0 + 6, y + 13);
+        rtext(money(finalGstAmount), xs[xs.length - 1] - 5, y + 13);
         normal();
         y += subtotalH;
       }
 
-      const totalH = 30;
+      const totalH = 24;
       doc.setDrawColor(0, 0, 0);
       drawRect(x0, y, innerW, totalH);
       if (rateColIndex >= 0) {
         doc.setDrawColor(0, 0, 0);
         line(xs[rateColIndex], y, xs[rateColIndex], y + totalH);
       }
-      setSize(14); bold();
+      setSize(10.5); bold();
       const totalLabel = (gstEnabled && !isSupplierCopy) ? "GRAND TOTAL" : "TOTAL";
-      text(totalLabel, x0 + 10, y + 20);
-      rtext(money(finalGrandTotal), xs[xs.length - 1] - 10, y + 20);
+      text(totalLabel, x0 + 6, y + 16);
+      rtext(money(finalGrandTotal), xs[xs.length - 1] - 5, y + 16);
       normal();
       y += totalH;
     })();
@@ -3209,6 +3247,7 @@ export default function GeneratePOView({
   const [shadeResetKey, setShadeResetKey] = useState(0);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfPreviewMeta, setPdfPreviewMeta] = useState(null);
+  const [viewPoModalRecord, setViewPoModalRecord] = useState(null);
 
   const closePdfPreview = useCallback(() => {
     setPdfPreviewUrl(prev => {
@@ -4465,6 +4504,7 @@ export default function GeneratePOView({
       designId: selectedDesignId || null,
       designName: matchedDesign ? matchedDesign.name : (selectedDesignId ? `Lot #${selectedDesignId}` : null),
       poMode,
+      poViewMode,
       orderDate: orderDate || null,
       orderTime: orderTime || null,
       expectedDate: expectedDate || null,
@@ -8003,40 +8043,50 @@ export default function GeneratePOView({
                         <td style={{ padding: '14px 12px', fontWeight: '700', fontSize: '12.5px', color: '#0f172a', textTransform: 'capitalize' }}>
                           {po.vendorName || 'N/A'}
                         </td>
-                        <td style={{ padding: '14px 12px' }}>
-                          {Array.isArray(poItems) && poItems.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '115px', overflowY: 'auto' }}>
-                              {poItems.map((itm, iIdx) => (
-                                <div
-                                  key={iIdx}
-                                  style={{
-                                    fontSize: '11.5px',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    background: '#f8fbff',
-                                    border: '1px solid #eff6ff',
-                                    borderRadius: '6px',
-                                    padding: '4px 8px'
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                                    <span style={{ background: '#eff6ff', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', color: '#1e3a8a', flexShrink: 0 }}>
-                                      {itm.department || itm.dept || 'Trims'}
-                                    </span>
-                                    <span style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={itm.name || itm.description || itm.item}>
-                                      {itm.name || itm.description || itm.item}
-                                    </span>
-                                  </div>
-                                  <span style={{ color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', flexShrink: 0, fontSize: '11px' }}>
-                                    {itm.qty || itm.quantity} {itm.unit || itm.uom || 'PCS'}
+                        <td style={{ padding: '12px' }}>
+                          {Array.isArray(poItems) && poItems.length > 0 ? (() => {
+                            const firstItem = poItems[0];
+                            const extraCount = poItems.length - 1;
+                            const totalQtySum = poItems.reduce((sum, itm) => sum + (parseFloat(itm.qty || itm.quantity || 0) || 0), 0);
+                            const unitStr = firstItem.unit || firstItem.uom || 'PCS';
+                            return (
+                              <div
+                                style={{
+                                  fontSize: '11.5px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  background: '#f8fbff',
+                                  border: '1px solid #e2e8f0',
+                                  borderRadius: '8px',
+                                  padding: '7px 10px',
+                                  minHeight: '34px',
+                                  boxSizing: 'border-box'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
+                                  <span style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', color: '#1e3a8a', flexShrink: 0 }}>
+                                    {firstItem.department || firstItem.dept || 'Trims'}
                                   </span>
+                                  <span style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={firstItem.name || firstItem.description || firstItem.item}>
+                                    {firstItem.name || firstItem.description || firstItem.item}
+                                  </span>
+                                  {extraCount > 0 && (
+                                    <span style={{ background: '#1e3a8a', color: '#ffffff', padding: '1px 6px', borderRadius: '9999px', fontSize: '10px', fontWeight: '800', flexShrink: 0 }}>
+                                      +{extraCount} more
+                                    </span>
+                                  )}
                                 </div>
-                              ))}
+                                <span style={{ color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', flexShrink: 0, fontSize: '11px' }}>
+                                  {extraCount > 0 ? `${poItems.length} Items • ` : ''}{totalQtySum.toLocaleString()} {unitStr}
+                                </span>
+                              </div>
+                            );
+                          })() : (
+                            <div style={{ fontSize: '11.5px', color: '#64748b', background: '#f8fbff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '7px 10px', minHeight: '34px', display: 'flex', alignItems: 'center' }}>
+                              {po.designName || 'N/A'}
                             </div>
-                          ) : (
-                            <span style={{ fontSize: '11.5px', color: '#64748b' }}>{po.designName || 'N/A'}</span>
                           )}
                         </td>
                         <td style={{ padding: '14px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
@@ -8079,11 +8129,11 @@ export default function GeneratePOView({
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              onClick={() => handleLoadPOFromHistory(po.poNumber)}
+                              onClick={() => setViewPoModalRecord(po)}
                               style={{ padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '29px', display: 'inline-flex', alignItems: 'center', gap: '4px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e3a8a', cursor: 'pointer' }}
-                              title="Load PO details into active editor"
+                              title="View full PO items and details"
                             >
-                              <PlusCircle size={12} /> Load
+                              <Eye size={12} /> View
                             </button>
                             <button
                               type="button"
@@ -8498,6 +8548,131 @@ export default function GeneratePOView({
           </div>
         )
       }
+
+      {/* MODAL: View PO Full Details */}
+      {viewPoModalRecord && (() => {
+        const vp = viewPoModalRecord;
+        let vpItems = [];
+        try {
+          vpItems = Array.isArray(vp.items) ? vp.items : (typeof vp.items === 'string' ? JSON.parse(vp.items) : []);
+        } catch (_) { vpItems = []; }
+        const totalQtySum = vpItems.reduce((sum, itm) => sum + (parseFloat(itm.qty || itm.quantity || 0) || 0), 0);
+        const totalAmtSum = vpItems.reduce((sum, itm) => sum + ((parseFloat(itm.qty || itm.quantity || 0) || 0) * (parseFloat(itm.rate || itm.price || 0) || 0)), 0);
+
+        return (
+          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 9999 }} onClick={() => setViewPoModalRecord(null)}>
+            <div className="modal-content animate-scale" style={{ maxWidth: '880px', width: '100%', borderRadius: '18px', padding: 0, overflow: 'hidden', border: '1px solid rgba(30, 58, 138, 0.25)', boxShadow: '0 24px 50px rgba(15, 23, 42, 0.3)' }} onClick={e => e.stopPropagation()}>
+              {/* Navy Header */}
+              <div style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                padding: '16px 22px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#ffffff', fontFamily: 'monospace' }}>
+                      {vp.poNumber || vp.id}
+                    </h3>
+                    <span style={{ padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: '800', background: 'rgba(255,255,255,0.16)', color: '#e0f2fe', border: '1px solid rgba(255,255,255,0.28)' }}>
+                      {vp.status || 'Sent to Vendor'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '4px' }}>
+                    Date: {vp.date || 'N/A'} • Vendor: <strong style={{ color: '#ffffff' }}>{vp.vendorName || 'N/A'}</strong>{vp.lotNo ? ` • Lot #${vp.lotNo}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewPoModalRecord(null)}
+                  style={{ width: '32px', height: '32px', borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.1)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div style={{ padding: '18px 22px', maxHeight: '65vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {/* Meta strip */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', padding: '10px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)', fontSize: '12px' }}>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Supervisor:</span> <strong>{vp.supervisorName || vp.supervisor || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Raised By:</span> <strong>{vp.requisitionRaisedBy || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Prepared By:</span> <strong>{vp.preparedBy || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Approved By:</span> <strong>{vp.approvedBy || '—'}</strong></div>
+                </div>
+
+                {/* Items Table */}
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-color, #cbd5e1)', borderRadius: '10px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>
+                        <th style={{ padding: '9px 10px', textAlign: 'center' }}>#</th>
+                        <th style={{ padding: '9px 10px' }}>Item Name</th>
+                        <th style={{ padding: '9px 10px' }}>Description</th>
+                        <th style={{ padding: '9px 10px' }}>Brand</th>
+                        <th style={{ padding: '9px 10px' }}>Shade</th>
+                        <th style={{ padding: '9px 10px', textAlign: 'center' }}>UOM</th>
+                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Qty</th>
+                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Rate</th>
+                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vpItems.length === 0 ? (
+                        <tr><td colSpan="9" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>No items recorded.</td></tr>
+                      ) : (
+                        vpItems.map((itm, idx) => {
+                          const q = parseFloat(itm.qty || itm.quantity || 0) || 0;
+                          const r = parseFloat(itm.rate || itm.price || 0) || 0;
+                          return (
+                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color, #e2e8f0)', background: idx % 2 === 1 ? 'var(--bg-primary, #f8fafc)' : 'transparent' }}>
+                              <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
+                              <td style={{ padding: '8px 10px', fontWeight: '700' }}>{itm.department || itm.dept || 'Trims'}</td>
+                              <td style={{ padding: '8px 10px' }}>{itm.name || itm.description || itm.item || '—'}</td>
+                              <td style={{ padding: '8px 10px' }}>{itm.brand || '—'}</td>
+                              <td style={{ padding: '8px 10px', fontWeight: '700', color: '#1e3a8a' }}>{itm.shade || '—'}</td>
+                              <td style={{ padding: '8px 10px', textAlign: 'center' }}>{itm.unit || itm.uom || 'PCS'}</td>
+                              <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>{q.toLocaleString()}</td>
+                              <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{r.toFixed(2)}</td>
+                              <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>₹{(q * r).toFixed(2)}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-primary, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ fontSize: '12.5px', fontWeight: '800', color: 'var(--text-main)' }}>
+                  Total Items: {vpItems.length} • Total Qty: {totalQtySum.toLocaleString()} • Total Value: ₹{(parseFloat(vp.total) || totalAmtSum).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setViewPoModalRecord(null)}
+                    style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '700' }}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPOFromHistory(vp)}
+                    style={{ borderRadius: '8px', padding: '8px 18px', border: 'none', background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Download size={14} /> Download PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL: Confirm submission supervisor popup */}
       {
