@@ -109,6 +109,7 @@ export default function RgpDyeingView({
 
   // RGP Issue state (multi-person partial/complete issuing for scanned RGP Dyeing)
   const [scansList, setScansList] = useState([]);
+  const [scanAppList, setScanAppList] = useState([]);
   const [rgpIssueLogs, setRgpIssueLogs] = useState(() => {
     try {
       const saved = localStorage.getItem('gpdms_rgp_dyeing_issue_logs');
@@ -189,10 +190,11 @@ export default function RgpDyeingView({
   const fetchRgpAndCutting = useCallback(async () => {
     setLoading(true);
     try {
-      const [rgpRes, chRes, scansRes, settingsRes] = await Promise.all([
+      const [rgpRes, chRes, scansRes, scanAppRes, settingsRes] = await Promise.all([
         fetch(`${getBackendUrl()}/api/rgp`),
         fetch(`${getBackendUrl()}/api/cutting-headers`).catch(() => null),
         fetch(`${getBackendUrl()}/api/scans`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/scan-app`).catch(() => null),
         fetch(`${getBackendUrl()}/api/settings`).catch(() => null)
       ]);
       if (rgpRes && rgpRes.ok) {
@@ -206,6 +208,10 @@ export default function RgpDyeingView({
       if (scansRes && scansRes.ok) {
         const sData = await scansRes.json();
         if (Array.isArray(sData)) setScansList(sData);
+      }
+      if (scanAppRes && scanAppRes.ok) {
+        const saData = await scanAppRes.json();
+        if (Array.isArray(saData)) setScanAppList(saData);
       }
       if (settingsRes && settingsRes.ok) {
         const stData = await settingsRes.json();
@@ -267,14 +273,39 @@ export default function RgpDyeingView({
       const rgpUpper = String(rgp.rgpNo || '').trim().toUpperCase();
 
       const matchingScans = (scansList || []).filter((sc) => {
-        const scLot = String(sc.lotNo || sc.lot_no || sc.rgpNo || sc.poNumber || '').trim().toUpperCase();
+        const scLot = String(sc.lot_number || sc.lotNo || sc.lot_no || sc.rgpNo || sc.poNumber || '').trim().toUpperCase();
         return scLot === rgpUpper;
       });
 
-      const hasGateOut = Boolean(rgp.material_out_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('out') || String(s.scanType || s.action || '').toLowerCase().includes('entry'));
-      const hasGateIn = Boolean(rgp.gate_entry_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('gate'));
-      const hasReturn = Boolean(rgp.material_return_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('return'));
-      const isScanned = hasGateOut || hasGateIn || hasReturn || matchingScans.length > 0;
+      const matchingScanApp = (scanAppList || []).find((sa) => {
+        const ref = String(sa.po_no || sa.reference_no || sa.rgp_no || sa.lot_number || sa.id || '').trim().toUpperCase();
+        return ref === rgpUpper;
+      });
+
+      const isScanFlag = (val) => {
+        const s = String(val || '').trim().toLowerCase();
+        return Boolean(s) && s !== 'pending' && s !== 'not scanned' && s !== 'no' && s !== '0' && s !== 'false';
+      };
+
+      const hasGateOut = Boolean(rgp.material_out_scanned)
+        || isScanFlag(matchingScanApp?.material_out_scanned)
+        || isScanFlag(matchingScanApp?.material_scanned)
+        || isScanFlag(matchingScanApp?.scanner_2_status)
+        || matchingScans.some((s) => {
+          const t = String(s.scan_type || s.scanType || s.action || '').toLowerCase();
+          return t.includes('out') || t.includes('entry') || t.includes('material');
+        });
+      const hasGateIn = Boolean(rgp.gate_entry_scanned)
+        || isScanFlag(matchingScanApp?.gate_entry_scanned)
+        || isScanFlag(matchingScanApp?.gate_scanned)
+        || isScanFlag(matchingScanApp?.scanner_1_status)
+        || matchingScans.some((s) => String(s.scan_type || s.scanType || s.action || '').toLowerCase().includes('gate'));
+      const hasReturn = Boolean(rgp.material_return_scanned)
+        || isScanFlag(matchingScanApp?.material_return_scanned)
+        || isScanFlag(matchingScanApp?.store_scanned)
+        || isScanFlag(matchingScanApp?.scanner_3_status)
+        || matchingScans.some((s) => String(s.scan_type || s.scanType || s.action || '').toLowerCase().includes('return'));
+      const isScanned = hasGateOut || hasGateIn || hasReturn || Boolean(matchingScanApp) || matchingScans.length > 0;
 
       const logsForRgp = (rgpIssueLogs || []).filter((l) => String(l.rgpNo || '').toUpperCase() === rgpUpper);
       const issuedQty = logsForRgp.reduce((s, l) => s + (Number(l.qty) || 0), 0);
@@ -2040,8 +2071,28 @@ export default function RgpDyeingView({
           return `${l.slipId} ${l.rgpNo} ${l.lotNo} ${l.itemName} ${l.receiverName} ${l.department} ${l.vendor}`.toLowerCase().includes(q);
         });
 
+        const totalScannedCount = rgpIssueTrackingList.filter((r) => r.isScanned).length;
+        const pendingRemainingQty = rgpIssueTrackingList.filter((r) => r.isScanned && !r.isComplete).reduce((s, r) => s + r.remainingQty, 0);
+        const totalCompletedCount = rgpIssueTrackingList.filter((r) => r.isComplete).length;
+
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            {/* Top KPI Summary Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+              <div style={{ background: '#ffffff', border: '1px solid #dbeafe', borderLeft: '4px solid #1e3a8a', borderRadius: '14px', padding: '14px 18px', boxShadow: '0 4px 14px rgba(15, 37, 87, 0.05)' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Scanned Dyeing RGPs</div>
+                <div style={{ fontSize: '24px', fontWeight: '900', color: '#0f2557', marginTop: '4px' }}>{totalScannedCount}</div>
+              </div>
+              <div style={{ background: '#ffffff', border: '1px solid #fed7aa', borderLeft: '4px solid #d97706', borderRadius: '14px', padding: '14px 18px', boxShadow: '0 4px 14px rgba(15, 37, 87, 0.05)' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Remaining Pieces to Issue</div>
+                <div style={{ fontSize: '24px', fontWeight: '900', color: '#b45309', marginTop: '4px' }}>{pendingRemainingQty.toLocaleString()} Pcs</div>
+              </div>
+              <div style={{ background: '#ffffff', border: '1px solid #bbf7d0', borderLeft: '4px solid #15803d', borderRadius: '14px', padding: '14px 18px', boxShadow: '0 4px 14px rgba(15, 37, 87, 0.05)' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Complete Issued RGPs</div>
+                <div style={{ fontSize: '24px', fontWeight: '900', color: '#15803d', marginTop: '4px' }}>{totalCompletedCount}</div>
+              </div>
+            </div>
+
             {/* Issue Entry Card */}
             <form
               onSubmit={handleRgpIssueSubmit}
@@ -2336,15 +2387,15 @@ export default function RgpDyeingView({
               <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
                   <thead>
-                    <tr style={{ background: '#bfdbfe', color: '#0f172a', textAlign: 'left', fontSize: '11px', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      <th style={{ padding: '10px 12px' }}>Slip #</th>
-                      <th style={{ padding: '10px' }}>RGP No</th>
-                      <th style={{ padding: '10px' }}>Lot / Item</th>
-                      <th style={{ padding: '10px' }}>Receiver Name</th>
-                      <th style={{ padding: '10px' }}>Department</th>
-                      <th style={{ padding: '10px', textAlign: 'right' }}>Qty Issued</th>
-                      <th style={{ padding: '10px', textAlign: 'center' }}>Issue Status</th>
-                      <th style={{ padding: '10px' }}>Date</th>
+                    <tr style={{ background: '#0f2557', color: '#ffffff', textAlign: 'left', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      <th style={{ padding: '11px 12px' }}>Slip #</th>
+                      <th style={{ padding: '11px 10px' }}>RGP No</th>
+                      <th style={{ padding: '11px 10px' }}>Lot / Item</th>
+                      <th style={{ padding: '11px 10px' }}>Receiver Name</th>
+                      <th style={{ padding: '11px 10px' }}>Department</th>
+                      <th style={{ padding: '11px 10px', textAlign: 'right' }}>Qty Issued</th>
+                      <th style={{ padding: '11px 10px', textAlign: 'center' }}>Issue Status</th>
+                      <th style={{ padding: '11px 10px' }}>Date</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2362,24 +2413,36 @@ export default function RgpDyeingView({
                         const issuedSum = track ? track.issuedQty : log.qty;
                         return (
                           <tr key={log.slipId || idx} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                            <td style={{ padding: '10px 12px', fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace' }}>{log.slipId}</td>
-                            <td style={{ padding: '10px', fontWeight: '800', color: '#0f172a', fontFamily: 'monospace' }}>{log.rgpNo}</td>
+                            <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                              <span style={{ padding: '3px 8px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontWeight: '800', fontFamily: 'monospace', fontSize: '12px' }}>
+                                {log.slipId}
+                              </span>
+                            </td>
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                              <span style={{ padding: '3px 8px', borderRadius: '6px', background: '#f1f5f9', border: '1px solid #cbd5e1', color: '#0f2557', fontWeight: '800', fontFamily: 'monospace', fontSize: '12px' }}>
+                                {log.rgpNo}
+                              </span>
+                            </td>
                             <td style={{ padding: '10px' }}>
                               <div style={{ fontWeight: '800', color: '#0f172a' }}>Lot #{log.lotNo}</div>
                               <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>{log.itemName}</div>
                             </td>
                             <td style={{ padding: '10px', fontWeight: '800', color: '#0f172a' }}>{log.receiverName}</td>
-                            <td style={{ padding: '10px', fontWeight: '600', color: '#475569' }}>{log.department}</td>
-                            <td style={{ padding: '10px', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
+                            <td style={{ padding: '10px' }}>
+                              <span style={{ padding: '2px 8px', borderRadius: '6px', background: '#f8fafc', border: '1px solid #e2e8f0', color: '#334155', fontWeight: '700', fontSize: '11.5px' }}>
+                                {log.department}
+                              </span>
+                            </td>
+                            <td style={{ padding: '10px', textAlign: 'right', fontWeight: '900', color: '#15803d', fontSize: '13px' }}>
                               {Number(log.qty).toLocaleString()} Pcs
                             </td>
                             <td style={{ padding: '10px', textAlign: 'center' }}>
                               {isComp ? (
-                                <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '900' }}>
+                                <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '3px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '900', display: 'inline-block' }}>
                                   ✓ Complete Issue ({issuedSum}/{totalQ})
                                 </span>
                               ) : (
-                                <span style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '800' }}>
+                                <span style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', display: 'inline-block' }}>
                                   Partial ({issuedSum}/{totalQ})
                                 </span>
                               )}
