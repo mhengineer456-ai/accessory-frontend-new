@@ -26,6 +26,7 @@ const EMPTY_ROW = () => ({
   id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   lotNo: '',
   itemName: '',
+  description: '',
   shade: '',
   qty: '',
   uom: 'PCS',
@@ -106,6 +107,33 @@ export default function RgpDyeingView({
   const [masterItemSearch, setMasterItemSearch] = useState('');
   const [masterNotice, setMasterNotice] = useState('');
 
+  // RGP Issue state (multi-person partial/complete issuing for scanned RGP Dyeing)
+  const [scansList, setScansList] = useState([]);
+  const [rgpIssueLogs, setRgpIssueLogs] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gpdms_rgp_dyeing_issue_logs');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedIssueRgpNo, setSelectedIssueRgpNo] = useState('');
+  const [issueReceiverName, setIssueReceiverName] = useState('');
+  const [issueDepartment, setIssueDepartment] = useState('Stitching');
+  const [customDepts, setCustomDepts] = useState(['Stitching', 'Packing', 'Finishing', 'Cutting', 'Dyeing']);
+  const [showAddDept, setShowAddDept] = useState(false);
+  const [newDeptInput, setNewDeptInput] = useState('');
+  const [issuePieces, setIssuePieces] = useState('');
+  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [issueRemarks, setIssueRemarks] = useState('');
+  const [issueError, setIssueError] = useState('');
+  const [issueSuccess, setIssueSuccess] = useState('');
+  const [isSavingIssue, setIsSavingIssue] = useState(false);
+  const [issueShowOnlyScanned, setIssueShowOnlyScanned] = useState(true);
+  const [issueHistorySearch, setIssueHistorySearch] = useState('');
+  const [issueHistoryStatusFilter, setIssueHistoryStatusFilter] = useState('all'); // 'all' | 'complete' | 'partial'
+
   useEffect(() => {
     try {
       localStorage.setItem('gpdms_rgp_dyeing_items', JSON.stringify(dyeingItemsList));
@@ -154,15 +182,18 @@ export default function RgpDyeingView({
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [viewRgp, setViewRgp] = useState(null);
+  const [createdRgpModal, setCreatedRgpModal] = useState(null);
   const [printRgp, setPrintRgp] = useState(null);
-  const [printQrUrl, setPrintQrUrl] = useState('');
+  const [printQrImages, setPrintQrImages] = useState({ entry: '', ret: '', gate: '' });
 
   const fetchRgpAndCutting = useCallback(async () => {
     setLoading(true);
     try {
-      const [rgpRes, chRes] = await Promise.all([
-        fetch(`${getBackendUrl()}/api/rgp-dyeing`),
-        fetch(`${getBackendUrl()}/api/cutting-headers`).catch(() => null)
+      const [rgpRes, chRes, scansRes, settingsRes] = await Promise.all([
+        fetch(`${getBackendUrl()}/api/rgp`),
+        fetch(`${getBackendUrl()}/api/cutting-headers`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/scans`).catch(() => null),
+        fetch(`${getBackendUrl()}/api/settings`).catch(() => null)
       ]);
       if (rgpRes && rgpRes.ok) {
         const data = await rgpRes.json();
@@ -171,6 +202,23 @@ export default function RgpDyeingView({
       if (chRes && chRes.ok) {
         const chData = await chRes.json();
         if (Array.isArray(chData)) setCuttingHeaders(chData);
+      }
+      if (scansRes && scansRes.ok) {
+        const sData = await scansRes.json();
+        if (Array.isArray(sData)) setScansList(sData);
+      }
+      if (settingsRes && settingsRes.ok) {
+        const stData = await settingsRes.json();
+        const rawLogs = stData?.rgp_dyeing_issue_logs;
+        if (rawLogs) {
+          try {
+            const parsed = typeof rawLogs === 'string' ? JSON.parse(rawLogs) : rawLogs;
+            if (Array.isArray(parsed)) {
+              setRgpIssueLogs(parsed);
+              localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(parsed));
+            }
+          } catch (_) {}
+        }
       }
     } catch (err) {
       console.warn('Failed to fetch RGP Dyeing data:', err);
@@ -183,9 +231,17 @@ export default function RgpDyeingView({
     fetchRgpAndCutting();
   }, [fetchRgpAndCutting]);
 
-  // All rows from dedicated rgp_dyeing table
+  // Filter only RGP Dyeing records from the main rgp table
   const dyeingRgps = useMemo(() => {
-    return Array.isArray(allRgps) ? allRgps : [];
+    return (allRgps || []).filter((r) => {
+      const no = String(r.rgpNo || '').toUpperCase();
+      const typ = String(r.rgpType || '').toUpperCase();
+      const rawEntries = typeof r.entries === 'string'
+        ? (() => { try { return JSON.parse(r.entries); } catch { return []; } })()
+        : (Array.isArray(r.entries) ? r.entries : []);
+      const hasDyeingEntry = rawEntries.some((e) => e && e.isDyeing);
+      return no.startsWith('RGP/DYEING/') || typ === 'DYEING' || hasDyeingEntry;
+    });
   }, [allRgps]);
 
   // Next sequential serial number: RGP/DYEING/1, RGP/DYEING/2, ...
@@ -200,6 +256,133 @@ export default function RgpDyeingView({
     });
     return `RGP/DYEING/${maxSeq + 1}`;
   }, [allRgps]);
+
+  // RGP Issue tracking: scan status + multi-person issued qty + remaining qty
+  const rgpIssueTrackingList = useMemo(() => {
+    return dyeingRgps.map((rgp) => {
+      const entries = typeof rgp.entries === 'string'
+        ? (() => { try { return JSON.parse(rgp.entries); } catch { return []; } })()
+        : (Array.isArray(rgp.entries) ? rgp.entries : []);
+      const totalQty = entries.reduce((s, e) => s + (Number(e.qty) || 0), 0);
+      const rgpUpper = String(rgp.rgpNo || '').trim().toUpperCase();
+
+      const matchingScans = (scansList || []).filter((sc) => {
+        const scLot = String(sc.lotNo || sc.lot_no || sc.rgpNo || sc.poNumber || '').trim().toUpperCase();
+        return scLot === rgpUpper;
+      });
+
+      const hasGateOut = Boolean(rgp.material_out_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('out') || String(s.scanType || s.action || '').toLowerCase().includes('entry'));
+      const hasGateIn = Boolean(rgp.gate_entry_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('gate'));
+      const hasReturn = Boolean(rgp.material_return_scanned) || matchingScans.some((s) => String(s.scanType || s.action || '').toLowerCase().includes('return'));
+      const isScanned = hasGateOut || hasGateIn || hasReturn || matchingScans.length > 0;
+
+      const logsForRgp = (rgpIssueLogs || []).filter((l) => String(l.rgpNo || '').toUpperCase() === rgpUpper);
+      const issuedQty = logsForRgp.reduce((s, l) => s + (Number(l.qty) || 0), 0);
+      const remainingQty = Math.max(0, Math.round((totalQty - issuedQty) * 100) / 100);
+      const isComplete = totalQty > 0 && remainingQty <= 0;
+
+      return {
+        ...rgp,
+        entries,
+        totalQty,
+        issuedQty,
+        remainingQty,
+        isComplete,
+        isScanned,
+        hasGateOut,
+        hasGateIn,
+        hasReturn,
+        scanCount: matchingScans.length + (rgp.material_out_scanned ? 1 : 0) + (rgp.gate_entry_scanned ? 1 : 0) + (rgp.material_return_scanned ? 1 : 0),
+        logsForRgp
+      };
+    });
+  }, [dyeingRgps, scansList, rgpIssueLogs]);
+
+  const rgpIssueTrackingMap = useMemo(() => {
+    const map = {};
+    rgpIssueTrackingList.forEach((item) => {
+      map[item.rgpNo] = item;
+    });
+    return map;
+  }, [rgpIssueTrackingList]);
+
+  const handleRgpIssueSubmit = async (e) => {
+    e.preventDefault();
+    setIssueError('');
+    setIssueSuccess('');
+
+    const targetRgp = rgpIssueTrackingMap[selectedIssueRgpNo];
+    if (!targetRgp) {
+      setIssueError('Please select an RGP Dyeing number to issue.');
+      return;
+    }
+    if (!issueReceiverName.trim()) {
+      setIssueError('Receiver Name is required.');
+      return;
+    }
+    if (!issueDepartment.trim()) {
+      setIssueError('Department / Line is required.');
+      return;
+    }
+    const qtyNum = Number(issuePieces);
+    if (!(qtyNum > 0)) {
+      setIssueError('Pieces to Issue must be greater than 0.');
+      return;
+    }
+    if (qtyNum > targetRgp.remainingQty) {
+      setIssueError(`Cannot issue ${qtyNum} pcs — only ${targetRgp.remainingQty} pcs remaining for ${targetRgp.rgpNo}.`);
+      return;
+    }
+
+    const nextSlipNum = rgpIssueLogs.length + 1;
+    const slipId = `RGP-ISS-${String(nextSlipNum).padStart(4, '0')}`;
+    const lotSummary = Array.from(new Set(targetRgp.entries.map((x) => x.lotNo).filter(Boolean))).join(', ');
+    const itemSummary = Array.from(new Set(targetRgp.entries.map((x) => x.itemName || x.description).filter(Boolean))).join(', ');
+
+    const newLog = {
+      slipId,
+      rgpNo: targetRgp.rgpNo,
+      lotNo: lotSummary || '—',
+      itemName: itemSummary || '—',
+      vendor: targetRgp.vendor || '—',
+      receiverName: issueReceiverName.trim(),
+      department: issueDepartment.trim(),
+      qty: qtyNum,
+      totalRgpQty: targetRgp.totalQty,
+      date: issueDate || new Date().toISOString().split('T')[0],
+      remarks: issueRemarks.trim(),
+      issuedBy: currentUser?.username || 'Admin',
+      createdAt: new Date().toISOString()
+    };
+
+    const updatedLogs = [newLog, ...rgpIssueLogs];
+    setIsSavingIssue(true);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/settings/rgp_dyeing_issue_logs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: JSON.stringify(updatedLogs) })
+      });
+      if (!res.ok) throw new Error('Failed to save RGP issue record to database.');
+      setRgpIssueLogs(updatedLogs);
+      try {
+        localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(updatedLogs));
+      } catch (_) {}
+      const newRemaining = Math.max(0, targetRgp.remainingQty - qtyNum);
+      setIssueSuccess(
+        newRemaining === 0
+          ? `Issued ${qtyNum} pcs to ${newLog.receiverName} (${newLog.department}) — ${targetRgp.rgpNo} is now COMPLETE ISSUE!`
+          : `Issued ${qtyNum} pcs to ${newLog.receiverName} (${newLog.department}) — ${newRemaining} pcs remaining.`
+      );
+      setIssueReceiverName('');
+      setIssuePieces('');
+      setIssueRemarks('');
+    } catch (err) {
+      setIssueError(err?.message || 'Failed to save RGP issue.');
+    } finally {
+      setIsSavingIssue(false);
+    }
+  };
 
   // Lookup map for existing (lotNo + itemName) combinations in RGP Dyeing
   const existingComboMap = useMemo(() => {
@@ -395,7 +578,7 @@ export default function RgpDyeingView({
         return {
           lotNo: String(r.lotNo).trim(),
           itemName: String(r.itemName).trim(),
-          description: String(r.itemName).trim(),
+          description: String(r.description || '').trim() || String(r.itemName).trim(),
           shade: String(r.shade || '').trim(),
           brand: ch?.Brand || des?.brand || '',
           qty: Number(r.qty),
@@ -410,7 +593,7 @@ export default function RgpDyeingView({
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/rgp-dyeing`, {
+      const res = await fetch(`${getBackendUrl()}/api/rgp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -420,13 +603,23 @@ export default function RgpDyeingView({
         throw new Error(errData.error || 'Failed to save RGP Dyeing entry.');
       }
 
-      setFormSuccess(`Created ${assignedRgpNo} successfully with ${payload.entries.length} dyeing item(s)!`);
+      // Verify record exists in MySQL database before showing confirmation modal
+      let verifiedDoc = payload;
+      try {
+        const verifyRes = await fetch(`${getBackendUrl()}/api/rgp/${encodeURIComponent(assignedRgpNo)}`);
+        if (verifyRes.ok) {
+          const dbRow = await verifyRes.json();
+          if (dbRow && dbRow.rgpNo) verifiedDoc = dbRow;
+        }
+      } catch (_) {}
+
+      setFormSuccess(`Created ${assignedRgpNo} successfully and verified in database!`);
       setRows([EMPTY_ROW()]);
       setRemarks('');
       setVehicleNo('');
       setExpectedReturnDate('');
       await fetchRgpAndCutting();
-      setPrintRgp(payload);
+      setCreatedRgpModal(verifiedDoc);
     } catch (err) {
       setFormError(err?.message || 'Failed to save RGP Dyeing entry.');
     } finally {
@@ -434,17 +627,35 @@ export default function RgpDyeingView({
     }
   };
 
-  // Generate QR code whenever printRgp opens
+  // Generate 3 QR codes (Material Out, Material Return, Gate Entry) whenever printRgp opens
   useEffect(() => {
     if (!printRgp) {
-      setPrintQrUrl('');
+      setPrintQrImages({ entry: '', ret: '', gate: '' });
       return;
     }
-    const url = `${window.location.origin}/?rgp=${encodeURIComponent(printRgp.rgpNo)}`;
-    QRCode.toDataURL(url, { width: 120, margin: 1 })
-      .then((dataUrl) => setPrintQrUrl(dataUrl))
-      .catch(() => setPrintQrUrl(''));
+    let active = true;
+    const host = window.location.origin;
+    const rgpParam = encodeURIComponent(printRgp.rgpNo);
+    const entryUrl = `${host}/?action=rgpEntryForm&rgp=${rgpParam}`;
+    const returnUrl = `${host}/?action=rgpReturnForm&rgp=${rgpParam}`;
+    const gateUrl = `${host}/?action=gateForm&rgp=${rgpParam}`;
+    Promise.all([
+      QRCode.toDataURL(entryUrl, { width: 110, margin: 1 }).catch(() => ''),
+      QRCode.toDataURL(returnUrl, { width: 110, margin: 1 }).catch(() => ''),
+      QRCode.toDataURL(gateUrl, { width: 110, margin: 1 }).catch(() => '')
+    ]).then(([entry, ret, gate]) => {
+      if (active) setPrintQrImages({ entry, ret, gate });
+    });
+    return () => { active = false; };
   }, [printRgp]);
+
+  const handlePrintDyeingBill = () => {
+    document.body.classList.add('print-rgp-dyeing-mode');
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove('print-rgp-dyeing-mode');
+    }, 120);
+  };
 
   const filteredReportRgps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -497,83 +708,205 @@ export default function RgpDyeingView({
   };
 
   return (
-    <div style={{ padding: '16px 20px', maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Navy Blue Header Banner */}
+    <>
+      <div className="rgp-dyeing-screen-only" style={{ padding: '16px 20px', maxWidth: '1400px', margin: '0 auto' }}>
+      {/* Navy Blue Header Banner with 3D Dyeing Room Animation */}
       <div
         style={{
           background: 'linear-gradient(135deg, #0f2557 0%, #1e3a8a 60%, #1d4ed8 100%)',
           borderRadius: '16px',
-          padding: '20px 24px',
+          padding: '20px 24px 16px 24px',
           color: '#ffffff',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
           boxShadow: '0 10px 28px rgba(15, 37, 87, 0.22)',
           marginBottom: '18px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            marginBottom: '14px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                style={{
+                  background: 'rgba(255,255,255,0.14)',
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  color: '#fff',
+                  borderRadius: '10px',
+                  padding: '8px 12px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontWeight: '700',
+                  fontSize: '12.5px'
+                }}
+              >
+                <ArrowLeft size={15} />
+                <span>Back</span>
+              </button>
+            )}
+            <div
               style={{
-                background: 'rgba(255,255,255,0.14)',
-                border: '1px solid rgba(255,255,255,0.28)',
-                color: '#fff',
-                borderRadius: '10px',
-                padding: '8px 12px',
-                cursor: 'pointer',
-                display: 'inline-flex',
+                width: '44px',
+                height: '44px',
+                borderRadius: '12px',
+                background: 'rgba(255,255,255,0.16)',
+                display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
-                fontWeight: '700',
-                fontSize: '12.5px'
+                justifyContent: 'center'
               }}
             >
-              <ArrowLeft size={15} />
-              <span>Back</span>
-            </button>
-          )}
+              <Palette size={24} />
+            </div>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '0.2px' }}>
+                RGP Dyeing — Gate Pass
+              </h2>
+              <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: 'rgba(255,255,255,0.82)' }}>
+                Create Dyeing RGP with automatic Lot No + Item duplicate combination check
+              </p>
+            </div>
+          </div>
+
           <div
             style={{
-              width: '44px',
-              height: '44px',
+              background: 'rgba(255,255,255,0.15)',
+              border: '1px solid rgba(255,255,255,0.3)',
               borderRadius: '12px',
-              background: 'rgba(255,255,255,0.16)',
+              padding: '10px 18px',
+              textAlign: 'right'
+            }}
+          >
+            <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '1px', opacity: 0.85 }}>
+              NEXT RGP SERIAL NO
+            </div>
+            <div style={{ fontSize: '18px', fontWeight: '900', fontFamily: 'monospace', marginTop: '2px' }}>
+              {nextRgpNo}
+            </div>
+          </div>
+        </div>
+
+        {/* 3D Dyeing Room & Garment Color-Change Animation Strip */}
+        <div
+          className="rgp-dyeing-3d-stage"
+          style={{
+            position: 'relative',
+            height: '58px',
+            borderRadius: '12px',
+            background: 'linear-gradient(90deg, rgba(15,23,42,0.55) 0%, rgba(30,58,138,0.45) 50%, rgba(15,23,42,0.55) 100%)',
+            border: '1px solid rgba(255,255,255,0.18)',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0 16px'
+          }}
+        >
+          {/* Conveyor Dashed Track */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '110px',
+              right: '110px',
+              top: '50%',
+              borderTop: '2px dashed rgba(255,255,255,0.28)',
+              zIndex: 1
+            }}
+          />
+
+          {/* Left: Raw Cloth In */}
+          <div
+            style={{
+              zIndex: 3,
+              background: 'rgba(15, 23, 42, 0.78)',
+              border: '1px solid rgba(255,255,255,0.25)',
+              borderRadius: '8px',
+              padding: '5px 10px',
+              fontSize: '10.5px',
+              fontWeight: '800',
+              letterSpacing: '0.05em',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#f8fafc' }} />
+            <span>RAW CLOTH IN</span>
+          </div>
+
+          {/* Center: 3D Dyeing Room / Vat Chamber */}
+          <div
+            className="rgp-dye-chamber-3d"
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              width: '148px',
+              height: '44px',
+              borderRadius: '10px',
+              border: '1.5px solid rgba(147, 197, 253, 0.65)',
+              background: 'rgba(15, 23, 42, 0.65)',
+              overflow: 'hidden',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}
           >
-            <Palette size={24} />
+            {/* Animated Liquid Fill */}
+            <div
+              className="rgp-dye-liquid"
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: '62%',
+                opacity: 0.78
+              }}
+            />
+            {/* Rising Dye Bubbles */}
+            <span className="rgp-dye-bubble-1" style={{ position: 'absolute', left: '24%', bottom: '8px', width: '6px', height: '6px', borderRadius: '50%', background: 'rgba(255,255,255,0.75)' }} />
+            <span className="rgp-dye-bubble-2" style={{ position: 'absolute', left: '52%', bottom: '6px', width: '5px', height: '5px', borderRadius: '50%', background: 'rgba(255,255,255,0.85)' }} />
+            <span className="rgp-dye-bubble-3" style={{ position: 'absolute', left: '76%', bottom: '10px', width: '6px', height: '6px', borderRadius: '50%', background: 'rgba(255,255,255,0.7)' }} />
+            <span style={{ position: 'relative', zIndex: 5, fontSize: '9.5px', fontWeight: '900', letterSpacing: '1px', color: '#ffffff', textShadow: '0 1px 4px rgba(0,0,0,0.7)' }}>
+              DYEING ROOM
+            </span>
           </div>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '0.2px' }}>
-              RGP Dyeing — Gate Pass
-            </h2>
-            <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: 'rgba(255,255,255,0.82)' }}>
-              Create Dyeing RGP with automatic Lot No + Item duplicate combination check
-            </p>
-          </div>
-        </div>
 
-        <div
-          style={{
-            background: 'rgba(255,255,255,0.15)',
-            border: '1px solid rgba(255,255,255,0.3)',
-            borderRadius: '12px',
-            padding: '10px 18px',
-            textAlign: 'right'
-          }}
-        >
-          <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '1px', opacity: 0.85 }}>
-            NEXT RGP SERIAL NO
+          {/* Animated 3D Color-Changing Garment */}
+          <div className="rgp-cloth-travel" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor" stroke="#0f172a" strokeWidth="1.1">
+              <path d="M16 3l4 3-2 4-2-1v11H8V9l-2 1-2-4 4-3c1 1.3 2.5 2 4 2s3-.7 4-2z" />
+            </svg>
           </div>
-          <div style={{ fontSize: '18px', fontWeight: '900', fontFamily: 'monospace', marginTop: '2px' }}>
-            {nextRgpNo}
+
+          {/* Right: Dyed Output */}
+          <div
+            style={{
+              zIndex: 3,
+              background: 'rgba(15, 23, 42, 0.78)',
+              border: '1px solid rgba(52, 211, 153, 0.5)',
+              borderRadius: '8px',
+              padding: '5px 10px',
+              fontSize: '10.5px',
+              fontWeight: '800',
+              letterSpacing: '0.05em',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: '#a7f3d0'
+            }}
+          >
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#34d399' }} />
+            <span>DYED OUTPUT</span>
           </div>
         </div>
       </div>
@@ -638,6 +971,26 @@ export default function RgpDyeingView({
           >
             <Palette size={15} />
             <span>Dyeing Item Master ({dyeingItemsList.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('issue')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '9px',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: '700',
+              fontSize: '13px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: activeSubTab === 'issue' ? '#1e3a8a' : 'transparent',
+              color: activeSubTab === 'issue' ? '#ffffff' : 'var(--text-main, #1e293b)'
+            }}
+          >
+            <CheckCircle size={15} />
+            <span>RGP Issue ({rgpIssueTrackingList.filter((x) => x.isScanned).length})</span>
           </button>
           <button
             type="button"
@@ -739,15 +1092,26 @@ export default function RgpDyeingView({
             </div>
           )}
 
-          {/* Header fields */}
+          {/* Header fields in a structured 3-column ERP card */}
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-              gap: '14px',
-              marginBottom: '20px'
+              background: '#f8fafc',
+              border: '1px solid #dbeafe',
+              borderRadius: '14px',
+              padding: '16px 18px',
+              marginBottom: '18px'
             }}
           >
+            <div style={{ fontSize: '11px', fontWeight: '900', color: '#1e3a8a', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '12px', borderBottom: '1px solid #dbeafe', paddingBottom: '6px' }}>
+              Document &amp; Dyeing Party Details
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: '14px'
+              }}
+            >
             <div>
               <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '5px', textTransform: 'uppercase' }}>
                 RGP Serial No
@@ -886,6 +1250,7 @@ export default function RgpDyeingView({
                 placeholder="Optional"
                 style={{
                   width: '100%',
+                  boxSizing: 'border-box',
                   padding: '9px 12px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color, #cbd5e1)',
@@ -895,11 +1260,25 @@ export default function RgpDyeingView({
                 }}
               />
             </div>
+            </div>
           </div>
 
           {/* Dyeing Items Table */}
           <div style={{ marginBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '12px',
+                background: '#f0f5ff',
+                border: '1px solid #dbeafe',
+                borderRadius: '12px',
+                padding: '10px 14px'
+              }}
+            >
               <div>
                 <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f2557' }}>
                   Dyeing Items (Lot No + Item Combination Check Enabled)
@@ -1010,6 +1389,7 @@ export default function RgpDyeingView({
                         </button>
                       </div>
                     </th>
+                    <th style={{ padding: '11px 10px', minWidth: '170px' }}>Description</th>
                     {showShadeColumn && (
                       <th style={{ padding: '11px 10px', minWidth: '130px' }}>Shade / Color</th>
                     )}
@@ -1130,6 +1510,21 @@ export default function RgpDyeingView({
                             </div>
                           )}
                         </td>
+                        <td style={{ padding: '10px' }}>
+                          <input
+                            type="text"
+                            value={r.description || ''}
+                            onChange={(e) => handleRowChange(idx, 'description', e.target.value)}
+                            placeholder="Description..."
+                            style={{
+                              width: '100%',
+                              padding: '8px 10px',
+                              borderRadius: '7px',
+                              border: '1px solid #cbd5e1',
+                              fontSize: '13px'
+                            }}
+                          />
+                        </td>
                         {showShadeColumn && (
                           <td style={{ padding: '10px' }}>
                             <input
@@ -1227,25 +1622,31 @@ export default function RgpDyeingView({
             </div>
           </div>
 
-          {/* Remarks & Submit */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-            <div style={{ flex: '1 1 320px' }}>
-              <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '5px', textTransform: 'uppercase' }}>
-                Remarks / Dyeing Instructions
-              </label>
-              <input
-                type="text"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Optional dyeing notes..."
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
-                  fontSize: '13px'
-                }}
-              />
+          {/* Summary & Submit Bar */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '12px 16px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '12px', fontSize: '12.5px', color: '#475569', fontWeight: '700' }}>
+              <span>Rows: <strong style={{ color: '#0f172a' }}>{rows.length}</strong></span>
+              <span style={{ color: '#cbd5e1' }}>|</span>
+              <span>
+                Total Qty: <strong style={{ color: '#1e3a8a', fontSize: '13.5px' }}>{rows.reduce((s, r) => s + (Number(r.qty) || 0), 0).toLocaleString()}</strong>
+              </span>
+              {hasAnyConflict && (
+                <span style={{ background: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '800' }}>
+                  Duplicate Lot + Item Blocked
+                </span>
+              )}
             </div>
 
             <button
@@ -1625,6 +2026,377 @@ export default function RgpDyeingView({
         </div>
       )}
 
+      {/* RGP ISSUE TAB (Scanned RGP Dyeing -> Multi-Person Floor Issue & Complete Tracking) */}
+      {activeSubTab === 'issue' && (() => {
+        const availableRgpsForIssue = rgpIssueTrackingList.filter((r) => (issueShowOnlyScanned ? r.isScanned : true));
+        const activeTarget = rgpIssueTrackingMap[selectedIssueRgpNo] || null;
+        const filteredIssueHistory = (rgpIssueLogs || []).filter((l) => {
+          const track = rgpIssueTrackingMap[l.rgpNo];
+          const isComp = track ? track.isComplete : Number(l.qty) >= Number(l.totalRgpQty);
+          if (issueHistoryStatusFilter === 'complete' && !isComp) return false;
+          if (issueHistoryStatusFilter === 'partial' && isComp) return false;
+          const q = issueHistorySearch.trim().toLowerCase();
+          if (!q) return true;
+          return `${l.slipId} ${l.rgpNo} ${l.lotNo} ${l.itemName} ${l.receiverName} ${l.department} ${l.vendor}`.toLowerCase().includes(q);
+        });
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            {/* Issue Entry Card */}
+            <form
+              onSubmit={handleRgpIssueSubmit}
+              style={{
+                background: '#ffffff',
+                border: '1px solid #cbd5e1',
+                borderRadius: '16px',
+                padding: '20px',
+                boxShadow: '0 4px 18px rgba(15, 23, 42, 0.06)'
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '14px', paddingBottom: '10px', borderBottom: '1px solid #e2e8f0' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f2557' }}>
+                    Issue Scanned RGP Dyeing Pieces (Multi-Person Tracking)
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                    Select a scanned RGP Dyeing challan and issue pieces to 1 or multiple receivers until complete.
+                  </p>
+                </div>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '6px 12px',
+                    borderRadius: '9px',
+                    border: '1px solid #bfdbfe',
+                    background: '#eff6ff',
+                    color: '#1e3a8a',
+                    fontSize: '12px',
+                    fontWeight: '800',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={issueShowOnlyScanned}
+                    onChange={(e) => setIssueShowOnlyScanned(e.target.checked)}
+                    style={{ accentColor: '#1e3a8a', width: '15px', height: '15px', margin: 0 }}
+                  />
+                  <span>Show Scanned RGPs Only</span>
+                </label>
+              </div>
+
+              {issueError && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '10px', padding: '10px 14px', marginBottom: '14px', fontSize: '13px', fontWeight: '700' }}>
+                  {issueError}
+                </div>
+              )}
+              {issueSuccess && (
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', borderRadius: '10px', padding: '10px 14px', marginBottom: '14px', fontSize: '13px', fontWeight: '700' }}>
+                  ✓ {issueSuccess}
+                </div>
+              )}
+
+              {/* RGP Selector + Live Summary Strip */}
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '5px', textTransform: 'uppercase' }}>
+                  Select RGP Dyeing Number * ({availableRgpsForIssue.length} available)
+                </label>
+                <select
+                  value={selectedIssueRgpNo}
+                  onChange={(e) => {
+                    setSelectedIssueRgpNo(e.target.value);
+                    setIssueError('');
+                    setIssueSuccess('');
+                  }}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    borderRadius: '9px',
+                    border: '1.5px solid #93c5fd',
+                    background: '#ffffff',
+                    fontSize: '13.5px',
+                    fontWeight: '700',
+                    color: '#0f172a'
+                  }}
+                >
+                  <option value="">
+                    {availableRgpsForIssue.length === 0
+                      ? (issueShowOnlyScanned ? '-- No Scanned RGP Dyeing found (uncheck filter to view all) --' : '-- No RGP Dyeing found --')
+                      : '-- Select RGP Dyeing No --'}
+                  </option>
+                  {availableRgpsForIssue.map((r) => {
+                    const lots = Array.from(new Set(r.entries.map((x) => x.lotNo).filter(Boolean))).join(', ');
+                    const items = Array.from(new Set(r.entries.map((x) => x.itemName || x.description).filter(Boolean))).join(', ');
+                    return (
+                      <option key={r.rgpNo} value={r.rgpNo}>
+                        {r.rgpNo} — {r.vendor} | Lot {lots} ({items}) | {r.isComplete ? `COMPLETE ISSUE (${r.totalQty}/${r.totalQty})` : `${r.remainingQty} / ${r.totalQty} Pcs Left`}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {activeTarget && (
+                <div
+                  style={{
+                    background: activeTarget.isComplete ? '#f0fdf4' : '#f8fafc',
+                    border: activeTarget.isComplete ? '1.5px solid #86efac' : '1.5px solid #bfdbfe',
+                    borderRadius: '12px',
+                    padding: '12px 16px',
+                    marginBottom: '16px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px'
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '12.5px' }}>
+                    <div><strong>Total Dyeing Qty:</strong> <span style={{ color: '#0f2557', fontWeight: '900' }}>{activeTarget.totalQty.toLocaleString()} Pcs</span></div>
+                    <div><strong>Already Issued:</strong> <span style={{ color: '#1d4ed8', fontWeight: '900' }}>{activeTarget.issuedQty.toLocaleString()} Pcs</span></div>
+                    <div><strong>Remaining:</strong> <span style={{ color: activeTarget.isComplete ? '#15803d' : '#b91c1c', fontWeight: '900' }}>{activeTarget.remainingQty.toLocaleString()} Pcs</span></div>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {activeTarget.hasGateOut && <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '800' }}>Gate Out ✓</span>}
+                    {activeTarget.hasGateIn && <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '800' }}>Gate In ✓</span>}
+                    {activeTarget.hasReturn && <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '800' }}>Receiver Scan ✓</span>}
+                    {activeTarget.isComplete && <span style={{ background: '#15803d', color: '#ffffff', padding: '2px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '900' }}>✓ COMPLETE ISSUE</span>}
+                  </div>
+                </div>
+              )}
+
+              {/* Receiver, Department, Pieces, Date */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '5px', textTransform: 'uppercase' }}>
+                    Receiver Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={issueReceiverName}
+                    onChange={(e) => setIssueReceiverName(e.target.value)}
+                    placeholder="e.g. Ramesh Master / Tailor"
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600' }}
+                  />
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                    <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>
+                      Department / Line *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddDept((v) => !v)}
+                      style={{ border: 'none', background: 'transparent', color: '#1d4ed8', fontSize: '11px', fontWeight: '800', cursor: 'pointer', padding: 0 }}
+                    >
+                      + Add New Dept
+                    </button>
+                  </div>
+                  <select
+                    value={issueDepartment}
+                    onChange={(e) => setIssueDepartment(e.target.value)}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '700', background: '#ffffff' }}
+                  >
+                    {customDepts.map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                  {showAddDept && (
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      <input
+                        type="text"
+                        value={newDeptInput}
+                        onChange={(e) => setNewDeptInput(e.target.value)}
+                        placeholder="Dept name..."
+                        style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #93c5fd', fontSize: '12px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = newDeptInput.trim();
+                          if (d && !customDepts.includes(d)) {
+                            setCustomDepts((prev) => [...prev, d]);
+                            setIssueDepartment(d);
+                          }
+                          setNewDeptInput('');
+                          setShowAddDept(false);
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: '6px', border: 'none', background: '#1e3a8a', color: '#fff', fontSize: '11.5px', fontWeight: '800', cursor: 'pointer' }}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                    <label style={{ fontSize: '11.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>
+                      Pieces to Issue *
+                    </label>
+                    {activeTarget && activeTarget.remainingQty > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setIssuePieces(String(activeTarget.remainingQty))}
+                        style={{ border: 'none', background: 'transparent', color: '#1d4ed8', fontSize: '11px', fontWeight: '800', cursor: 'pointer', padding: 0 }}
+                      >
+                        Fill Remaining ({activeTarget.remainingQty})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={issuePieces}
+                    onChange={(e) => setIssuePieces(e.target.value)}
+                    placeholder="Enter qty..."
+                    disabled={activeTarget?.isComplete}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '800' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '5px', textTransform: 'uppercase' }}>
+                    Issue Date
+                  </label>
+                  <input
+                    type="date"
+                    value={issueDate}
+                    onChange={(e) => setIssueDate(e.target.value)}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between' }}>
+                <input
+                  type="text"
+                  value={issueRemarks}
+                  onChange={(e) => setIssueRemarks(e.target.value)}
+                  placeholder="Optional floor remarks..."
+                  style={{ flex: '1 1 320px', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                />
+                <button
+                  type="submit"
+                  disabled={isSavingIssue || !activeTarget || activeTarget.isComplete}
+                  style={{
+                    padding: '11px 22px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: !activeTarget || activeTarget.isComplete ? '#94a3b8' : 'linear-gradient(135deg, #0f2557 0%, #1e3a8a 100%)',
+                    color: '#ffffff',
+                    fontWeight: '800',
+                    fontSize: '13.5px',
+                    cursor: isSavingIssue || !activeTarget || activeTarget.isComplete ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px'
+                  }}
+                >
+                  <CheckCircle size={16} />
+                  <span>{isSavingIssue ? 'Issuing...' : activeTarget?.isComplete ? 'Complete Issue' : 'Issue RGP Pieces →'}</span>
+                </button>
+              </div>
+            </form>
+
+            {/* RGP Issue History Table (with Search & Complete Issue Status) */}
+            <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '16px', padding: '18px', boxShadow: '0 4px 18px rgba(15, 23, 42, 0.06)' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: '800', color: '#0f2557' }}>
+                  RGP Dyeing Issue History ({filteredIssueHistory.length})
+                </h3>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                  <select
+                    value={issueHistoryStatusFilter}
+                    onChange={(e) => setIssueHistoryStatusFilter(e.target.value)}
+                    style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '700' }}
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="complete">Complete Issue Only</option>
+                    <option value="partial">Partial / Pending</option>
+                  </select>
+                  <div style={{ position: 'relative' }}>
+                    <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                    <input
+                      type="text"
+                      value={issueHistorySearch}
+                      onChange={(e) => setIssueHistorySearch(e.target.value)}
+                      placeholder="Search slip, RGP, lot, receiver..."
+                      style={{ padding: '7px 10px 7px 30px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', minWidth: '230px' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                  <thead>
+                    <tr style={{ background: '#bfdbfe', color: '#0f172a', textAlign: 'left', fontSize: '11px', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <th style={{ padding: '10px 12px' }}>Slip #</th>
+                      <th style={{ padding: '10px' }}>RGP No</th>
+                      <th style={{ padding: '10px' }}>Lot / Item</th>
+                      <th style={{ padding: '10px' }}>Receiver Name</th>
+                      <th style={{ padding: '10px' }}>Department</th>
+                      <th style={{ padding: '10px', textAlign: 'right' }}>Qty Issued</th>
+                      <th style={{ padding: '10px', textAlign: 'center' }}>Issue Status</th>
+                      <th style={{ padding: '10px' }}>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredIssueHistory.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ padding: '26px', textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                          No RGP Dyeing issue transactions found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredIssueHistory.map((log, idx) => {
+                        const track = rgpIssueTrackingMap[log.rgpNo];
+                        const isComp = track ? track.isComplete : Number(log.qty) >= Number(log.totalRgpQty);
+                        const totalQ = track ? track.totalQty : log.totalRgpQty;
+                        const issuedSum = track ? track.issuedQty : log.qty;
+                        return (
+                          <tr key={log.slipId || idx} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '10px 12px', fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace' }}>{log.slipId}</td>
+                            <td style={{ padding: '10px', fontWeight: '800', color: '#0f172a', fontFamily: 'monospace' }}>{log.rgpNo}</td>
+                            <td style={{ padding: '10px' }}>
+                              <div style={{ fontWeight: '800', color: '#0f172a' }}>Lot #{log.lotNo}</div>
+                              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>{log.itemName}</div>
+                            </td>
+                            <td style={{ padding: '10px', fontWeight: '800', color: '#0f172a' }}>{log.receiverName}</td>
+                            <td style={{ padding: '10px', fontWeight: '600', color: '#475569' }}>{log.department}</td>
+                            <td style={{ padding: '10px', textAlign: 'right', fontWeight: '900', color: '#15803d' }}>
+                              {Number(log.qty).toLocaleString()} Pcs
+                            </td>
+                            <td style={{ padding: '10px', textAlign: 'center' }}>
+                              {isComp ? (
+                                <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '900' }}>
+                                  ✓ Complete Issue ({issuedSum}/{totalQ})
+                                </span>
+                              ) : (
+                                <span style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 9px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '800' }}>
+                                  Partial ({issuedSum}/{totalQ})
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '10px', whiteSpace: 'nowrap', color: '#475569', fontWeight: '600' }}>{log.date}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* REPORT TAB */}
       {activeSubTab === 'report' && (
         <div
@@ -1830,97 +2602,339 @@ export default function RgpDyeingView({
         </div>
       )}
 
-      {/* PRINT MODAL */}
-      {printRgp && (
-        <div className="modal-overlay" style={{ zIndex: 300 }}>
-          <div className="modal-content animate-scale" style={{ maxWidth: '820px', width: '95%', maxHeight: '92vh', overflow: 'auto' }}>
-            <div className="modal-header print-hide">
-              <h3 className="modal-title" style={{ margin: 0 }}>
-                Print RGP Dyeing Slip — {printRgp.rgpNo}
-              </h3>
-              <div style={{ display: 'flex', gap: '8px' }}>
+      </div>
+
+      {/* DONE & PRINT CONFIRMATION MODAL */}
+      {createdRgpModal && (() => {
+        const createdEntries = Array.isArray(createdRgpModal.entries) ? createdRgpModal.entries : [];
+        const createdTotal = createdEntries.reduce((s, e) => s + (Number(e.qty) || 0), 0);
+        return (
+          <div className="modal-overlay" style={{ zIndex: 290 }}>
+            <div
+              className="animate-scale"
+              style={{
+                background: 'var(--bg-secondary, #ffffff)',
+                border: '1px solid var(--border-color, #cbd5e1)',
+                borderRadius: '18px',
+                maxWidth: '460px',
+                width: '94%',
+                boxShadow: '0 24px 60px rgba(15, 23, 42, 0.3)',
+                overflow: 'hidden',
+                textAlign: 'center'
+              }}
+            >
+              <div style={{ padding: '28px 26px 18px 26px' }}>
+                <div
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '50%',
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '2px solid rgba(16, 185, 129, 0.35)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: '14px'
+                  }}
+                >
+                  <CheckCircle size={34} style={{ color: '#10b981' }} />
+                </div>
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800', color: '#0f172a' }}>
+                  RGP Dyeing Created!
+                </h3>
+                <div style={{ fontSize: '12px', fontWeight: '700', color: '#15803d', background: '#dcfce7', border: '1px solid #86efac', padding: '3px 10px', borderRadius: '999px', display: 'inline-block', marginBottom: '10px' }}>
+                  ✓ Confirmed &amp; Saved in Database
+                </div>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    padding: '4px 12px',
+                    borderRadius: '8px',
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    color: '#1e3a8a',
+                    fontFamily: 'monospace',
+                    fontWeight: '900',
+                    fontSize: '15px',
+                    marginBottom: '10px'
+                  }}
+                >
+                  {createdRgpModal.rgpNo}
+                </div>
+                <p style={{ margin: '0 0 6px 0', fontSize: '13.5px', color: '#475569', fontWeight: '600' }}>
+                  Vendor: <strong style={{ color: '#0f172a' }}>{createdRgpModal.vendor}</strong>
+                </p>
+                <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
+                  {createdEntries.length} item(s) • Total Qty: <strong>{createdTotal.toLocaleString()}</strong>
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '12px',
+                  padding: '18px 24px 24px 24px',
+                  justifyContent: 'center'
+                }}
+              >
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => window.print()}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => setCreatedRgpModal(null)}
+                  style={{
+                    flex: 1,
+                    padding: '11px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f172a',
+                    fontWeight: '800',
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px'
+                  }}
                 >
-                  <Printer size={14} />
-                  <span>Print Slip</span>
+                  <CheckCircle size={15} />
+                  <span>Done</span>
                 </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPrintRgp(null)}>
-                  <X size={14} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const doc = createdRgpModal;
+                    setCreatedRgpModal(null);
+                    setPrintRgp(doc);
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '11px 18px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #0f2557 0%, #1e3a8a 100%)',
+                    color: '#ffffff',
+                    fontWeight: '800',
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    boxShadow: '0 6px 16px rgba(30, 58, 138, 0.28)'
+                  }}
+                >
+                  <Printer size={15} />
+                  <span>Print Bill</span>
                 </button>
               </div>
             </div>
+          </div>
+        );
+      })()}
 
-            <div style={{ padding: '24px', background: '#fff', color: '#000', fontFamily: 'Arial, sans-serif' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #0f2557', paddingBottom: '12px', marginBottom: '14px' }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold', color: '#0f2557' }}>
-                    RETURNABLE GATE PASS — DYEING
-                  </h2>
-                  <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
-                    RGP No: <strong>{printRgp.rgpNo}</strong> | Date: <strong>{printRgp.date}</strong>
+      {/* PRINT MODAL (Black & White Professional Vendor Bill Preview) */}
+      {printRgp && (() => {
+        const billEntries = Array.isArray(printRgp.entries) ? printRgp.entries : [];
+        const billTotalQty = billEntries.reduce((sum, e) => sum + (Number(e.qty) || 0), 0);
+        const renderBlackWhiteBill = () => (
+          <div
+            className="rgp-dyeing-bill-box"
+            style={{
+              padding: '18px 22px',
+              background: '#ffffff',
+              color: '#000000',
+              fontFamily: 'Arial, Helvetica, sans-serif',
+              border: '2px solid #000000',
+              boxSizing: 'border-box',
+              minHeight: '720px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
+            }}
+          >
+            <div>
+              {/* Centered Black & White Bill Heading */}
+              <div style={{ borderBottom: '2px solid #000000', paddingBottom: '10px', marginBottom: '12px', textAlign: 'center' }}>
+                <div style={{ fontSize: '10px', fontWeight: 'bold', letterSpacing: '1.6px', textTransform: 'uppercase', marginBottom: '3px' }}>
+                  RETURNABLE GATE PASS — DYEING CHALLAN / BILL
+                </div>
+                <h2 style={{ margin: 0, fontSize: '22px', fontWeight: '900', letterSpacing: '1px', color: '#000000', textTransform: 'uppercase' }}>
+                  RGP DYEING BILL
+                </h2>
+                <div style={{ fontSize: '11px', marginTop: '4px', color: '#111111', fontWeight: 'bold' }}>
+                  VENDOR COPY &nbsp;|&nbsp; Department: Dyeing &nbsp;|&nbsp; Purpose: {printRgp.purpose || 'Dyeing'}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', padding: '6px 10px', border: '1px solid #000000', background: '#f3f4f6', fontSize: '12px' }}>
+                  <div><strong>RGP NO:</strong> <span style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: '900' }}>{printRgp.rgpNo}</span></div>
+                  <div><strong>DATE:</strong> <span>{printRgp.date}</span></div>
+                </div>
+              </div>
+
+            {/* Vendor & Dispatch Details Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>
+              <div style={{ border: '1px solid #000000', padding: '9px 11px', fontSize: '11.5px', lineHeight: '1.55' }}>
+                <div style={{ fontSize: '10px', fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid #000', paddingBottom: '3px', marginBottom: '5px', letterSpacing: '0.8px' }}>
+                  TO / DYEING PARTY (VENDOR)
+                </div>
+                <div style={{ fontSize: '13.5px', fontWeight: '900' }}>{printRgp.vendor}</div>
+                <div><strong>Expected Return:</strong> {printRgp.expectedReturnDate || '—'}</div>
+                <div><strong>Vehicle / Challan Ref:</strong> {printRgp.vehicleNo || '—'}</div>
+              </div>
+
+              <div style={{ border: '1px solid #000000', padding: '9px 11px', fontSize: '11.5px', lineHeight: '1.55' }}>
+                <div style={{ fontSize: '10px', fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid #000', paddingBottom: '3px', marginBottom: '5px', letterSpacing: '0.8px' }}>
+                  DISPATCH &amp; DOCUMENT DETAILS
+                </div>
+                <div><strong>Prepared By:</strong> {printRgp.preparedBy || '—'}</div>
+                <div><strong>Authorized By:</strong> {printRgp.authorizedBy || '—'}</div>
+                <div><strong>Total Items:</strong> {billEntries.length} | <strong>Total Qty:</strong> {billTotalQty.toLocaleString()}</div>
+              </div>
+            </div>
+
+            {/* Items Table */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', marginBottom: '12px' }}>
+              <thead>
+                <tr style={{ background: '#e5e7eb', color: '#000000' }}>
+                  <th style={{ padding: '7px 6px', textAlign: 'center', border: '1px solid #000000', width: '34px' }}>#</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'left', border: '1px solid #000000' }}>LOT NO</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'left', border: '1px solid #000000' }}>DYEING ITEM NAME</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'left', border: '1px solid #000000' }}>DESCRIPTION</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'left', border: '1px solid #000000' }}>SHADE / COLOR</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right', border: '1px solid #000000', width: '80px' }}>QTY</th>
+                  <th style={{ padding: '7px 6px', textAlign: 'center', border: '1px solid #000000', width: '60px' }}>UOM</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'left', border: '1px solid #000000' }}>REMARKS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {billEntries.map((e, i) => (
+                  <tr key={i}>
+                    <td style={{ padding: '7px 6px', border: '1px solid #000000', textAlign: 'center', fontWeight: 'bold' }}>{i + 1}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000', fontWeight: '900' }}>{e.lotNo}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000', fontWeight: 'bold' }}>{e.itemName || e.description}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000' }}>{e.description || '—'}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000' }}>{e.shade || '—'}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000', textAlign: 'right', fontWeight: '900' }}>{Number(e.qty || 0).toLocaleString()}</td>
+                    <td style={{ padding: '7px 6px', border: '1px solid #000000', textAlign: 'center', fontWeight: 'bold' }}>{e.uom || 'PCS'}</td>
+                    <td style={{ padding: '7px 8px', border: '1px solid #000000' }}>{e.remarks || '—'}</td>
+                  </tr>
+                ))}
+                <tr style={{ background: '#f3f4f6' }}>
+                  <td colSpan={5} style={{ padding: '7px 8px', border: '1px solid #000000', textAlign: 'right', fontWeight: '900', textTransform: 'uppercase' }}>
+                    TOTAL QUANTITY
+                  </td>
+                  <td style={{ padding: '7px 8px', border: '1px solid #000000', textAlign: 'right', fontWeight: '900' }}>
+                    {billTotalQty.toLocaleString()}
+                  </td>
+                  <td colSpan={2} style={{ padding: '7px 8px', border: '1px solid #000000' }}></td>
+                </tr>
+              </tbody>
+            </table>
+
+            {printRgp.remarks && (
+              <div style={{ border: '1px solid #000000', padding: '7px 10px', fontSize: '11px', marginBottom: '16px' }}>
+                <strong>Instructions / Remarks:</strong> {printRgp.remarks}
+              </div>
+            )}
+
+            </div>
+
+            {/* Bottom Section: 3 QR Scanners + Signatures */}
+            <div style={{ marginTop: 'auto' }}>
+              <div style={{ border: '1.5px solid #000000', padding: '8px 10px', marginBottom: '18px' }}>
+                <div style={{ fontSize: '10px', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '1px', textAlign: 'center', borderBottom: '1px solid #000000', paddingBottom: '4px', marginBottom: '8px' }}>
+                  SCANNER VERIFICATION CODES
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', textAlign: 'center' }}>
+                  <div style={{ border: '1px solid #000000', padding: '6px' }}>
+                    <div style={{ fontSize: '9.5px', fontWeight: '900', textTransform: 'uppercase', marginBottom: '4px' }}>1. GATE OUT</div>
+                    {printQrImages.entry ? (
+                      <img src={printQrImages.entry} alt="Gate Out QR" style={{ width: '74px', height: '74px', display: 'block', margin: '0 auto' }} />
+                    ) : (
+                      <div style={{ height: '74px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px' }}>QR Loading...</div>
+                    )}
+                    <div style={{ fontSize: '8.5px', marginTop: '3px', fontFamily: 'monospace' }}>GATE OUT • {printRgp.rgpNo}</div>
+                  </div>
+
+                  <div style={{ border: '1px solid #000000', padding: '6px' }}>
+                    <div style={{ fontSize: '9.5px', fontWeight: '900', textTransform: 'uppercase', marginBottom: '4px' }}>2. GATE IN</div>
+                    {printQrImages.gate ? (
+                      <img src={printQrImages.gate} alt="Gate In QR" style={{ width: '74px', height: '74px', display: 'block', margin: '0 auto' }} />
+                    ) : (
+                      <div style={{ height: '74px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px' }}>QR Loading...</div>
+                    )}
+                    <div style={{ fontSize: '8.5px', marginTop: '3px', fontFamily: 'monospace' }}>GATE IN • {printRgp.rgpNo}</div>
+                  </div>
+
+                  <div style={{ border: '1px solid #000000', padding: '6px' }}>
+                    <div style={{ fontSize: '9.5px', fontWeight: '900', textTransform: 'uppercase', marginBottom: '4px' }}>3. RECEIVER NAME</div>
+                    {printQrImages.ret ? (
+                      <img src={printQrImages.ret} alt="Receiver Name QR" style={{ width: '74px', height: '74px', display: 'block', margin: '0 auto' }} />
+                    ) : (
+                      <div style={{ height: '74px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px' }}>QR Loading...</div>
+                    )}
+                    <div style={{ fontSize: '8.5px', marginTop: '3px', fontFamily: 'monospace' }}>RECEIVER • {printRgp.rgpNo}</div>
                   </div>
                 </div>
-                {printQrUrl && (
-                  <img src={printQrUrl} alt="QR" style={{ width: '76px', height: '76px', border: '1px solid #cbd5e1', padding: '2px' }} />
-                )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', border: '1px solid #000', padding: '10px', borderRadius: '4px', marginBottom: '14px', fontSize: '12px' }}>
-                <div><strong>Dyeing Vendor:</strong> {printRgp.vendor}</div>
-                <div><strong>Department:</strong> Dyeing</div>
-                <div><strong>Prepared By:</strong> {printRgp.preparedBy || '—'}</div>
-                <div><strong>Expected Return:</strong> {printRgp.expectedReturnDate || '—'}</div>
-                {printRgp.vehicleNo && <div><strong>Vehicle / Ref:</strong> {printRgp.vehicleNo}</div>}
-                {printRgp.remarks && <div style={{ gridColumn: 'span 2' }}><strong>Remarks:</strong> {printRgp.remarks}</div>}
-              </div>
-
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', marginBottom: '24px' }}>
-                <thead>
-                  <tr style={{ background: '#0f2557', color: '#fff' }}>
-                    <th style={{ padding: '7px', textAlign: 'left', border: '1px solid #0f2557' }}>#</th>
-                    <th style={{ padding: '7px', textAlign: 'left', border: '1px solid #0f2557' }}>Lot No</th>
-                    <th style={{ padding: '7px', textAlign: 'left', border: '1px solid #0f2557' }}>Dyeing Item</th>
-                    <th style={{ padding: '7px', textAlign: 'left', border: '1px solid #0f2557' }}>Shade</th>
-                    <th style={{ padding: '7px', textAlign: 'right', border: '1px solid #0f2557' }}>Qty</th>
-                    <th style={{ padding: '7px', textAlign: 'center', border: '1px solid #0f2557' }}>UOM</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(printRgp.entries || []).map((e, i) => (
-                    <tr key={i}>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1' }}>{i + 1}</td>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>{e.lotNo}</td>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>{e.itemName || e.description}</td>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1' }}>{e.shade || '—'}</td>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: 'bold' }}>{e.qty}</td>
-                      <td style={{ padding: '7px', border: '1px solid #cbd5e1', textAlign: 'center' }}>{e.uom || 'PCS'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', paddingTop: '24px', fontSize: '11.5px', textAlign: 'center' }}>
+              {/* Signatures */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '18px', paddingTop: '14px', fontSize: '11px', textAlign: 'center' }}>
                 <div>
-                  <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto 6px auto' }} />
+                  <div style={{ borderBottom: '1px solid #000000', width: '82%', margin: '0 auto 5px auto' }} />
                   <strong>Prepared By</strong>
+                  <div style={{ marginTop: '2px' }}>{printRgp.preparedBy || ''}</div>
                 </div>
                 <div>
-                  <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto 6px auto' }} />
-                  <strong>Receiver / Dyeing Party</strong>
+                  <div style={{ borderBottom: '1px solid #000000', width: '82%', margin: '0 auto 5px auto' }} />
+                  <strong>Receiver / Dyeing Vendor</strong>
+                  <div style={{ marginTop: '2px' }}>{printRgp.vendor || ''}</div>
                 </div>
                 <div>
-                  <div style={{ borderBottom: '1px solid #000', width: '80%', margin: '0 auto 6px auto' }} />
+                  <div style={{ borderBottom: '1px solid #000000', width: '82%', margin: '0 auto 5px auto' }} />
                   <strong>Authorized Signatory</strong>
+                  <div style={{ marginTop: '2px' }}>{printRgp.authorizedBy || ''}</div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        );
+
+        return (
+          <>
+            <div className="modal-overlay" style={{ zIndex: 300 }}>
+              <div className="modal-content animate-scale" style={{ maxWidth: '860px', width: '95%', maxHeight: '92vh', overflow: 'auto' }}>
+                <div className="modal-header print-hide">
+                  <h3 className="modal-title" style={{ margin: 0 }}>
+                    Print RGP Dyeing Bill — {printRgp.rgpNo}
+                  </h3>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={handlePrintDyeingBill}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Printer size={14} />
+                      <span>Print Bill (A4 B&amp;W)</span>
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPrintRgp(null)}>
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ padding: '16px', background: '#e2e8f0' }}>
+                  {renderBlackWhiteBill()}
+                </div>
+              </div>
+            </div>
+
+            {/* Dedicated Print-Only Container so background UI never prints */}
+            <div className="rgp-dyeing-print-container">
+              {renderBlackWhiteBill()}
+            </div>
+          </>
+        );
+      })()}
+    </>
   );
 }

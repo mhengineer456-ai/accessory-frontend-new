@@ -3364,11 +3364,55 @@ body.dark-theme .custom-dropdown-menu {
    ============================================================ */
 
 /* Hide preview layout from screen by default */
-.issue-preview-print-layout {
+.issue-preview-print-layout,
+.rgp-dyeing-print-container {
   display: none;
 }
 
 @media print {
+
+  /* ---- RGP Dyeing Black & White A4 Bill Print Mode ---- */
+  body.print-rgp-dyeing-mode .sidebar,
+  body.print-rgp-dyeing-mode .top-header,
+  body.print-rgp-dyeing-mode .modal-overlay,
+  body.print-rgp-dyeing-mode .rgp-dyeing-screen-only {
+    display: none !important;
+  }
+
+  body.print-rgp-dyeing-mode {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.print-rgp-dyeing-mode .main-content,
+  body.print-rgp-dyeing-mode .page-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  body.print-rgp-dyeing-mode .rgp-dyeing-print-container {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 8mm !important;
+    box-sizing: border-box !important;
+  }
+
+  body.print-rgp-dyeing-mode .rgp-dyeing-bill-box {
+    min-height: 279mm !important;
+    height: 279mm !important;
+    width: 100% !important;
+    padding: 16px 20px !important;
+    border: 2px solid #000000 !important;
+    box-sizing: border-box !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
 
   /* ---- Print Preview Mode: dual-copy issue slip ---- */
   body.print-issue-preview-mode .sidebar,
@@ -4791,4 +4835,105 @@ body.dark-theme .smart-select-add-btn {
     min-height: 48px !important;
     padding: 14px 16px !important;
   }
+}
+
+/* ── 3D RGP Dyeing Room & Color-Changing Garment Animation ─────────────────── */
+.rgp-dyeing-3d-stage {
+  perspective: 900px;
+}
+
+.rgp-dye-chamber-3d {
+  transform: rotateX(10deg);
+  transform-style: preserve-3d;
+  box-shadow:
+    inset 0 0 18px rgba(56, 189, 248, 0.35),
+    0 10px 24px rgba(2, 6, 23, 0.45);
+}
+
+@keyframes rgpClothMoveAndDye {
+  0% {
+    left: 6%;
+    transform: translateY(0px) rotateY(-14deg) scale(0.95);
+    color: #f8fafc;
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
+  }
+  28% {
+    left: 44%;
+    transform: translateY(3px) rotateY(0deg) scale(1.06);
+    color: #f8fafc;
+    filter: drop-shadow(0 6px 12px rgba(56, 189, 248, 0.6));
+  }
+  48% {
+    left: 47%;
+    transform: translateY(6px) rotateY(180deg) scale(1.08);
+    color: #38bdf8;
+    filter: drop-shadow(0 8px 16px rgba(56, 189, 248, 0.8));
+  }
+  65% {
+    left: 50%;
+    transform: translateY(2px) rotateY(360deg) scale(1.08);
+    color: #f43f5e;
+    filter: drop-shadow(0 8px 16px rgba(244, 63, 94, 0.8));
+  }
+  88% {
+    left: 84%;
+    transform: translateY(-2px) rotateY(372deg) scale(1);
+    color: #34d399;
+    filter: drop-shadow(0 6px 12px rgba(52, 211, 153, 0.7));
+  }
+  100% {
+    left: 86%;
+    transform: translateY(0px) rotateY(360deg) scale(0.96);
+    color: #fbbf24;
+    filter: drop-shadow(0 4px 8px rgba(251, 191, 36, 0.6));
+  }
+}
+
+@keyframes rgpDyeLiquidShift {
+  0%, 100% {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.45), rgba(37, 99, 235, 0.85));
+  }
+  33% {
+    background: linear-gradient(180deg, rgba(244, 63, 94, 0.45), rgba(190, 18, 60, 0.85));
+  }
+  66% {
+    background: linear-gradient(180deg, rgba(52, 211, 153, 0.45), rgba(5, 150, 105, 0.85));
+  }
+}
+
+@keyframes rgpDyeBubbleRise {
+  0% {
+    transform: translateY(10px) scale(0.6);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-16px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.rgp-cloth-travel {
+  position: absolute;
+  top: 50%;
+  margin-top: -18px;
+  animation: rgpClothMoveAndDye 5.5s ease-in-out infinite;
+  transform-style: preserve-3d;
+  z-index: 4;
+}
+
+.rgp-dye-liquid {
+  animation: rgpDyeLiquidShift 5.5s ease-in-out infinite;
+}
+
+.rgp-dye-bubble-1 {
+  animation: rgpDyeBubbleRise 1.9s ease-in infinite;
+}
+.rgp-dye-bubble-2 {
+  animation: rgpDyeBubbleRise 2.4s ease-in 0.7s infinite;
+}
+.rgp-dye-bubble-3 {
+  animation: rgpDyeBubbleRise 2.1s ease-in 1.2s infinite;
 }
