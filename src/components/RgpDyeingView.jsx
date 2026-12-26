@@ -190,12 +190,12 @@ export default function RgpDyeingView({
   const fetchRgpAndCutting = useCallback(async () => {
     setLoading(true);
     try {
-      const [rgpRes, chRes, scansRes, scanAppRes, settingsRes] = await Promise.all([
+      const [rgpRes, chRes, scansRes, scanAppRes, issuesRes] = await Promise.all([
         fetch(`${getBackendUrl()}/api/rgp`),
         fetch(`${getBackendUrl()}/api/cutting-headers`).catch(() => null),
         fetch(`${getBackendUrl()}/api/scans`).catch(() => null),
         fetch(`${getBackendUrl()}/api/scan-app`).catch(() => null),
-        fetch(`${getBackendUrl()}/api/settings`).catch(() => null)
+        fetch(`${getBackendUrl()}/api/rgp-dyeing-issues`).catch(() => null)
       ]);
       if (rgpRes && rgpRes.ok) {
         const data = await rgpRes.json();
@@ -213,17 +213,11 @@ export default function RgpDyeingView({
         const saData = await scanAppRes.json();
         if (Array.isArray(saData)) setScanAppList(saData);
       }
-      if (settingsRes && settingsRes.ok) {
-        const stData = await settingsRes.json();
-        const rawLogs = stData?.rgp_dyeing_issue_logs;
-        if (rawLogs) {
-          try {
-            const parsed = typeof rawLogs === 'string' ? JSON.parse(rawLogs) : rawLogs;
-            if (Array.isArray(parsed)) {
-              setRgpIssueLogs(parsed);
-              localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(parsed));
-            }
-          } catch (_) {}
+      if (issuesRes && issuesRes.ok) {
+        const issData = await issuesRes.json();
+        if (Array.isArray(issData)) {
+          setRgpIssueLogs(issData);
+          localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(issData));
         }
       }
     } catch (err) {
@@ -389,12 +383,12 @@ export default function RgpDyeingView({
     const updatedLogs = [newLog, ...rgpIssueLogs];
     setIsSavingIssue(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/settings/rgp_dyeing_issue_logs`, {
-        method: 'PUT',
+      const res = await fetch(`${getBackendUrl()}/api/rgp-dyeing-issues`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value: JSON.stringify(updatedLogs) })
+        body: JSON.stringify(newLog)
       });
-      if (!res.ok) throw new Error('Failed to save RGP issue record to database.');
+      if (!res.ok) throw new Error('Failed to save RGP issue record to rgp_dyeing_issue table.');
       setRgpIssueLogs(updatedLogs);
       try {
         localStorage.setItem('gpdms_rgp_dyeing_issue_logs', JSON.stringify(updatedLogs));
