@@ -68,18 +68,30 @@ const sanitizeItemCodesList = (list) => {
   return list;
 };
 
-export default function ItemCodeGeneratorView() {
+export default function ItemCodeGeneratorView({ currentUser }) {
   const [dbItemCodes, setDbItemCodes] = useState(() =>
     sanitizeItemCodesList(getLocalStorageItem('po_saved_item_codes', []))
   );
 
-  // Dynamic Categories State
-  const [customCategories, setCustomCategories] = useState(() =>
-    getLocalStorageItem('item_code_custom_categories', [])
-  );
-  const categories = useMemo(() => {
-    return Array.from(new Set([...DEFAULT_CATEGORIES, ...customCategories]));
-  }, [customCategories]);
+  // Unified Manageable Categories State (all categories stored in UPPERCASE, addable & removable)
+  const [customCategories, setCustomCategories] = useState(() => {
+    const v2 = getLocalStorageItem('item_code_categories_v2', null);
+    const sourceList = Array.isArray(v2)
+      ? v2
+      : ['TRIMS', 'TAGS', 'LABELS', ...(Array.isArray(getLocalStorageItem('item_code_custom_categories', [])) ? getLocalStorageItem('item_code_custom_categories', []) : [])];
+    const seen = new Set();
+    const upperDeduped = [];
+    sourceList.forEach(c => {
+      const clean = String(c || '').trim().toUpperCase();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        upperDeduped.push(clean);
+      }
+    });
+    setLocalStorageItem('item_code_categories_v2', upperDeduped);
+    return upperDeduped;
+  });
+  const categories = customCategories;
 
   // Dynamic UOMs State
   const [customUoms, setCustomUoms] = useState(() =>
@@ -131,6 +143,28 @@ export default function ItemCodeGeneratorView() {
   const [icUom, setIcUom] = useState('PCS');
   const [icRate, setIcRate] = useState('');
   const [icMtCode, setIcMtCode] = useState('');
+  const [icPhotoUrl, setIcPhotoUrl] = useState('');
+
+  const handleItemPhotoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 320;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setIcPhotoUrl(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
   const [icSearchQuery, setIcSearchQuery] = useState('');
   const [icCategoryFilter, setIcCategoryFilter] = useState('all');
   const [createdItemCodePopup, setCreatedItemCodePopup] = useState(null);
@@ -216,7 +250,7 @@ export default function ItemCodeGeneratorView() {
 
   // Handlers for Adding & Deleting Categories
   const handleAddCategory = (catToAdd = newCatInput) => {
-    const trimmed = (catToAdd || '').trim();
+    const trimmed = (catToAdd || '').trim().toUpperCase();
     if (!trimmed) return;
     const existing = categories.find(c => c.toLowerCase() === trimmed.toLowerCase());
     if (existing) {
@@ -235,7 +269,7 @@ export default function ItemCodeGeneratorView() {
     }
     const updated = [...customCategories, trimmed];
     setCustomCategories(updated);
-    setLocalStorageItem('item_code_custom_categories', updated);
+    setLocalStorageItem('item_code_categories_v2', updated);
     if (showEditModal) {
       setEditForm(prev => ({ ...prev, category: trimmed }));
     } else {
@@ -252,12 +286,12 @@ export default function ItemCodeGeneratorView() {
   const handleDeleteCategory = (catToDelete) => {
     const updated = customCategories.filter(c => c !== catToDelete);
     setCustomCategories(updated);
-    setLocalStorageItem('item_code_custom_categories', updated);
+    setLocalStorageItem('item_code_categories_v2', updated);
     if (icCategory === catToDelete) {
-      setIcCategory('Trims');
+      setIcCategory(updated[0] || '');
     }
     if (editForm.category === catToDelete) {
-      setEditForm(prev => ({ ...prev, category: 'Trims' }));
+      setEditForm(prev => ({ ...prev, category: updated[0] || '' }));
     }
   };
 
@@ -376,15 +410,22 @@ export default function ItemCodeGeneratorView() {
     }
 
     const generatedCode = generateUniqueItemCode();
+    const todayDate = new Date().toISOString().split('T')[0];
+    const creatorId = String(currentUser?.id || currentUser?.userId || currentUser?.email || '');
+    const creatorName = String(currentUser?.name || currentUser?.username || currentUser?.email || 'Admin');
     const newRecord = {
       item_code: generatedCode,
       item_name: icItemName.trim(),
       brand: icBrand.trim() || 'General',
       style: icStyle.trim() || 'N/A',
-      category: icCategory || 'Trims',
+      category: (icCategory || 'TRIMS').toUpperCase(),
       uom: icUom || 'PCS',
       rate: parseFloat(icRate) || 0,
       mt_code: icMtCode.trim(),
+      photo_url: icPhotoUrl || '',
+      created_by_id: creatorId,
+      created_by_name: creatorName,
+      created_date: todayDate,
       created_at: new Date().toISOString()
     };
 
@@ -420,6 +461,7 @@ export default function ItemCodeGeneratorView() {
     setIcStyle('');
     setIcRate('');
     setIcMtCode('');
+    setIcPhotoUrl('');
   };
 
   const handleDeleteItemCode = async (id, itemCode) => {
@@ -484,7 +526,7 @@ export default function ItemCodeGeneratorView() {
           setEditUsageData(data);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
     finally {
       setLoadingEditUsage(false);
     }
@@ -552,7 +594,7 @@ export default function ItemCodeGeneratorView() {
           setDeleteUsageData(data);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
     finally {
       setLoadingDeleteUsage(false);
     }
@@ -713,8 +755,8 @@ export default function ItemCodeGeneratorView() {
     return (mappingData.mappings || []).filter(m => {
       const matchesFilter =
         mappingFilter === 'all' ? true :
-        mappingFilter === 'mapped' ? m.isMapped :
-        !m.isMapped;
+          mappingFilter === 'mapped' ? m.isMapped :
+            !m.isMapped;
 
       let matchesQ = true;
       if (q) {
@@ -1342,7 +1384,7 @@ export default function ItemCodeGeneratorView() {
         </div>
 
         <form onSubmit={handleCreateItemCode}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(255px, 1fr))', gap: '16px', marginBottom: '20px', alignItems: 'start' }}>
             <div>
               <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
                 Item Name *
@@ -1372,20 +1414,6 @@ export default function ItemCodeGeneratorView() {
               />
             </div>
 
-            <div>
-              <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
-                Style No / Lot
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. SS26, ST-1004"
-                value={icStyle}
-                onChange={e => setIcStyle(e.target.value)}
-                style={{ width: '100%', borderRadius: '8px', height: '40px', padding: '0 12px' }}
-              />
-            </div>
-
             {/* Category Field with Dynamic Add Option */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -1396,11 +1424,12 @@ export default function ItemCodeGeneratorView() {
                   <button
                     type="button"
                     onClick={() => {
-                      setIsCustomCat(true);
-                      setCustomCatInput('');
+                      setIsCustomCat(false);
+                      setNewCatInput('');
+                      setShowAddCatDialog(true);
                     }}
-                    style={{ fontSize: '11px', background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', border: 'none', borderRadius: '4px', padding: '2px 8px', fontWeight: '800', cursor: 'pointer' }}
-                    title="Add new category inline"
+                    style={{ fontSize: '11px', background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', border: 'none', borderRadius: '4px', padding: '2px 8px', fontWeight: '800', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+                    title="Add or manage categories"
                   >
                     + Add
                   </button>
@@ -1435,8 +1464,10 @@ export default function ItemCodeGeneratorView() {
                       }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
+                        boxSizing: 'border-box',
                         height: '40px',
-                        padding: '0 12px',
+                        padding: '0 10px',
                         borderRadius: '8px',
                         border: '2px solid #ea580c',
                         background: '#fff7ed',
@@ -1502,10 +1533,9 @@ export default function ItemCodeGeneratorView() {
                   value={icCategory}
                   onChange={e => {
                     const val = e.target.value;
-                    if (val === '__custom__') {
-                      setIsCustomCat(true);
-                      setCustomCatInput('');
-                    } else if (val === '__manage__' || val === 'ADD_NEW') {
+                    if (val === '__custom__' || val === '__manage__' || val === 'ADD_NEW') {
+                      setIsCustomCat(false);
+                      setNewCatInput('');
                       setShowAddCatDialog(true);
                     } else {
                       setIcCategory(val);
@@ -1513,11 +1543,13 @@ export default function ItemCodeGeneratorView() {
                   }}
                   style={{ width: '100%', borderRadius: '8px', height: '40px', padding: '0 12px', backgroundColor: 'var(--bg-primary)' }}
                 >
+                  {categories.length === 0 && (
+                    <option value="">-- Click + Add to add Category --</option>
+                  )}
                   {categories.map((cat, cIdx) => (
                     <option key={cat} value={cat}>{cIdx + 1}. {cat}</option>
                   ))}
-                  <option value="__custom__" style={{ fontWeight: 'bold', color: '#ea580c' }}>✏️ + Add Manually (Custom Category)</option>
-                  <option value="__manage__" style={{ fontWeight: 'bold', color: '#4f46e5' }}>⚙️ Manage Categories ({customCategories.length})...</option>
+                  <option value="__custom__" style={{ fontWeight: 'bold', color: '#ea580c' }}>✏️ + Add / Manage Categories...</option>
                 </select>
               )}
             </div>
@@ -1525,17 +1557,17 @@ export default function ItemCodeGeneratorView() {
             {/* UOM Field with Dynamic Add Option */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label className="FormLabel" style={{ margin: 0, fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
+                <label className="FormLabel" style={{ margin: 0, fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
                   Unit of Measure (UOM) *
                 </label>
-                <div style={{ display: 'flex', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                   <button
                     type="button"
                     onClick={() => {
                       setIsCustomUom(true);
                       setCustomUomInput('');
                     }}
-                    style={{ fontSize: '11px', background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', border: 'none', borderRadius: '4px', padding: '2px 8px', fontWeight: '800', cursor: 'pointer' }}
+                    style={{ fontSize: '11px', background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', border: 'none', borderRadius: '4px', padding: '2px 8px', fontWeight: '800', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
                     title="Add new Unit of Measure inline"
                   >
                     + Add
@@ -1571,8 +1603,10 @@ export default function ItemCodeGeneratorView() {
                       }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
+                        boxSizing: 'border-box',
                         height: '40px',
-                        padding: '0 12px',
+                        padding: '0 10px',
                         borderRadius: '8px',
                         border: '2px solid #ea580c',
                         background: '#fff7ed',
@@ -1660,20 +1694,6 @@ export default function ItemCodeGeneratorView() {
 
             <div>
               <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
-                Warehouse MT Code (Optional)
-              </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. MT1072"
-                value={icMtCode}
-                onChange={e => setIcMtCode(e.target.value)}
-                style={{ width: '100%', borderRadius: '8px', height: '40px', padding: '0 12px', fontFamily: 'monospace' }}
-              />
-            </div>
-
-            <div>
-              <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
                 Estimated Rate (₹)
               </label>
               <input
@@ -1687,9 +1707,43 @@ export default function ItemCodeGeneratorView() {
                 style={{ width: '100%', borderRadius: '8px', height: '40px', padding: '0 12px' }}
               />
             </div>
+
+            <div>
+              <label className="FormLabel" style={{ display: 'block', marginBottom: '6px', fontWeight: '700', fontSize: '12.5px', color: 'var(--text-main)' }}>
+                Item Photo (Optional)
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleItemPhotoChange}
+                  className="form-input"
+                  style={{ width: '100%', borderRadius: '8px', height: '40px', padding: '6px 10px', fontSize: '12px' }}
+                />
+                {icPhotoUrl && (
+                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                    <img src={icPhotoUrl} alt="Preview" style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--border-color)' }} />
+                    <button
+                      type="button"
+                      onClick={() => setIcPhotoUrl('')}
+                      title="Remove photo"
+                      style={{ position: 'absolute', top: '-5px', right: '-5px', width: '16px', height: '16px', borderRadius: '50%', border: 'none', background: '#dc2626', color: '#fff', fontSize: '10px', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
+              Created By: <strong style={{ color: 'var(--text-main)' }}>{currentUser?.name || currentUser?.username || 'Admin'}</strong>
+              {(currentUser?.id || currentUser?.email) ? ` (ID: ${currentUser?.id || currentUser?.email})` : ''}
+              {' • '}
+              Date: <strong style={{ color: 'var(--text-main)' }}>{new Date().toISOString().split('T')[0]}</strong>
+            </div>
             <button
               type="submit"
               className="btn btn-primary"
@@ -1749,20 +1803,22 @@ export default function ItemCodeGeneratorView() {
             <thead>
               <tr style={{ background: 'var(--bg-secondary)', borderBottom: '1.5px solid var(--border-color)', color: 'var(--text-main)', textAlign: 'left', fontWeight: '700' }}>
                 <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }}>#</th>
-                <th style={{ padding: '12px 10px', width: '130px' }}>Item Code</th>
+                <th style={{ padding: '12px 10px', width: '60px', textAlign: 'center' }}>Photo</th>
+                <th style={{ padding: '12px 10px', width: '120px' }}>Item Code</th>
                 <th style={{ padding: '12px 10px' }}>Item Name</th>
-                <th style={{ padding: '12px 10px', width: '130px' }}>Brand</th>
-                <th style={{ padding: '12px 10px', width: '120px' }}>Style / Lot</th>
-                <th style={{ padding: '12px 10px', width: '120px' }}>Category</th>
-                <th style={{ padding: '12px 10px', width: '70px', textAlign: 'center' }}>UOM</th>
-                <th style={{ padding: '12px 10px', width: '90px', textAlign: 'right' }}>Rate (₹)</th>
-                <th style={{ padding: '12px 10px', width: '160px', textAlign: 'center' }}>Actions</th>
+                <th style={{ padding: '12px 10px', width: '120px' }}>Brand</th>
+                <th style={{ padding: '12px 10px', width: '110px' }}>Style / Lot</th>
+                <th style={{ padding: '12px 10px', width: '110px' }}>Category</th>
+                <th style={{ padding: '12px 10px', width: '65px', textAlign: 'center' }}>UOM</th>
+                <th style={{ padding: '12px 10px', width: '85px', textAlign: 'right' }}>Rate (₹)</th>
+                <th style={{ padding: '12px 10px', width: '145px' }}>Created By / Date</th>
+                <th style={{ padding: '12px 10px', width: '150px', textAlign: 'center' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredItemCodes.length === 0 ? (
                 <tr>
-                  <td colSpan="9" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan="11" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <div style={{ fontWeight: '700', fontSize: '13px', color: 'var(--text-main)', marginBottom: '4px' }}>No Item Codes registered</div>
                     <div style={{ fontSize: '12px' }}>Use the form above to add new item codes or click "MT Code Mapping & Settings" to import!</div>
                   </td>
@@ -1771,6 +1827,13 @@ export default function ItemCodeGeneratorView() {
                 filteredItemCodes.map((ic, idx) => (
                   <tr key={ic.id || idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
                     <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>{idx + 1}</td>
+                    <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                      {ic.photo_url ? (
+                        <img src={ic.photo_url} alt={ic.item_name} style={{ width: '32px', height: '32px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' }} />
+                      ) : (
+                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>—</span>
+                      )}
+                    </td>
                     <td style={{ padding: '12px 10px' }}>
                       <span style={{ background: 'var(--accent-light, #e0e7ff)', color: 'var(--accent-color, #4f46e5)', padding: '3px 8px', borderRadius: '6px', fontWeight: '800', fontSize: '12px', fontFamily: 'monospace' }}>
                         {ic.item_code}
@@ -1786,6 +1849,15 @@ export default function ItemCodeGeneratorView() {
                     </td>
                     <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>{ic.uom || 'PCS'}</td>
                     <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>₹{fmtMoney(ic.rate || 0)}</td>
+                    <td style={{ padding: '12px 10px', fontSize: '11.5px' }}>
+                      <div style={{ fontWeight: '700', color: 'var(--text-main)' }}>
+                        {ic.created_by_name || '—'}
+                        {ic.created_by_id ? <span style={{ color: 'var(--text-muted)', fontWeight: '600' }}> (#{ic.created_by_id})</span> : ''}
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        {ic.created_date || (ic.created_at ? String(ic.created_at).slice(0, 10) : '—')}
+                      </div>
+                    </td>
                     <td style={{ padding: '12px 10px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
                         <button
@@ -2617,7 +2689,7 @@ export default function ItemCodeGeneratorView() {
                   className="form-input"
                   placeholder="e.g. Buttons, Fusing, Polybags..."
                   value={newCatInput}
-                  onChange={e => setNewCatInput(e.target.value)}
+                  onChange={e => setNewCatInput(e.target.value.toUpperCase())}
                   onKeyDown={e => { if (e.key === 'Enter') handleAddCategory(); }}
                   style={{ flex: 1, borderRadius: '8px', padding: '8px 12px' }}
                   autoFocus
@@ -2627,56 +2699,71 @@ export default function ItemCodeGeneratorView() {
                   className="btn btn-primary"
                   onClick={() => handleAddCategory()}
                   disabled={!newCatInput.trim()}
-                  style={{ borderRadius: '8px', fontWeight: '700', padding: '0 16px' }}
+                  style={{ borderRadius: '8px', fontWeight: '700', padding: '0 16px', whiteSpace: 'nowrap' }}
                 >
-                  Add
+                  Add &amp; Select
                 </button>
               </div>
 
               <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
                 <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block', marginBottom: '8px', letterSpacing: '0.04em' }}>
-                  Available Categories ({categories.length})
+                  Available Categories ({categories.length}) — Click to select or × to remove
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '160px', overflowY: 'auto', paddingRight: '4px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '180px', overflowY: 'auto', paddingRight: '4px' }}>
                   {categories.map(cat => {
-                    const isCustom = customCategories.includes(cat) && !DEFAULT_CATEGORIES.includes(cat);
+                    const isSelected = (showEditModal ? editForm.category : icCategory) === cat;
                     return (
                       <span
                         key={cat}
                         style={{
-                          fontSize: '11.5px',
-                          padding: '4px 10px',
+                          fontSize: '12px',
+                          padding: '5px 10px',
                           borderRadius: '16px',
-                          background: 'var(--bg-secondary)',
-                          border: '1px solid var(--border-color)',
-                          color: 'var(--text-main)',
+                          background: isSelected ? '#eff6ff' : 'var(--bg-secondary)',
+                          border: isSelected ? '1.5px solid #1e3a8a' : '1px solid var(--border-color)',
+                          color: isSelected ? '#1e3a8a' : 'var(--text-main)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          fontWeight: '600'
+                          fontWeight: isSelected ? '800' : '600'
                         }}
                       >
-                        {cat}
-                        {isCustom && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCategory(cat)}
-                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, display: 'flex' }}
-                            title={`Remove custom category ${cat}`}
-                          >
-                            <X size={12} />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (showEditModal) {
+                              setEditForm(prev => ({ ...prev, category: cat }));
+                            } else {
+                              setIcCategory(cat);
+                            }
+                            setShowAddCatDialog(false);
+                          }}
+                          style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, fontWeight: 'inherit', fontSize: 'inherit' }}
+                          title={`Select ${cat}`}
+                        >
+                          {cat}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(cat)}
+                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, display: 'flex' }}
+                          title={`Remove category ${cat}`}
+                        >
+                          <X size={13} />
+                        </button>
                       </span>
                     );
                   })}
+                  {categories.length === 0 && (
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No categories yet. Add your first category above.</span>
+                  )}
                 </div>
               </div>
             </div>
 
             <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button className="btn btn-secondary" onClick={() => setShowAddCatDialog(false)} style={{ borderRadius: '8px' }}>
-                Close
+              <button className="btn btn-primary" onClick={() => setShowAddCatDialog(false)} style={{ borderRadius: '8px', fontWeight: '700' }}>
+                Confirm &amp; Close
               </button>
             </div>
           </div>

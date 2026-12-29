@@ -5,7 +5,7 @@ import useDebounce from '../utils/useDebounce';
 import {
   Package, Save, RefreshCw, Download, Search, Filter,
   MapPin, User, ChevronDown, ChevronRight, CheckCircle2,
-  AlertTriangle, X, Printer, Menu, Edit3, Layers, FileText,
+  AlertTriangle, X, XCircle, Clock, Tag, Printer, Menu, Edit3, Layers, FileText,
   Camera, Upload, Image as ImageIcon, Eye, Plus, Check
 } from 'lucide-react';
 import SearchableLocationSelect from './SearchableLocationSelect';
@@ -28,6 +28,8 @@ const parseMTNum = (code) => {
 };
 
 export default function ManuallyWeightCapture({ racks = [], currentUser = null, onNavigate }) {
+  const isAccountPanel = ['account', 'accounts', 'accountant', 'account panel'].includes((currentUser?.role || '').toLowerCase());
+  const [confirmingId, setConfirmingId] = useState(null);
   const [captures, setCaptures] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
@@ -447,7 +449,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
 
     const fetchCaptures = async () => {
       try {
-        const r = await fetch(`${getBackendUrl()}/api/weight-capture`);
+        const r = await fetch(`${getBackendUrl()}/api/weight-capture?summary=true`);
         const res = await r.json();
         if (res.success && res.data && Array.isArray(res.data)) {
           const map = new Map();
@@ -475,9 +477,10 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                 location: item.storeLocation || 'Main Store',
                 operator: item.storeIncharge || 'Pooja',
                 imageUrl: item.imageUrl || '',
-                entryMode: (item.entryMode === 'Manual' || item.entryMode === 'Manually' || item.status === 'Manual' || item.status === 'Manually') ? 'Manually' : 'Weight Machine',
-                status: (item.entryMode === 'Manual' || item.entryMode === 'Manually' || item.status === 'Manual' || item.status === 'Manually') ? 'Manually' : 'Weight Machine',
-                approvalStatus: item.approvalStatus || 'Approved'
+                entryMode: (item.entryMode === 'Manual' || item.entryMode === 'Manually' || item.status === 'Manual' || item.status === 'Manually' || item.status === 'Pending Store') ? 'Manually' : 'Weight Machine',
+                status: item.status === 'Pending Store' ? 'Pending Store' : ((item.entryMode === 'Manual' || item.entryMode === 'Manually' || item.status === 'Manual' || item.status === 'Manually') ? 'Manually' : 'Weight Machine'),
+                approvalStatus: item.approvalStatus || 'Approved',
+                approvedBy: item.approvedBy || ''
               });
             }
           });
@@ -676,6 +679,9 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
       const finalLocation = getCombinedLocationSummary();
 
       const tempId = `tmp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+      const entryApprovalStatus = isAccountPanel ? 'Pending Store' : 'Approved';
+      const entryStatus = isAccountPanel ? 'Pending Store' : 'Manually';
+
       const newEntry = {
         id: tempId,
         _tempId: tempId,
@@ -697,7 +703,8 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
         operator: form.storeIncharge || currentUser?.name || 'Operator',
         imageUrl: form.imageUrl || '',
         entryMode: 'Manually',
-        status: 'Manually',
+        status: entryStatus,
+        approvalStatus: entryApprovalStatus,
       };
 
       setCaptures(prev => [newEntry, ...prev.filter(c => c.id !== tempId)]);
@@ -706,32 +713,36 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
 
       setForm(p => ({ ...p, pieces: '', packets: '1', imageUrl: '', remarks: '' }));
 
-      showToast(`✅ Manual Material Inward Saved: ${totalPieces.toLocaleString()} ${form.unit}`);
+      if (isAccountPanel) {
+        showToast(`⏳ Submitted to Store for Receipt Confirmation: ${totalPieces.toLocaleString()} ${form.unit} (Stock will update after Store confirms)`);
+      } else {
+        showToast(`✅ Manual Material Inward Saved: ${totalPieces.toLocaleString()} ${form.unit}`);
 
-      // Setup print dialog with saved data
-      setPrintTargetData({
-        materialName: form.materialName,
-        materialCode: form.materialCode,
-        brand: form.brand || '',
-        rate: form.rate || form.price || 0,
-        price: form.rate || form.price || 0,
-        category: form.category || 'ACCESSORY',
-        supplier: form.supplier || 'Vendor',
-        poNumber: form.poNumber || 'N/A',
-        invoiceNo: form.invoiceNo || 'N/A',
-        pieces: totalPieces,
-        unit: form.unit || 'Pcs',
-        totalPackets: totalPackets,
-        barcodeId: barcodeId,
-        location: finalLocation,
-        storeIncharge: form.storeIncharge || currentUser?.name || 'Operator',
-        date: now.toLocaleDateString('en-GB')
-      });
-      setStickerCountToPrint(totalPackets || 1);
-      setPrintProgressText('');
-      setPrintModalOpen(true);
+        // Setup print dialog with saved data
+        setPrintTargetData({
+          materialName: form.materialName,
+          materialCode: form.materialCode,
+          brand: form.brand || '',
+          rate: form.rate || form.price || 0,
+          price: form.rate || form.price || 0,
+          category: form.category || 'ACCESSORY',
+          supplier: form.supplier || 'Vendor',
+          poNumber: form.poNumber || 'N/A',
+          invoiceNo: form.invoiceNo || 'N/A',
+          pieces: totalPieces,
+          unit: form.unit || 'Pcs',
+          totalPackets: totalPackets,
+          barcodeId: barcodeId,
+          location: finalLocation,
+          storeIncharge: form.storeIncharge || currentUser?.name || 'Operator',
+          date: now.toLocaleDateString('en-GB')
+        });
+        setStickerCountToPrint(totalPackets || 1);
+        setPrintProgressText('');
+        setPrintModalOpen(true);
+      }
 
-      // Save entry into weight_capture log (automatically updates stock and writes to item_code_ledger)
+      // Save entry into weight_capture log (syncs to stock only when approved)
       fetch(`${getBackendUrl()}/api/weight-capture`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -760,8 +771,8 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
           packets: totalPackets,
           barcodeId: barcodeId,
           entryMode: 'Manually',
-          status: 'Manually',
-          approvalStatus: 'Approved',
+          status: entryStatus,
+          approvalStatus: entryApprovalStatus,
           remarks: form.remarks,
         })
       })
@@ -2477,10 +2488,345 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
               transition: 'all 0.2s ease'
             }}
           >
-            <CheckCircle2 size={19} /> Save & Print Material Add
+            <CheckCircle2 size={19} /> {isAccountPanel ? 'Submit to Store for Receipt Confirmation' : 'Save & Print Material Add'}
           </button>
         </div>
       </div>
+
+      {/* ── PENDING STORE RECEIPT CONFIRMATION (ACCOUNT PANEL -> STORE PANEL) ── */}
+      {(() => {
+        const pendingStoreCaptures = captures.filter(c => c.approvalStatus === 'Pending Store');
+        if (pendingStoreCaptures.length === 0) return null;
+
+        const handleConfirmStoreReceipt = async (row) => {
+          if (!row?.id || String(row.id).startsWith('WC-')) {
+            showToast('Please wait a moment for the record to finish saving to database.', 'warning');
+            return;
+          }
+          setConfirmingId(row.id);
+          try {
+            const res = await fetch(`${getBackendUrl()}/api/inward/approve`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: row.id,
+                approvedBy: currentUser?.name || 'Store',
+                note: 'Confirmed Received in Store'
+              })
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+              setCaptures(prev => prev.map(item =>
+                item.id === row.id
+                  ? { ...item, approvalStatus: 'Approved', status: 'Manually', approvedBy: currentUser?.name || 'Store' }
+                  : item
+              ));
+              showToast(`✅ Confirmed Received in Store! ${Number(row.pieces || 0).toLocaleString()} ${row.unit || 'Pcs'} added to stock.`);
+            } else {
+              showToast(data.error || 'Failed to confirm receipt in store.', 'error');
+            }
+          } catch (err) {
+            showToast('Network error while confirming store receipt.', 'error');
+          } finally {
+            setConfirmingId(null);
+          }
+        };
+
+        const handleRejectStoreReceipt = async (row) => {
+          if (!row?.id || String(row.id).startsWith('WC-')) return;
+          const reason = window.prompt(`Enter rejection reason for ${row.material} (${row.pieces} ${row.unit || 'Pcs'}):`, 'Not received in store');
+          if (reason === null) return;
+          setConfirmingId(row.id);
+          try {
+            const res = await fetch(`${getBackendUrl()}/api/inward/reject`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: row.id,
+                rejectedBy: currentUser?.name || 'Store',
+                reason: reason.trim() || 'Not received in store'
+              })
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+              setCaptures(prev => prev.map(item =>
+                item.id === row.id
+                  ? { ...item, approvalStatus: 'Rejected', status: 'Rejected', approvedBy: currentUser?.name || 'Store' }
+                  : item
+              ));
+              showToast(`✖ Marked as Rejected (Not added to stock).`, 'warning');
+            } else {
+              showToast(data.error || 'Failed to reject entry.', 'error');
+            }
+          } catch (err) {
+            showToast('Network error while rejecting entry.', 'error');
+          } finally {
+            setConfirmingId(null);
+          }
+        };
+
+        const totalPendingQty = pendingStoreCaptures.reduce((sum, r) => sum + (Number(r.pieces) || 0), 0);
+
+        return (
+          <div
+            className="panel"
+            style={{
+              padding: 0,
+              borderRadius: '14px',
+              border: '1.5px solid #cbd5e1',
+              background: '#ffffff',
+              marginBottom: '22px',
+              boxShadow: '0 10px 28px rgba(15, 23, 42, 0.08)',
+              overflow: 'hidden',
+              fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif"
+            }}
+          >
+            {/* Header Bar */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+                padding: '16px 22px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+                color: '#ffffff'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '10px',
+                    background: 'rgba(255, 255, 255, 0.14)',
+                    border: '1px solid rgba(255, 255, 255, 0.22)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fbbf24'
+                  }}
+                >
+                  <Clock size={20} />
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '15.5px', fontWeight: '800', color: '#ffffff', margin: 0, letterSpacing: '-0.01em' }}>
+                      Pending Store Receipt Confirmation
+                    </h3>
+                    <span
+                      style={{
+                        padding: '2px 10px',
+                        borderRadius: '999px',
+                        background: '#f59e0b',
+                        color: '#0f172a',
+                        fontSize: '11px',
+                        fontWeight: '800'
+                      }}
+                    >
+                      {pendingStoreCaptures.length} Pending
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '12px', color: '#cbd5e1', fontWeight: '500', margin: '3px 0 0 0' }}>
+                    {isAccountPanel
+                      ? 'Submitted from Account Panel — inventory stock updates once Store confirms receipt.'
+                      : 'Submitted by Account Panel — verify physical receipt and confirm to add stock into Store.'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  border: '1px solid rgba(255, 255, 255, 0.18)',
+                  padding: '8px 14px',
+                  borderRadius: '10px'
+                }}
+              >
+                <Package size={16} style={{ color: '#93c5fd' }} />
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '10px', fontWeight: '700', color: '#bfdbfe', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    Pending Qty
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: '800', color: '#ffffff' }}>
+                    {totalPendingQty.toLocaleString('en-IN')} Units
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Table */}
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                <thead>
+                  <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0', color: '#475569', textAlign: 'left', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    <th style={{ padding: '12px 16px' }}>Date / Time</th>
+                    <th style={{ padding: '12px 16px' }}>Item Code &amp; Material</th>
+                    <th style={{ padding: '12px 16px' }}>Quantity</th>
+                    <th style={{ padding: '12px 16px' }}>PO / Bill Ref</th>
+                    <th style={{ padding: '12px 16px' }}>Store Location</th>
+                    <th style={{ padding: '12px 16px' }}>Entered By</th>
+                    <th style={{ padding: '12px 16px', textAlign: 'right' }}>Store Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingStoreCaptures.map((row, idx) => {
+                    const operatorName = row.operator || 'Account';
+                    const operatorInitial = operatorName.trim().charAt(0).toUpperCase() || 'A';
+                    return (
+                      <tr
+                        key={`pending-${row.id}`}
+                        style={{
+                          borderBottom: idx === pendingStoreCaptures.length - 1 ? 'none' : '1px solid #f1f5f9',
+                          background: idx % 2 === 0 ? '#ffffff' : '#fafcff'
+                        }}
+                      >
+                        <td style={{ padding: '13px 16px', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12.5px' }}>{row.date}</div>
+                          <div style={{ fontSize: '11px', color: '#64748b', fontFamily: 'monospace', marginTop: '2px' }}>{row.time}</div>
+                        </td>
+
+                        <td style={{ padding: '13px 16px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            {row.imageUrl ? (
+                              <img
+                                src={row.imageUrl}
+                                alt={row.material}
+                                style={{ width: '36px', height: '36px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #cbd5e1', flexShrink: 0 }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: '36px',
+                                  height: '36px',
+                                  borderRadius: '8px',
+                                  background: '#eff6ff',
+                                  border: '1px solid #bfdbfe',
+                                  color: '#1d4ed8',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <Tag size={15} />
+                              </div>
+                            )}
+                            <div>
+                              <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '13px' }}>{row.material}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', flexWrap: 'wrap' }}>
+                                <span style={{ padding: '1px 7px', borderRadius: '5px', background: '#eff6ff', color: '#1d4ed8', fontWeight: '800', fontSize: '10.5px', fontFamily: 'monospace', border: '1px solid #dbeafe' }}>
+                                  {row.itemCode || row.materialCode}
+                                </span>
+                                {row.category && (
+                                  <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>{row.category}</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td style={{ padding: '13px 16px', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '7px', background: '#ecfeff', color: '#0369a1', fontWeight: '800', fontSize: '12.5px', border: '1px solid #bae6fd' }}>
+                            {Number(row.pieces || 0).toLocaleString('en-IN')} {row.unit || 'Pcs'}
+                          </span>
+                          {parseInt(row.packets, 10) > 1 && (
+                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', marginTop: '3px' }}>
+                              {row.packets} Packets
+                            </div>
+                          )}
+                        </td>
+
+                        <td style={{ padding: '13px 16px', fontSize: '11.5px', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                            <span style={{ color: '#334155' }}><strong style={{ color: '#64748b' }}>PO:</strong> {row.po || 'N/A'}</span>
+                            <span style={{ color: '#334155' }}><strong style={{ color: '#64748b' }}>Bill:</strong> {row.invoiceNo || 'N/A'}</span>
+                          </div>
+                        </td>
+
+                        <td style={{ padding: '13px 16px', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '7px', background: '#f1f5f9', color: '#0f172a', fontWeight: '700', fontSize: '11.5px', border: '1px solid #e2e8f0' }}>
+                            <MapPin size={13} style={{ color: '#2563eb' }} /> {row.location || 'Main Store'}
+                          </span>
+                        </td>
+
+                        <td style={{ padding: '13px 16px', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#1e3a8a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '11.5px' }}>
+                              {operatorInitial}
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12px' }}>{operatorName}</div>
+                              <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>Account Panel</div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td style={{ padding: '13px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {isAccountPanel ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '999px', background: '#fffbeb', color: '#b45309', fontWeight: '800', fontSize: '11.5px', border: '1px solid #fde68a' }}>
+                              <Clock size={13} /> Awaiting Store Confirmation
+                            </span>
+                          ) : (
+                            <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                disabled={confirmingId === row.id}
+                                onClick={() => handleConfirmStoreReceipt(row)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  padding: '8px 14px',
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+                                  color: '#ffffff',
+                                  fontWeight: '800',
+                                  fontSize: '12px',
+                                  boxShadow: '0 4px 12px rgba(16, 185, 129, 0.25)',
+                                  cursor: confirmingId === row.id ? 'wait' : 'pointer'
+                                }}
+                              >
+                                <CheckCircle2 size={15} />
+                                {confirmingId === row.id ? 'Confirming...' : 'Confirm Received in Store'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={confirmingId === row.id}
+                                onClick={() => handleRejectStoreReceipt(row)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '8px 12px',
+                                  borderRadius: '8px',
+                                  border: '1.5px solid #fecaca',
+                                  background: '#fff5f5',
+                                  color: '#dc2626',
+                                  fontWeight: '700',
+                                  fontSize: '12px',
+                                  cursor: confirmingId === row.id ? 'wait' : 'pointer'
+                                }}
+                              >
+                                <XCircle size={14} /> Reject
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── RECENT MANUAL INWARD LOGS TABLE ── */}
       <div className="panel" style={{ padding: '24px', borderRadius: '14px', border: '1.5px solid #bae6fd', boxShadow: '0 6px 22px rgba(2, 132, 199, 0.08)', background: '#ffffff', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
@@ -2843,17 +3189,42 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
                         </div>
                       </td>
 
-                      {/* STATUS (MANUALLY OR WEIGHT MACHINE) */}
+                      {/* STATUS (MANUALLY OR WEIGHT MACHINE + APPROVAL) */}
                       <td style={{ padding: '12px 16px', verticalAlign: 'middle', whiteSpace: 'nowrap', textAlign: 'center' }}>
-                        <span style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '5px',
-                          padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700',
-                          backgroundColor: (row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#e0f2fe' : '#ffffff',
-                          color: '#0369a1',
-                          border: '1px solid #bae6fd'
-                        }}>
-                          {(row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '📝 Manually' : '⚖️ Weight Machine'}
-                        </span>
+                        {row.approvalStatus === 'Pending Store' ? (
+                          <span style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '5px',
+                            padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800',
+                            backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d'
+                          }}>
+                            ⏳ Pending Store
+                          </span>
+                        ) : row.approvalStatus === 'Rejected' ? (
+                          <span style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '5px',
+                            padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800',
+                            backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5'
+                          }}>
+                            ✖ Rejected
+                          </span>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                            <span style={{
+                              display: 'inline-flex', alignItems: 'center', gap: '5px',
+                              padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '700',
+                              backgroundColor: (row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '#e0f2fe' : '#ffffff',
+                              color: '#0369a1',
+                              border: '1px solid #bae6fd'
+                            }}>
+                              {(row.status === 'Manually' || row.status === 'Manual' || row.entryMode === 'Manually' || row.entryMode === 'Manual') ? '📝 Manually' : '⚖️ Weight Machine'}
+                            </span>
+                            {row.approvedBy && (
+                              <span style={{ fontSize: '10px', fontWeight: '700', color: '#15803d' }}>
+                                ✓ Received ({row.approvedBy})
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       {/* ACTIONS */}
@@ -3012,7 +3383,7 @@ export default function ManuallyWeightCapture({ racks = [], currentUser = null, 
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" onClick={() => setSaveDialog(false)} disabled={saving}>Cancel</button>
               <button className="btn btn-success" onClick={handleSave} disabled={saving} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                {saving ? <div className="Spinner"></div> : <><CheckCircle2 size={16} /> Confirm Save</>}
+                {saving ? <div className="Spinner"></div> : <><CheckCircle2 size={16} /> {isAccountPanel ? 'Submit to Store' : 'Confirm Save'}</>}
               </button>
             </div>
           </div>

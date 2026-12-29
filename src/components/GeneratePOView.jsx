@@ -1,4 +1,5 @@
 import { getBackendUrl } from '../utils/api';
+import { getCleanImageUrl } from '../utils/designHelpers';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -183,13 +184,22 @@ function poSortValue(poStr) {
   return parseInt(s.replace(/\D/g, ''), 10) || 0;
 }
 
-function generateNextPoNumber(existingPoNumbers, yearOrDate = null) {
+function getPoPrefixForMode(mode) {
+  if (mode === 'shade_po') return 'SHADE-PO';
+  if (mode === 'lot_po') return 'LOT-PO';
+  return 'PO';
+}
+
+function generateNextPoNumber(existingPoNumbers, yearOrDate = null, mode = 'create') {
   const targetYear = extractPoYear(yearOrDate);
+  const prefix = getPoPrefixForMode(mode);
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^${escapedPrefix}\\/(\\d{4})\\/(\\d+)$`, 'i');
   let maxSeq = 0;
   if (Array.isArray(existingPoNumbers)) {
     existingPoNumbers.forEach(poStr => {
       if (poStr) {
-        const match = String(poStr).trim().match(/^PO\/(\d{4})\/(\d+)$/i);
+        const match = String(poStr).trim().match(regex);
         if (match) {
           const y = parseInt(match[1], 10);
           const seq = parseInt(match[2], 10);
@@ -201,10 +211,11 @@ function generateNextPoNumber(existingPoNumbers, yearOrDate = null) {
     });
   }
 
-  return `PO/${targetYear}/${maxSeq + 1}`;
+  return `${prefix}/${targetYear}/${maxSeq + 1}`;
 }
 
 const blankRow = () => ({
+  openCategory: "",
   department: "",
   description: "",
   brand: "",
@@ -410,6 +421,61 @@ function saveNameToLocalStorage(key, name) {
 }
 
 /** =========================
+ * PDF Photo Preloader helper
+ * ========================= */
+async function loadSingleImageAsJpegDataUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const size = 96;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          const scale = Math.min(size / img.width, size / img.height);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch (_) {
+          resolve(trimmed.startsWith('data:image/jpeg') || trimmed.startsWith('data:image/png') ? trimmed : null);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(trimmed.startsWith('data:image/jpeg') || trimmed.startsWith('data:image/png') ? trimmed : null);
+      };
+      img.src = trimmed;
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function preloadPdfRowPhotos(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  return Promise.all(
+    rows.map(async (r) => {
+      if (r._pdfPhotoDataUrl) return r;
+      const src = r.photoUrl || r.photo_url || r.imageUrl || r.image_url || '';
+      if (!src) return r;
+      const dataUrl = await loadSingleImageAsJpegDataUrl(src);
+      return { ...r, _pdfPhotoDataUrl: dataUrl };
+    })
+  );
+}
+
+/** =========================
  * PDF Generation function
  * ========================= */
 export function generatePurchaseOrderPDF({ payload, options = {} }) {
@@ -491,6 +557,13 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       payload?.meta?.poViewMode === 'shade_po' ||
       (shadeEnabled && (rowsWithValues || []).some(r => String(r?.shade || '').trim()))
     );
+    const isLotPo = Boolean(
+      !isShadePo && (
+        options.isLotPo ||
+        payload?.meta?.poViewMode === 'lot_po' ||
+        payload?.meta?.poMode === 'lot'
+      )
+    );
 
     const drawPageHeader = (isSupplierCopyHeader = false) => {
       const innerW = page.w - 2 * page.m;
@@ -501,7 +574,11 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       doc.setTextColor(255, 255, 255);
       setSize(13);
       bold();
-      const baseTitle = isShadePo ? "PURCHASE ORDER SHADE" : "PURCHASE ORDER";
+      const baseTitle = isShadePo
+        ? "PURCHASE ORDER - SHADE PO"
+        : isLotPo
+          ? "PURCHASE ORDER - LOT PO"
+          : "PURCHASE ORDER - OPEN PO";
       const headerText = isSupplierCopyHeader ? `${baseTitle} (SUPPLIER COPY)` : `${baseTitle} (ORIGINAL)`;
       text(headerText, page.w / 2, y + 9, { align: "center" });
 
@@ -726,15 +803,77 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       const gstAmount = gstEnabled && !isSupplierCopy ? (totalSum * gstPercentage) / 100 : 0;
 
       let cols;
-      if (brandEnabled && shadeEnabled) {
+      if (!isSupplierCopy && !isShadePo) {
+        if (brandEnabled && shadeEnabled) {
+          cols = [
+            { key: "line", title: "#", pct: 0.035, align: "right" },
+            { key: "photo", title: "PHOTO", pct: 0.065, align: "center" },
+            { key: "department", title: "ST ID / ITEM", pct: 0.13 },
+            { key: "description", title: "DESCRIPTION", pct: 0.13 },
+            { key: "brand", title: "BRAND", pct: 0.09 },
+            { key: "shade", title: "SHADE", pct: 0.08 },
+            { key: "inStock", title: "STOCK", pct: 0.07, align: "right" },
+            { key: "virtualAllotment", title: "ALLOT", pct: 0.07, align: "right" },
+            { key: "balance", title: "BAL", pct: 0.07, align: "right" },
+            { key: "uom", title: "UOM", pct: 0.055, align: "center" },
+            { key: "qty", title: "ORDER QTY", pct: 0.085, align: "right" },
+            { key: "rate", title: "RATE", pct: 0.06, align: "right" },
+            { key: "amount", title: "AMOUNT", pct: 0.06, align: "right" },
+          ];
+        } else if (brandEnabled) {
+          cols = [
+            { key: "line", title: "#", pct: 0.035, align: "right" },
+            { key: "photo", title: "PHOTO", pct: 0.065, align: "center" },
+            { key: "department", title: "ST ID / ITEM", pct: 0.135 },
+            { key: "description", title: "DESCRIPTION", pct: 0.17 },
+            { key: "brand", title: "BRAND", pct: 0.105 },
+            { key: "inStock", title: "IN STOCK", pct: 0.075, align: "right" },
+            { key: "virtualAllotment", title: "V. ALLOT", pct: 0.075, align: "right" },
+            { key: "balance", title: "BALANCE", pct: 0.075, align: "right" },
+            { key: "uom", title: "UOM", pct: 0.055, align: "center" },
+            { key: "qty", title: "ORDER QTY", pct: 0.085, align: "right" },
+            { key: "rate", title: "RATE", pct: 0.06, align: "right" },
+            { key: "amount", title: "AMOUNT", pct: 0.065, align: "right" },
+          ];
+        } else if (shadeEnabled) {
+          cols = [
+            { key: "line", title: "#", pct: 0.035, align: "right" },
+            { key: "photo", title: "PHOTO", pct: 0.065, align: "center" },
+            { key: "department", title: "ST ID / ITEM", pct: 0.135 },
+            { key: "description", title: "DESCRIPTION", pct: 0.17 },
+            { key: "shade", title: "SHADE", pct: 0.105 },
+            { key: "inStock", title: "IN STOCK", pct: 0.075, align: "right" },
+            { key: "virtualAllotment", title: "V. ALLOT", pct: 0.075, align: "right" },
+            { key: "balance", title: "BALANCE", pct: 0.075, align: "right" },
+            { key: "uom", title: "UOM", pct: 0.055, align: "center" },
+            { key: "qty", title: "ORDER QTY", pct: 0.085, align: "right" },
+            { key: "rate", title: "RATE", pct: 0.06, align: "right" },
+            { key: "amount", title: "AMOUNT", pct: 0.065, align: "right" },
+          ];
+        } else {
+          cols = [
+            { key: "line", title: "#", pct: 0.04, align: "right" },
+            { key: "photo", title: "PHOTO", pct: 0.07, align: "center" },
+            { key: "department", title: "ST ID / ITEM", pct: 0.14 },
+            { key: "description", title: "DESCRIPTION", pct: 0.225 },
+            { key: "inStock", title: "IN STOCK", pct: 0.08, align: "right" },
+            { key: "virtualAllotment", title: "V. ALLOT", pct: 0.08, align: "right" },
+            { key: "balance", title: "BALANCE", pct: 0.08, align: "right" },
+            { key: "uom", title: "UOM", pct: 0.055, align: "center" },
+            { key: "qty", title: "ORDER QTY", pct: 0.09, align: "right" },
+            { key: "rate", title: "RATE", pct: 0.065, align: "right" },
+            { key: "amount", title: "AMOUNT", pct: 0.075, align: "right" },
+          ];
+        }
+      } else if (brandEnabled && shadeEnabled) {
         cols = [
           { key: "line", title: "#", pct: 0.05, align: "right" },
           { key: "department", title: "ITEM NAME", pct: 0.13 },
-          { key: "description", title: "DESCRIPTION", pct: 0.25 },
+          { key: "description", title: "DESCRIPTION", pct: 0.24 },
           { key: "brand", title: "BRAND", pct: 0.12 },
           { key: "shade", title: "SHADE", pct: 0.12 },
           { key: "uom", title: "UOM", pct: 0.07, align: "center" },
-          { key: "qty", title: "QTY", pct: 0.08, align: "right" },
+          { key: "qty", title: "ORDER QTY", pct: 0.09, align: "right" },
           { key: "rate", title: "RATE", pct: 0.09, align: "right" },
           { key: "amount", title: "AMOUNT", pct: 0.09, align: "right" },
         ];
@@ -745,7 +884,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
           { key: "description", title: "DESCRIPTION", pct: 0.31 },
           { key: "brand", title: "BRAND", pct: 0.15 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
-          { key: "qty", title: "QTY", pct: 0.09, align: "right" },
+          { key: "qty", title: "ORDER QTY", pct: 0.09, align: "right" },
           { key: "rate", title: "RATE", pct: 0.09, align: "right" },
           { key: "amount", title: "AMOUNT", pct: 0.09, align: "right" },
         ];
@@ -756,7 +895,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
           { key: "description", title: "DESCRIPTION", pct: 0.30 },
           { key: "shade", title: "SHADE", pct: 0.15 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
-          { key: "qty", title: "QTY", pct: 0.09, align: "right" },
+          { key: "qty", title: "ORDER QTY", pct: 0.09, align: "right" },
           { key: "rate", title: "RATE", pct: 0.09, align: "right" },
           { key: "amount", title: "AMOUNT", pct: 0.09, align: "right" },
         ];
@@ -766,7 +905,7 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
           { key: "department", title: "ITEM NAME", pct: 0.15 },
           { key: "description", title: "DESCRIPTION", pct: 0.45 },
           { key: "uom", title: "UOM", pct: 0.08, align: "center" },
-          { key: "qty", title: "QTY", pct: 0.09, align: "right" },
+          { key: "qty", title: "ORDER QTY", pct: 0.09, align: "right" },
           { key: "rate", title: "RATE", pct: 0.09, align: "right" },
           { key: "amount", title: "AMOUNT", pct: 0.09, align: "right" },
         ];
@@ -800,11 +939,11 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         doc.setDrawColor(15, 23, 42);
         drawRect(x0, y, innerW, headerH);
         doc.setTextColor(255, 255, 255);
-        setSize(8); bold();
+        setSize(isSupplierCopy ? 8 : 7); bold();
         cols.forEach((c, i) => {
-          const cx = c.align === "right" ? xs[i + 1] - 5 :
+          const cx = c.align === "right" ? xs[i + 1] - 4 :
             c.align === "center" ? (xs[i] + xs[i + 1]) / 2 :
-              xs[i] + 5;
+              xs[i] + 4;
           const opt = c.align === "right" ? { align: "right" } :
             c.align === "center" ? { align: "center" } :
               {};
@@ -821,18 +960,27 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       };
 
       const drawTableRow = (r, idx) => {
-        setSize(8.5); normal();
+        setSize(isSupplierCopy ? 8.5 : 7.8); normal();
+        const deptColIndex = cols.findIndex(col => col.key === "department");
         const descColIndex = cols.findIndex(col => col.key === "description");
         const brandColIndex = brandEnabled ? cols.findIndex(col => col.key === "brand") : -1;
         const shadeColIndex = shadeEnabled ? cols.findIndex(col => col.key === "shade") : -1;
-        const descWidth = descColIndex >= 0 ? cols[descColIndex].w - 10 : 0;
-        const brandWidth = brandColIndex >= 0 ? cols[brandColIndex].w - 10 : 0;
-        const shadeWidth = shadeColIndex >= 0 ? cols[shadeColIndex].w - 10 : 0;
+        const deptWidth = deptColIndex >= 0 ? cols[deptColIndex].w - 8 : 40;
+        const descWidth = descColIndex >= 0 ? cols[descColIndex].w - 8 : 0;
+        const brandWidth = brandColIndex >= 0 ? cols[brandColIndex].w - 8 : 0;
+        const shadeWidth = shadeColIndex >= 0 ? cols[shadeColIndex].w - 8 : 0;
+
+        const deptText = r.department || "";
+        const deptLines = doc.splitTextToSize(deptText, Math.max(20, deptWidth));
+        const stCodeStr = !isSupplierCopy && r.itemCode ? String(r.itemCode).trim().toUpperCase() : "";
+        const deptTotalLines = (stCodeStr ? 1 : 0) + Math.max(1, deptLines.length);
 
         const descLines = doc.splitTextToSize(r.description || "", Math.max(20, descWidth));
         const brandLines = brandEnabled ? doc.splitTextToSize(r.brand || "", Math.max(20, brandWidth)) : [];
         const shadeLines = shadeEnabled ? doc.splitTextToSize(r.shade || "", Math.max(20, shadeWidth)) : [];
-        const rowH = Math.max(baseH, descLines.length * 10 + 7, brandLines.length * 10 + 7, shadeLines.length * 10 + 7);
+        const hasPhotoCol = cols.some(c => c.key === "photo");
+        const minRowH = hasPhotoCol ? 26 : baseH;
+        const rowH = Math.max(minRowH, deptTotalLines * 9.5 + 6, descLines.length * 10 + 7, brandLines.length * 10 + 7, shadeLines.length * 10 + 7);
 
         if (needSpaceForContent(rowH)) {
           drawTableHeader();
@@ -851,38 +999,88 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
         const yy = y + 12;
 
         let colIndex = 0;
-        rtext(r.line ?? idx + 1, xs[colIndex + 1] - 5, yy);
+        rtext(r.line ?? idx + 1, xs[colIndex + 1] - 4, yy);
         colIndex++;
-        text(r.department || "", xs[colIndex] + 5, yy);
+
+        if (hasPhotoCol) {
+          const cellW = xs[colIndex + 1] - xs[colIndex];
+          if (r._pdfPhotoDataUrl) {
+            try {
+              const imgSide = Math.min(20, cellW - 6, rowH - 4);
+              const imgX = xs[colIndex] + (cellW - imgSide) / 2;
+              const imgY = y + (rowH - imgSide) / 2;
+              const imgFmt = r._pdfPhotoDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+              doc.addImage(r._pdfPhotoDataUrl, imgFmt, imgX, imgY, imgSide, imgSide);
+            } catch (_) {
+              text("—", xs[colIndex] + cellW / 2, yy, { align: "center" });
+            }
+          } else {
+            doc.setTextColor(148, 163, 184);
+            text("—", xs[colIndex] + cellW / 2, yy, { align: "center" });
+            doc.setTextColor(0, 0, 0);
+          }
+          colIndex++;
+        }
+
+        if (stCodeStr) {
+          doc.setTextColor(30, 58, 138);
+          bold();
+          text(stCodeStr, xs[colIndex] + 4, yy);
+          doc.setTextColor(0, 0, 0);
+          normal();
+          deptLines.forEach((ln, j) => text(ln, xs[colIndex] + 4, yy + (j + 1) * 9.5));
+        } else {
+          deptLines.forEach((ln, j) => text(ln, xs[colIndex] + 4, yy + j * 9.5));
+        }
         colIndex++;
-        descLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
+
+        descLines.forEach((ln, j) => text(ln, xs[colIndex] + 4, yy + j * 10));
         colIndex++;
 
         if (brandEnabled) {
           if (brandLines.length > 0) {
-            brandLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
+            brandLines.forEach((ln, j) => text(ln, xs[colIndex] + 4, yy + j * 10));
           } else {
-            text(r.brand || "", xs[colIndex] + 5, yy);
+            text(r.brand || "", xs[colIndex] + 4, yy);
           }
           colIndex++;
         }
 
         if (shadeEnabled) {
           if (shadeLines.length > 0) {
-            shadeLines.forEach((ln, j) => text(ln, xs[colIndex] + 5, yy + j * 10));
+            shadeLines.forEach((ln, j) => text(ln, xs[colIndex] + 4, yy + j * 10));
           } else {
-            text(r.shade || "", xs[colIndex] + 5, yy);
+            text(r.shade || "", xs[colIndex] + 4, yy);
           }
+          colIndex++;
+        }
+
+        if (!isSupplierCopy && !isShadePo) {
+          const inStk = Number(r.inStock) || 0;
+          const vAllot = Number(r.virtualAllotment) || 0;
+          const bal = Number(r.balance ?? (inStk - vAllot)) || 0;
+          doc.setTextColor(21, 128, 61);
+          rtext(inStk.toLocaleString(), xs[colIndex + 1] - 4, yy);
+          colIndex++;
+          doc.setTextColor(29, 78, 216);
+          rtext(vAllot.toLocaleString(), xs[colIndex + 1] - 4, yy);
+          colIndex++;
+          if (bal < 0) doc.setTextColor(185, 28, 28);
+          else doc.setTextColor(21, 128, 61);
+          bold();
+          rtext(bal > 0 ? `+${bal.toLocaleString()}` : bal.toLocaleString(), xs[colIndex + 1] - 4, yy);
+          normal();
+          doc.setTextColor(0, 0, 0);
           colIndex++;
         }
 
         text(r.uom || "", (xs[colIndex] + xs[colIndex + 1]) / 2, yy, { align: "center" });
         colIndex++;
-        rtext(r._qtyStr, xs[colIndex + 1] - 5, yy);
+        rtext(r._qtyStr, xs[colIndex + 1] - 4, yy);
         colIndex++;
-        rtext(r._rateStr, xs[colIndex + 1] - 5, yy);
+        rtext(r._rateStr, xs[colIndex + 1] - 4, yy);
         colIndex++;
-        rtext(r._amtStr, xs[colIndex + 1] - 5, yy);
+        rtext(r._amtStr, xs[colIndex + 1] - 4, yy);
 
         y += rowH;
         return (+r.qty || 0) * r._rateValue;
@@ -909,12 +1107,24 @@ export function generatePurchaseOrderPDF({ payload, options = {} }) {
       doc.setDrawColor(0, 0, 0);
       drawRect(x0, y, innerW, subtotalH);
       const qtyColIndex = cols.findIndex(col => col.key === "qty");
-      for (let i = Math.max(1, qtyColIndex); i < xs.length - 1; i++) {
+      const inStockColIndex = cols.findIndex(col => col.key === "inStock");
+      const vAllotColIndex = cols.findIndex(col => col.key === "virtualAllotment");
+      const balColIndex = cols.findIndex(col => col.key === "balance");
+      const firstSummaryCol = inStockColIndex >= 0 ? inStockColIndex : qtyColIndex;
+      for (let i = Math.max(1, firstSummaryCol); i < xs.length - 1; i++) {
         doc.setDrawColor(0, 0, 0);
         line(xs[i], y, xs[i], y + subtotalH);
       }
       setSize(9); bold();
-      text("TOTAL QTY", x0 + 6, y + 13);
+      text((!isSupplierCopy && inStockColIndex >= 0) ? "BALANCE SHEET & TOTAL QTY" : "TOTAL QTY", x0 + 6, y + 13);
+      if (!isSupplierCopy && inStockColIndex >= 0) {
+        const sumStk = rows.reduce((s, r) => s + (Number(r.inStock) || 0), 0);
+        const sumAllot = rows.reduce((s, r) => s + (Number(r.virtualAllotment) || 0), 0);
+        const sumBal = Math.round((sumStk - sumAllot) * 100) / 100;
+        if (inStockColIndex >= 0) rtext(sumStk.toLocaleString(), xs[inStockColIndex + 1] - 5, y + 13);
+        if (vAllotColIndex >= 0) rtext(sumAllot.toLocaleString(), xs[vAllotColIndex + 1] - 5, y + 13);
+        if (balColIndex >= 0) rtext(sumBal > 0 ? `+${sumBal.toLocaleString()}` : sumBal.toLocaleString(), xs[balColIndex + 1] - 5, y + 13);
+      }
       if (qtyColIndex >= 0) {
         rtext(totalQty.toLocaleString(), xs[qtyColIndex + 1] - 5, y + 13);
       }
@@ -1001,15 +1211,30 @@ export async function buildStandardPoPdfDoc(po) {
     }
   }
 
+  let snapshotRows = [];
+  if (Array.isArray(po.balance_sheet_json)) {
+    snapshotRows = po.balance_sheet_json;
+  } else if (typeof po.balance_sheet_json === 'string' && po.balance_sheet_json.trim()) {
+    try {
+      snapshotRows = JSON.parse(po.balance_sheet_json);
+    } catch (_) { }
+  }
+
   const fallbackDate = new Date().toISOString().split("T")[0];
   const orderDatePart = po.date ? (po.date.includes(" ") ? po.date.split(" ")[0] : po.date) : fallbackDate;
   const orderTimePart = po.date && po.date.includes(" ") ? po.date.split(" ")[1] : "";
+
+  const rawPoNum = String(po.poNumber || '').trim().toUpperCase();
+  const inferredShadePo = Boolean(po.poViewMode === 'shade_po' || rawPoNum.startsWith('SHADE-PO/') || poRows.some((r) => String(r.shade || '').trim()));
+  const inferredLotPo = Boolean(!inferredShadePo && (po.poViewMode === 'lot_po' || rawPoNum.startsWith('LOT-PO/') || po.poMode === 'lot' || (po.lotNo && String(po.lotNo).trim())));
 
   const payload = {
     meta: {
       poNumber: po.poNumber,
       lotNo: po.lotNo || null,
       designName: po.designName || null,
+      poMode: po.poMode || (inferredLotPo ? 'lot' : 'open'),
+      poViewMode: po.poViewMode || (inferredShadePo ? 'shade_po' : (inferredLotPo ? 'lot_po' : 'create')),
       orderDate: orderDatePart,
       orderTime: orderTimePart,
       expectedDate: po.deliveryDate || null,
@@ -1027,16 +1252,27 @@ export async function buildStandardPoPdfDoc(po) {
     },
     supplierName: po.vendorName || "",
     rows: poRows.map((r, i) => {
+      const snap = snapshotRows.find(s => Number(s?.line) === Number(r.line || i + 1)) || snapshotRows[i] || null;
       const isMySQLFormat = r.name !== undefined;
       const qtyVal = parseFloat(isMySQLFormat ? (r.qty ?? r.quantity) : (r.qty || r.quantity)) || 0;
       const rateVal = parseFloat(isMySQLFormat ? (r.price ?? r.rate) : (r.rate || r.price)) || 0;
+      const inStockVal = Number(r.inStock ?? snap?.inStock ?? 0) || 0;
+      const virtualAllotVal = Number(r.virtualAllotment ?? snap?.virtualAllotment ?? 0) || 0;
+      const balanceVal = r.balance !== undefined ? Number(r.balance) : (snap?.balance !== undefined ? Number(snap.balance) : Math.round((inStockVal - virtualAllotVal) * 100) / 100);
       return {
         line: r.line || i + 1,
-        department: r.department || r.dept || "Trims",
+        department: r.department || r.dept || snap?.bomItemName || "Trims",
+        openCategory: r.openCategory || r.category || snap?.category || "",
+        itemCode: String(r.itemCode || r.stCode || r.stId || snap?.itemCode || snap?.stId || "").trim().toUpperCase(),
+        photoUrl: r.photoUrl || r.imageUrl || r.photo || snap?.photoUrl || "",
+        lotNo: r.lotNo || snap?.lotNo || "",
         description: isMySQLFormat ? r.name : (r.description || r.item || ""),
-        brand: r.brand || "",
-        shade: r.shade || (isMySQLFormat && r.description && r.description !== r.name ? r.description : ""),
-        uom: isMySQLFormat ? (r.unit || r.uom || "PCS") : (r.uom || r.unit || "PCS"),
+        brand: r.brand || snap?.brand || "",
+        shade: r.shade || snap?.shade || (isMySQLFormat && r.description && r.description !== r.name ? r.description : ""),
+        inStock: inStockVal,
+        virtualAllotment: virtualAllotVal,
+        balance: balanceVal,
+        uom: isMySQLFormat ? (r.unit || r.uom || snap?.uom || "PCS") : (r.uom || r.unit || snap?.uom || "PCS"),
         qty: qtyVal,
         rate: rateVal,
         amount: qtyVal * rateVal,
@@ -1049,6 +1285,31 @@ export async function buildStandardPoPdfDoc(po) {
     },
   };
 
+  // Fallback: if any row is missing photoUrl or itemCode, look up from /api/item-codes
+  if (payload.rows.some(r => !r.photoUrl || !r.itemCode)) {
+    try {
+      const icRes = await fetch(`${getBackendUrl()}/api/item-codes`);
+      const icJson = await icRes.json();
+      const icList = Array.isArray(icJson) ? icJson : (icJson?.data || []);
+      if (icList.length > 0) {
+        payload.rows = payload.rows.map(r => {
+          const codeKey = String(r.itemCode || '').trim().toUpperCase();
+          const descKey = String(r.description || '').trim().toLowerCase();
+          const matched = icList.find(ic =>
+            (codeKey && String(ic.item_code || '').trim().toUpperCase() === codeKey) ||
+            (descKey && String(ic.item_name || '').trim().toLowerCase() === descKey)
+          );
+          if (!matched) return r;
+          return {
+            ...r,
+            itemCode: r.itemCode || String(matched.item_code || '').trim().toUpperCase(),
+            photoUrl: r.photoUrl || matched.photo_url || matched.image_url || matched.photoUrl || ''
+          };
+        });
+      }
+    } catch (_) { }
+  }
+
   const systemBaseUrl = await resolveLocalSystemUrl();
   const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
     base: systemBaseUrl || WEB_APP_BASE,
@@ -1058,11 +1319,13 @@ export async function buildStandardPoPdfDoc(po) {
     supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || "").trim() || po.preparedBy || po.approvedBy,
   });
 
-  const [gateQR, recvQR, storeQR] = await Promise.all([
+  const [gateQR, recvQR, storeQR, preloadedRows] = await Promise.all([
     toDataURL_QR(gateUrl, 320),
     toDataURL_QR(recvUrl, 320),
     toDataURL_QR(storeUrl, 320),
+    preloadPdfRowPhotos(payload.rows),
   ]);
+  payload.rows = preloadedRows;
 
   const doc = generatePurchaseOrderPDF({
     payload,
@@ -1557,6 +1820,7 @@ export default function GeneratePOView({
   prefilledPoData = null,
   setPrefilledPoData = () => { },
   materials = [],
+  issueLogs = [],
   initialPoViewMode = 'create',
   currentUser = null,
   allowAgainstLotPo = false,
@@ -1564,6 +1828,464 @@ export default function GeneratePOView({
 }) {
   const approvedDesigns = designs.filter(d => d.status === 'Approved');
   const navigate = useNavigate();
+
+  // Open PO: Sync Item Code Generator categories & item_codes from localStorage + backend
+  const [openPoItemCodeCats, setOpenPoItemCodeCats] = useState(() => {
+    const saved = getLocalStorageItem('item_code_categories_v2', []);
+    return Array.isArray(saved) ? saved : [];
+  });
+  const [openPoDbItemCodes, setOpenPoDbItemCodes] = useState(() => {
+    const saved = getLocalStorageItem('po_saved_item_codes', []);
+    return Array.isArray(saved) ? saved : [];
+  });
+
+  const [openPoLiveMaterials, setOpenPoLiveMaterials] = useState([]);
+  const effectiveMaterials = useMemo(
+    () => (openPoLiveMaterials.length > 0 ? openPoLiveMaterials : (Array.isArray(materials) ? materials : [])),
+    [openPoLiveMaterials, materials]
+  );
+
+  useEffect(() => {
+    const syncCats = () => {
+      const saved = getLocalStorageItem('item_code_categories_v2', []);
+      if (Array.isArray(saved)) setOpenPoItemCodeCats(saved);
+      const savedCodes = getLocalStorageItem('po_saved_item_codes', []);
+      if (Array.isArray(savedCodes) && savedCodes.length > 0) {
+        setOpenPoDbItemCodes(prev => (prev.length === 0 ? savedCodes : prev));
+      }
+    };
+    const fetchItemCodesAndMaterials = async () => {
+      const base = getBackendUrl();
+      try {
+        const res = await fetch(`${base}/api/item-codes`);
+        if (res.ok) {
+          const json = await res.json();
+          const list = Array.isArray(json?.data) ? json.data : (Array.isArray(json?.itemCodes) ? json.itemCodes : []);
+          if (list.length > 0) setOpenPoDbItemCodes(list);
+        }
+      } catch (_) { }
+      try {
+        const mRes = await fetch(`${base}/api/materials`);
+        if (mRes.ok) {
+          const mJson = await mRes.json();
+          const mList = Array.isArray(mJson) ? mJson : (Array.isArray(mJson?.data) ? mJson.data : (Array.isArray(mJson?.materials) ? mJson.materials : []));
+          if (mList.length > 0) setOpenPoLiveMaterials(mList);
+        }
+      } catch (_) { }
+    };
+    syncCats();
+    fetchItemCodesAndMaterials();
+    const onFocus = () => {
+      syncCats();
+      fetchItemCodesAndMaterials();
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', syncCats);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', syncCats);
+    };
+  }, []);
+
+  // Open PO: Categories, Items by Category, In-Stock & Virtual Allotment Balance Sheet Lookup
+  const openPoCategories = useMemo(() => {
+    const set = new Set();
+    (openPoItemCodeCats || []).forEach(c => {
+      const cat = String(c || '').trim().toUpperCase();
+      if (cat) set.add(cat);
+    });
+    (openPoDbItemCodes || []).forEach(ic => {
+      const cat = String(ic?.category || '').trim().toUpperCase();
+      if (cat) set.add(cat);
+    });
+    (effectiveMaterials || []).forEach(m => {
+      const cat = String(m?.category || '').trim().toUpperCase();
+      if (cat) set.add(cat);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [openPoItemCodeCats, openPoDbItemCodes, effectiveMaterials]);
+
+  const [openPoLiveIssueLogs, setOpenPoLiveIssueLogs] = useState([]);
+  const [openPoElasticIssues, setOpenPoElasticIssues] = useState([]);
+  const [openPoExtraIssues, setOpenPoExtraIssues] = useState([]);
+  const [openPoBoneIssues, setOpenPoBoneIssues] = useState([]);
+  const [openPoZipDoriIssues, setOpenPoZipDoriIssues] = useState([]);
+  const [openPoRowLoading, setOpenPoRowLoading] = useState({});
+
+  const refreshOpenPoIssueLogs = useCallback(async () => {
+    const base = getBackendUrl();
+    try {
+      const [issRes, elRes, exRes, bnRes, zdRes, matRes] = await Promise.allSettled([
+        fetch(`${base}/api/issue-logs`).then(r => r.json()),
+        fetch(`${base}/api/elastic-issues`).then(r => r.json()),
+        fetch(`${base}/api/extra-material-issues`).then(r => r.json()),
+        fetch(`${base}/api/bone-issues`).then(r => r.json()),
+        fetch(`${base}/api/zip-dori-issues`).then(r => r.json()),
+        fetch(`${base}/api/materials`).then(r => r.json())
+      ]);
+      if (issRes.status === 'fulfilled' && Array.isArray(issRes.value)) {
+        setOpenPoLiveIssueLogs(issRes.value);
+      }
+      if (elRes.status === 'fulfilled' && Array.isArray(elRes.value)) {
+        setOpenPoElasticIssues(elRes.value);
+      }
+      if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
+        setOpenPoExtraIssues(exRes.value);
+      }
+      if (bnRes.status === 'fulfilled' && Array.isArray(bnRes.value)) {
+        setOpenPoBoneIssues(bnRes.value);
+      }
+      if (zdRes.status === 'fulfilled' && Array.isArray(zdRes.value)) {
+        setOpenPoZipDoriIssues(zdRes.value);
+      }
+      if (matRes.status === 'fulfilled') {
+        const mVal = matRes.value;
+        const mList = Array.isArray(mVal) ? mVal : (Array.isArray(mVal?.data) ? mVal.data : (Array.isArray(mVal?.materials) ? mVal.materials : []));
+        if (mList.length > 0) setOpenPoLiveMaterials(mList);
+      }
+    } catch (_) { }
+  }, []);
+
+  const syncOpenPoAllotmentForRow = useCallback((idx) => {
+    setOpenPoRowLoading(prev => ({ ...prev, [idx]: true }));
+    Promise.all([
+      refreshOpenPoIssueLogs(),
+      new Promise(resolve => setTimeout(resolve, 400))
+    ]).finally(() => {
+      setOpenPoRowLoading(prev => {
+        const next = { ...prev };
+        delete next[idx];
+        return next;
+      });
+    });
+  }, [refreshOpenPoIssueLogs]);
+
+  useEffect(() => {
+    refreshOpenPoIssueLogs();
+  }, [refreshOpenPoIssueLogs]);
+
+  const openPoIssuedLotMaterialKeys = useMemo(() => {
+    const issuedKeys = new Set();
+    const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    const normToken = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+    const addIssuedPair = (lotVal, ...tokens) => {
+      const lotKey = normLot(lotVal);
+      if (!lotKey) return;
+      tokens.forEach(tok => {
+        const clean = normToken(tok);
+        if (clean) issuedKeys.add(`${lotKey}||${clean}`);
+      });
+    };
+
+    const mergedIssueLogs = openPoLiveIssueLogs.length > 0 ? openPoLiveIssueLogs : (Array.isArray(issueLogs) ? issueLogs : []);
+    mergedIssueLogs.forEach(log => {
+      if (!log || log.isReturn) return;
+      let mats = log.materials;
+      if (typeof mats === 'string') {
+        try { mats = JSON.parse(mats); } catch (_) { mats = []; }
+      }
+      if (!Array.isArray(mats)) return;
+      mats.forEach(m => {
+        if (!m) return;
+        addIssuedPair(
+          log.lotId || log.lot_no || log.lotNo,
+          m.materialId || m.id,
+          m.itemCode || m.stCode || m.materialCode,
+          m.name || m.materialName || m.bomItemName,
+          m.category || m.bomCategory || m.componentName || m.department
+        );
+      });
+    });
+
+    (Array.isArray(openPoElasticIssues) ? openPoElasticIssues : []).forEach(el => {
+      if (!el) return;
+      addIssuedPair(
+        el.lotNo || el.lotId,
+        el.materialId || el.selectedElasticMaterialId,
+        el.itemCode || el.materialCode,
+        el.elasticMaterialName || el.tapeMaterialName || el.boneMaterialName || el.otherMaterialName || el.materialName,
+        el.category || el.bomCategory
+      );
+    });
+
+    (Array.isArray(openPoExtraIssues) ? openPoExtraIssues : []).forEach(ex => {
+      if (!ex) return;
+      addIssuedPair(
+        ex.lot_no || ex.lotNo || ex.lotId || ex.lot_id,
+        ex.material_id || ex.materialId,
+        ex.item_code || ex.itemCode,
+        ex.material_name || ex.materialName,
+        ex.category
+      );
+    });
+
+    (Array.isArray(openPoBoneIssues) ? openPoBoneIssues : []).forEach(bn => {
+      if (!bn) return;
+      addIssuedPair(
+        bn.lotNo || bn.lot_no || bn.lotId,
+        bn.materialId || bn.material_id,
+        bn.itemCode || bn.item_code,
+        bn.materialName || bn.material_name || 'Bone'
+      );
+    });
+
+    (Array.isArray(openPoZipDoriIssues) ? openPoZipDoriIssues : []).forEach(zd => {
+      if (!zd) return;
+      addIssuedPair(
+        zd.lotNo || zd.lot_no || zd.lotId,
+        zd.materialId || zd.material_id,
+        zd.itemCode || zd.item_code,
+        zd.materialName || zd.material_name || zd.itemName || zd.category
+      );
+    });
+
+    return issuedKeys;
+  }, [issueLogs, openPoLiveIssueLogs, openPoElasticIssues, openPoExtraIssues, openPoBoneIssues, openPoZipDoriIssues]);
+
+  const { openPoVirtualAllotmentByMatId, openPoVirtualAllotmentLotsByMatId } = useMemo(() => {
+    const map = {};
+    const lotsMap = {};
+    const matLookupById = new Map((effectiveMaterials || []).map(m => [String(m.id), m]));
+    const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    const normToken = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+    (approvedDesigns || []).forEach(design => {
+      let bom = design.bom;
+      if (typeof bom === 'string') {
+        try { bom = JSON.parse(bom); } catch (_) { bom = []; }
+      }
+      if (!Array.isArray(bom)) return;
+      const lotQty = Number(design.quantity) || 100;
+      const designLotKeys = [normLot(design.id), normLot(design.lotNo2)].filter(Boolean);
+
+      bom.forEach(item => {
+        if (String(item.status || '').toLowerCase() !== 'yes') return;
+        if (!item.materialId) return;
+        const matId = String(item.materialId);
+        const matchedMat = matLookupById.get(matId);
+        const candidateMatTokens = [
+          matId,
+          matchedMat?.itemCode,
+          matchedMat?.stCode,
+          matchedMat?.name,
+          matchedMat?.category,
+          item.description,
+          item.name,
+          item.category
+        ].map(normToken).filter(Boolean);
+
+        const isAlreadyIssued = designLotKeys.some(lk =>
+          candidateMatTokens.some(mt => openPoIssuedLotMaterialKeys.has(`${lk}||${mt}`))
+        );
+        if (isAlreadyIssued) return;
+
+        const perPiece = parseFloat(item.detail) || 1;
+        const req = Math.round(lotQty * perPiece);
+        map[matId] = (map[matId] || 0) + req;
+        if (!lotsMap[matId]) lotsMap[matId] = [];
+        lotsMap[matId].push({
+          lotNo: design.id || design.lotNo2 || '—',
+          lotNo2: design.lotNo2 || '',
+          designName: design.name || design.style || '—',
+          lotQty,
+          perPiece,
+          req
+        });
+      });
+    });
+    return { openPoVirtualAllotmentByMatId: map, openPoVirtualAllotmentLotsByMatId: lotsMap };
+  }, [approvedDesigns, effectiveMaterials, openPoIssuedLotMaterialKeys]);
+
+  const [openPoZoomPhoto, setOpenPoZoomPhoto] = useState(null);
+  const [openPoVirtualLotsModal, setOpenPoVirtualLotsModal] = useState(null);
+  const [openPoItemSearchModal, setOpenPoItemSearchModal] = useState(null); // { rowIdx, category }
+  const [openPoItemSearchQuery, setOpenPoItemSearchQuery] = useState('');
+  const [openPoItemSearchAllCats, setOpenPoItemSearchAllCats] = useState(false);
+
+  const handleOpenPoStCodeLookup = useCallback((rawCode) => {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return null;
+    let found = (openPoDbItemCodes || []).find(
+      ic => String(ic?.item_code || '').trim().toUpperCase() === clean
+    );
+    if (!found && /^\d+$/.test(clean)) {
+      const padded = `ST${clean.padStart(5, '0')}`;
+      found = (openPoDbItemCodes || []).find(
+        ic => String(ic?.item_code || '').trim().toUpperCase() === padded
+      );
+    }
+    return found || null;
+  }, [openPoDbItemCodes]);
+
+  const getOpenPoItemsForCategory = useCallback((cat) => {
+    const catLower = String(cat || '').trim().toLowerCase();
+    const list = [];
+    const seenKeys = new Set();
+    const seenNames = new Set();
+
+    (openPoDbItemCodes || []).forEach(ic => {
+      if (!catLower || String(ic?.category || '').trim().toLowerCase() === catLower) {
+        const code = String(ic?.item_code || '').trim().toUpperCase();
+        const name = String(ic?.item_name || '').trim();
+        if (!name && !code) return;
+        const key = code ? `ic:${code}` : `icname:${name.toLowerCase()}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        if (name) seenNames.add(name.toLowerCase());
+        const brand = String(ic?.brand || '').trim();
+        const mtCodeUpper = String(ic?.mt_code || '').trim().toUpperCase();
+        const nameLower = name.toLowerCase();
+        let photo = String(ic?.photo_url || ic?.photoUrl || ic?.imageUrl || ic?.image_url || ic?.photo || ic?.image || '').trim();
+        if (!photo) {
+          const matMatch =
+            (code && (effectiveMaterials || []).find(m => String(m?.itemCode || m?.item_code || '').trim().toUpperCase() === code && (m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo))) ||
+            (mtCodeUpper && (effectiveMaterials || []).find(m => String(m?.id || '').trim().toUpperCase() === mtCodeUpper && (m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo))) ||
+            (!code && !mtCodeUpper && nameLower && (effectiveMaterials || []).find(m =>
+              String(m?.name || '').trim().toLowerCase() === nameLower &&
+              (!catLower || String(m?.category || '').trim().toLowerCase() === catLower) &&
+              (m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo)
+            ));
+          if (matMatch) {
+            photo = String(matMatch.imageUrl || matMatch.image_url || matMatch.photo_url || matMatch.photoUrl || matMatch.photo || '').trim();
+          }
+        }
+        list.push({
+          key,
+          itemCode: code,
+          name,
+          brand,
+          uom: String(ic?.uom || 'PCS').trim().toUpperCase(),
+          rate: Number(ic?.rate) || 0,
+          photoUrl: getCleanImageUrl(photo),
+          label: code ? `${code} — ${name}${brand ? ` (${brand})` : ''}` : `${name}${brand ? ` (${brand})` : ''}`
+        });
+      }
+    });
+
+    (effectiveMaterials || []).forEach(m => {
+      if (!catLower || String(m?.category || '').trim().toLowerCase() === catLower) {
+        const name = String(m?.name || '').trim();
+        const code = String(m?.itemCode || m?.item_code || '').trim().toUpperCase();
+        if (!name) return;
+        if (code && seenKeys.has(`ic:${code}`)) return;
+        if (seenNames.has(name.toLowerCase())) return;
+        seenNames.add(name.toLowerCase());
+        const brand = String(m?.brand || '').trim();
+        const photo = String(m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo || '').trim();
+        list.push({
+          key: `mat:${name}`,
+          itemCode: code,
+          name,
+          brand,
+          uom: String(m?.unit || 'PCS').trim().toUpperCase(),
+          rate: Number(m?.cost) || 0,
+          photoUrl: getCleanImageUrl(photo),
+          label: code ? `${code} — ${name}${brand ? ` (${brand})` : ''}` : name
+        });
+      }
+    });
+
+    return list.sort((a, b) => a.label.localeCompare(b.label));
+  }, [effectiveMaterials, openPoDbItemCodes]);
+
+  const getOpenPoItemStats = useCallback((cat, itemName, brand, itemCode = '') => {
+    const catLower = String(cat || '').trim().toLowerCase();
+    const nameLower = String(itemName || '').trim().toLowerCase();
+    const brandLower = String(brand || '').trim().toLowerCase();
+    const codeUpper = String(itemCode || '').trim().toUpperCase();
+
+    const exactIc = codeUpper
+      ? (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === codeUpper)
+      : null;
+
+    const effectiveNameLower = nameLower || String(exactIc?.item_name || '').trim().toLowerCase();
+    if (!effectiveNameLower && !exactIc) {
+      return { inStock: 0, virtualAllotment: 0, netBalance: 0, defaultBrand: '', defaultUom: 'PCS', defaultRate: 0, brandOptions: [], itemCode: '', photoUrl: '' };
+    }
+
+    const mtCodeUpper = String(exactIc?.mt_code || '').trim().toUpperCase();
+    const codeExactMats = (codeUpper || mtCodeUpper)
+      ? (effectiveMaterials || []).filter(m => {
+        const mCode = String(m?.itemCode || m?.item_code || '').trim().toUpperCase();
+        const mIdUpper = String(m?.id || '').trim().toUpperCase();
+        return (codeUpper && mCode === codeUpper) || (mtCodeUpper && mIdUpper === mtCodeUpper);
+      })
+      : [];
+    const nameMatches = codeExactMats.length > 0
+      ? codeExactMats
+      : (effectiveMaterials || []).filter(m => {
+        const sameCat = !catLower || String(m?.category || '').trim().toLowerCase() === catLower;
+        const sameName = effectiveNameLower && String(m?.name || '').trim().toLowerCase() === effectiveNameLower;
+        return sameCat && sameName;
+      });
+
+    const icMatches = exactIc
+      ? [exactIc]
+      : (openPoDbItemCodes || []).filter(ic => {
+        const sameCat = !catLower || String(ic?.category || '').trim().toLowerCase() === catLower;
+        const sameName = effectiveNameLower && String(ic?.item_name || '').trim().toLowerCase() === effectiveNameLower;
+        return sameCat && sameName;
+      });
+
+    const icFallbackByName = icMatches.length > 0
+      ? icMatches
+      : (effectiveNameLower
+        ? (openPoDbItemCodes || []).filter(ic => String(ic?.item_name || '').trim().toLowerCase() === effectiveNameLower)
+        : []);
+
+    const brandOptions = Array.from(new Set([
+      ...nameMatches.map(m => String(m?.brand || '').trim()),
+      ...icFallbackByName.map(ic => String(ic?.brand || '').trim())
+    ].filter(Boolean)));
+
+    const exactMatches = brandLower
+      ? nameMatches.filter(m => String(m?.brand || '').trim().toLowerCase() === brandLower)
+      : nameMatches;
+    const targetList = exactMatches.length > 0 ? exactMatches : nameMatches;
+
+    const icExactMatches = brandLower
+      ? icFallbackByName.filter(ic => String(ic?.brand || '').trim().toLowerCase() === brandLower)
+      : icFallbackByName;
+    const icTargetList = icExactMatches.length > 0 ? icExactMatches : icFallbackByName;
+
+    let inStock = 0;
+    let virtualAllotment = 0;
+    const virtualLots = [];
+    targetList.forEach(m => {
+      inStock += Number(m?.stock) || 0;
+      const mId = String(m?.id);
+      virtualAllotment += Number(openPoVirtualAllotmentByMatId[mId] || 0);
+      const lotsForMat = openPoVirtualAllotmentLotsByMatId[mId];
+      if (Array.isArray(lotsForMat)) {
+        virtualLots.push(...lotsForMat);
+      }
+    });
+    const first = targetList[0] || nameMatches[0] || {};
+    const firstIc = icTargetList[0] || icFallbackByName[0] || {};
+    if (inStock === 0 && targetList.length === 0 && Number(firstIc.material_stock) > 0) {
+      inStock = Number(firstIc.material_stock) || 0;
+    }
+    const photoFromIc = icTargetList.map(ic => ic?.photo_url || ic?.photoUrl || ic?.imageUrl || ic?.image_url || ic?.photo || ic?.image).find(Boolean)
+      || icFallbackByName.map(ic => ic?.photo_url || ic?.photoUrl || ic?.imageUrl || ic?.image_url || ic?.photo || ic?.image).find(Boolean)
+      || '';
+    const photoFromMat = targetList.map(m => m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo).find(Boolean)
+      || nameMatches.map(m => m?.imageUrl || m?.image_url || m?.photo_url || m?.photoUrl || m?.photo).find(Boolean)
+      || '';
+    const resolvedPhoto = getCleanImageUrl(String(photoFromIc || photoFromMat || '').trim());
+    return {
+      inStock: Math.round(inStock * 100) / 100,
+      virtualAllotment: Math.round(virtualAllotment * 100) / 100,
+      netBalance: Math.round((inStock - virtualAllotment) * 100) / 100,
+      virtualLots,
+      defaultBrand: String(firstIc.brand || first.brand || '').trim(),
+      defaultUom: String(firstIc.uom || first.unit || 'PCS').trim().toUpperCase(),
+      defaultRate: Number(firstIc.rate) || Number(first.cost) || 0,
+      brandOptions,
+      itemCode: String(firstIc.item_code || first.itemCode || first.item_code || codeUpper || '').trim().toUpperCase(),
+      photoUrl: resolvedPhoto
+    };
+  }, [effectiveMaterials, openPoDbItemCodes, openPoVirtualAllotmentByMatId, openPoVirtualAllotmentLotsByMatId]);
 
   const [poViewMode, setPoViewMode] = useState(initialPoViewMode);
 
@@ -1890,96 +2612,13 @@ export default function GeneratePOView({
 
   const handleDownloadPOFromHistory = async (po) => {
     if (!po) return;
-
-    let poRows = [];
-    if (Array.isArray(po.items)) {
-      poRows = po.items;
-    } else {
-      try {
-        poRows = JSON.parse(po.items || '[]');
-      } catch (err) {
-        console.error("Failed to parse po items:", err);
-      }
+    try {
+      const { doc, fileName } = await buildStandardPoPdfDoc(po);
+      downloadPdfBlob(doc, fileName || `${po.poNumber || 'PO'}.pdf`);
+    } catch (err) {
+      console.error('Failed to download PO PDF:', err);
+      alert('Failed to generate PO PDF: ' + (err?.message || err));
     }
-
-    const orderDatePart = po.date ? (po.date.includes(' ') ? po.date.split(' ')[0] : po.date) : todayISO();
-    const orderTimePart = po.date && po.date.includes(' ') ? po.date.split(' ')[1] : '';
-
-    const payload = {
-      meta: {
-        poNumber: po.poNumber,
-        lotNo: po.lotNo || null,
-        designName: po.designName || null,
-        orderDate: orderDatePart,
-        orderTime: orderTimePart,
-        expectedDate: po.deliveryDate || null,
-        expectedTime: null,
-        supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || '').trim() || null,
-        requisitionRaisedBy: (po.requisitionRaisedBy || '').trim(),
-        preparedBy: (po.preparedBy || '').trim(),
-        approvedBy: (po.approvedBy || '').trim(),
-        remarks: po.remarks || "",
-        createdAt: po.date || new Date().toISOString(),
-        brandEnabled: poRows.some(r => r.brand) || !!po.brand,
-        shadeEnabled: poRows.some(r => r.shade || (r.description && r.description !== r.name)),
-        gstEnabled: po.tax > 0,
-        gstPercentage: po.taxRate || 18,
-      },
-      supplierName: po.vendorName || '',
-      // supplierAddress: po.vendorAddress || '',
-      // supplierEmail: po.vendorEmail || '',
-      // supplierPhone: '',
-      rows: poRows.map((r, i) => {
-        const isMySQLFormat = r.name !== undefined;
-        return {
-          line: r.line || (i + 1),
-          department: r.department || r.dept || "Trims",
-          description: isMySQLFormat ? r.name : (r.description || r.item || ""),
-          brand: r.brand || "",
-          shade: r.shade || (isMySQLFormat && r.description && r.description !== r.name ? r.description : ""),
-          uom: isMySQLFormat ? (r.unit || r.uom || "PCS") : (r.uom || r.unit || "PCS"),
-          qty: parseFloat(isMySQLFormat ? (r.qty ?? r.quantity) : (r.qty || r.quantity)) || 0,
-          rate: parseFloat(isMySQLFormat ? (r.price ?? r.rate) : (r.rate || r.price)) || 0,
-          amount: (parseFloat(isMySQLFormat ? (r.qty ?? r.quantity) : (r.qty || r.quantity)) || 0) * (parseFloat(isMySQLFormat ? (r.price ?? r.rate) : (r.rate || r.price)) || 0)
-        };
-      }),
-      totals: {
-        sub: po.subtotal || 0,
-        gstAmount: po.tax || 0,
-        grandTotal: po.total || 0
-      }
-    };
-
-    const systemBaseUrl = await resolveLocalSystemUrl();
-    const { gateUrl, recvUrl, storeUrl } = buildPoQrUrls({
-      base: systemBaseUrl || WEB_APP_BASE,
-      poNo: po.poNumber,
-      orderDate: payload.meta.orderDate,
-      expectedDate: payload.meta.expectedDate,
-      supervisorName: (po.supervisorName || po.supervisor || po.Supervisor || '').trim() || po.preparedBy || po.approvedBy,
-    });
-
-    const [gateQR, recvQR, storeQR] = await Promise.all([
-      toDataURL_QR(gateUrl, 320),
-      toDataURL_QR(recvUrl, 320),
-      toDataURL_QR(storeUrl, 320),
-    ]);
-
-    const doc = generatePurchaseOrderPDF({
-      payload,
-      options: {
-        qrGateImage: gateQR,
-        qrRecvImage: recvQR,
-        qrStoreImage: storeQR,
-        qrSide: 96,
-        brandEnabled: payload.meta.brandEnabled,
-        shadeEnabled: payload.meta.shadeEnabled,
-        gstEnabled: payload.meta.gstEnabled,
-        gstPercentage: payload.meta.gstPercentage
-      },
-    });
-
-    downloadPdfBlob(doc, `${po.poNumber}.pdf`);
   };
 
   const handleExportPOReportPDF = () => {
@@ -2491,7 +3130,7 @@ export default function GeneratePOView({
   };
 
   const [poNumber, setPoNumber] = useState(() => {
-    return generateNextPoNumber(Array.isArray(pos) ? pos.map(p => p.poNumber) : []);
+    return generateNextPoNumber(Array.isArray(pos) ? pos.map(p => p.poNumber) : [], null, initialPoViewMode);
   });
   const [orderDate, setOrderDate] = useState(todayISO());
   const [orderTime, setOrderTime] = useState(nowTime());
@@ -2506,7 +3145,18 @@ export default function GeneratePOView({
   // const [supplierAddress, setSupplierAddress] = useState("");
   // const [supplierEmail, setSupplierEmail] = useState("");
   // const [supplierPhone, setSupplierPhone] = useState("");
-  const [rows, setRows] = useState([blankRow()]);
+  const [openPoRows, setOpenPoRows] = useState([blankRow()]);
+  const [lotPoRows, setLotPoRows] = useState([blankRow()]);
+  const [otherPoRows, setOtherPoRows] = useState([blankRow()]);
+  const rows = poViewMode === 'create'
+    ? openPoRows
+    : (poViewMode === 'lot_po' ? lotPoRows : otherPoRows);
+  const setRows = useCallback((updater) => {
+    const targetSetter = poViewMode === 'create'
+      ? setOpenPoRows
+      : (poViewMode === 'lot_po' ? setLotPoRows : setOtherPoRows);
+    targetSetter(updater);
+  }, [poViewMode]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSupervisorDialog, setShowSupervisorDialog] = useState(false);
 
@@ -3102,23 +3752,82 @@ export default function GeneratePOView({
     );
   };
 
+  const handleLoadAllBomForLot = async (rawLotVal) => {
+    const rawLotSource = rawLotVal !== undefined ? rawLotVal : (gateLotPickMode === 'pick' ? gateLotSelectedPick : gateLotInput);
+    const cleanLot = String(rawLotSource || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
+    if (!cleanLot) return alert('Please select or enter a Lot No.');
+    const matched = findDesignForLotNo(cleanLot);
+    let bomList = matched?.bom;
+    if (typeof bomList === 'string') {
+      try { bomList = JSON.parse(bomList); } catch (_) { bomList = []; }
+    }
+    if (!matched || !Array.isArray(bomList) || bomList.length === 0) {
+      return alert(`❌ Cannot generate PO for Lot #${cleanLot}!\n\nBOM is not created for this lot. Please create the BOM for Lot #${cleanLot} first.`);
+    }
+    const bomYesItems = Array.from(new Set(
+      bomList
+        .filter(b => String(b?.status || '').trim().toLowerCase() === 'yes')
+        .map(b => String(b?.name || b?.accessoryName || b?.componentName || b?.description || '').trim())
+        .filter(Boolean)
+    ));
+    if (bomYesItems.length === 0) {
+      return alert(`No "Yes" BOM items found for Lot #${cleanLot}.`);
+    }
+    const resolvedLot = matched?.id ? String(matched.id) : cleanLot;
+    const newEntries = [];
+    bomYesItems.forEach((itemName, i) => {
+      const entryKey = `${resolvedLot.toLowerCase()}||${itemName.toLowerCase()}`;
+      if (!gateLots.some(l => l.key === entryKey)) {
+        newEntries.push({
+          id: `${entryKey}-${Date.now()}-${i}`,
+          key: entryKey,
+          lotNo: resolvedLot,
+          itemName,
+          design: matched,
+          eligibility: null,
+          checking: true
+        });
+      }
+    });
+    if (newEntries.length === 0) {
+      return alert(`All BOM "Yes" items for Lot #${resolvedLot} are already in the list.`);
+    }
+    setGateLots(prev => [...prev, ...newEntries]);
+    await Promise.all(newEntries.map(async (entry) => {
+      const elig = await checkSingleLotEligibility(resolvedLot, entry.itemName);
+      setGateLots(prev => prev.map(item =>
+        item.id === entry.id ? { ...item, eligibility: elig, checking: false } : item
+      ));
+    }));
+  };
+
   const handleAddGateLot = async (rawLotVal, rawItemVal) => {
     const rawLotSource = rawLotVal !== undefined ? rawLotVal : (gateLotPickMode === 'pick' ? gateLotSelectedPick : gateLotInput);
     const cleanLot = String(rawLotSource || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
     const cleanItem = String(rawItemVal !== undefined ? rawItemVal : gateItemNameInput || '').trim().replace(/\s+/g, ' ');
     if (!cleanLot) return alert('Please select or enter a Lot No.');
-    if (!cleanItem) return alert('Please select an Item Name.');
-    const addedItemNames = Array.from(new Set((customDepartments || []).filter(d => d && !DEFAULT_DEPARTMENTS.includes(d))));
-    const matchedAddedItem = addedItemNames.find(d => d.toLowerCase() === cleanItem.toLowerCase());
-    if (!matchedAddedItem) {
-      return alert('Please choose a valid Item Name from the added list (or click "+ Add Item Name" to add it first).');
+    if (!cleanItem) {
+      return handleLoadAllBomForLot(cleanLot);
     }
-    const finalItemName = matchedAddedItem;
-
     const matched = findDesignForLotNo(cleanLot);
-    if (!matched || !Array.isArray(matched.bom) || matched.bom.length === 0) {
+    let bomList = matched?.bom;
+    if (typeof bomList === 'string') {
+      try { bomList = JSON.parse(bomList); } catch (_) { bomList = []; }
+    }
+    if (!matched || !Array.isArray(bomList) || bomList.length === 0) {
       return alert(`❌ Cannot generate PO for Lot #${cleanLot}!\n\nBOM is not created for this lot. Please create the BOM for Lot #${cleanLot} first.`);
     }
+    const bomYesItems = Array.from(new Set(
+      bomList
+        .filter(b => String(b?.status || '').trim().toLowerCase() === 'yes')
+        .map(b => String(b?.name || b?.accessoryName || b?.componentName || b?.description || '').trim())
+        .filter(Boolean)
+    ));
+    const matchedBomItem = bomYesItems.find(d => d.toLowerCase() === cleanItem.toLowerCase());
+    if (!matchedBomItem) {
+      return alert(`Please choose a valid BOM "Yes" Item Name for Lot #${cleanLot}.`);
+    }
+    const finalItemName = matchedBomItem;
     const resolvedLot = matched?.id ? String(matched.id) : cleanLot;
     const entryKey = `${resolvedLot.toLowerCase()}||${finalItemName.toLowerCase()}`;
 
@@ -3285,24 +3994,92 @@ export default function GeneratePOView({
       const d = gl.design;
       const itemNorm = gl.itemName.trim().toLowerCase();
       const matchedDept = departments.find(dep => dep.toLowerCase() === itemNorm);
-      const bomList = (d && Array.isArray(d.bom))
-        ? d.bom.filter(item => String(item.status).toLowerCase() === 'yes')
+      let rawBom = d?.bom;
+      if (typeof rawBom === 'string') {
+        try { rawBom = JSON.parse(rawBom); } catch (_) { rawBom = []; }
+      }
+      const bomList = Array.isArray(rawBom)
+        ? rawBom.filter(item => String(item.status).toLowerCase() === 'yes')
         : [];
       const matchingBom = bomList.find(b =>
         String(b.category || '').trim().toLowerCase() === itemNorm ||
-        String(b.name || '').trim().toLowerCase() === itemNorm
+        String(b.name || '').trim().toLowerCase() === itemNorm ||
+        String(b.accessoryName || '').trim().toLowerCase() === itemNorm
       );
-      const descText = matchedDept
-        ? (matchingBom ? matchingBom.name + (matchingBom.detail ? ` (${matchingBom.detail})` : '') : '')
-        : gl.itemName;
+
+      // Check if BOM line already has a mapped material
+      const targetMatIdUpper = String(matchingBom?.materialId || '').trim().toUpperCase();
+      const mappedMat = targetMatIdUpper
+        ? (effectiveMaterials || []).find(m =>
+          String(m.id || '').trim().toUpperCase() === targetMatIdUpper ||
+          String(m.itemCode || m.stCode || '').trim().toUpperCase() === targetMatIdUpper
+        )
+        : null;
+      const mappedCodeUpper = String(mappedMat?.itemCode || mappedMat?.stCode || '').trim().toUpperCase();
+      const mappedMatIdUpper = String(mappedMat?.id || matchingBom?.materialId || '').trim().toUpperCase();
+      const mappedMatCatLower = String(mappedMat?.category || '').trim().toLowerCase();
+      const mappedMatNameLower = String(mappedMat?.name || '').trim().toLowerCase();
+      const mappedIc = (mappedMat || matchingBom?.materialId)
+        ? (
+            (mappedCodeUpper && (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === mappedCodeUpper)) ||
+            (mappedMatIdUpper && (openPoDbItemCodes || []).find(ic =>
+              String(ic?.mt_code || '').trim().toUpperCase() === mappedMatIdUpper ||
+              String(ic?.item_code || '').trim().toUpperCase() === mappedMatIdUpper
+            )) ||
+            (mappedMatNameLower && (openPoDbItemCodes || []).find(ic =>
+              String(ic?.item_name || '').trim().toLowerCase() === mappedMatNameLower &&
+              (!mappedMatCatLower || String(ic?.category || '').trim().toLowerCase() === mappedMatCatLower)
+            )) ||
+            null
+          )
+        : null;
+
+      const guessedCat = openPoCategories.find(c => {
+        const cLow = c.toLowerCase();
+        return cLow === itemNorm || itemNorm.includes(cLow) || cLow.includes(itemNorm);
+      }) || '';
+
+      const rawMappedCat = String(mappedIc?.category || mappedMat?.category || '').trim().toUpperCase();
+      const catCompatible = !guessedCat || !rawMappedCat ||
+        rawMappedCat === guessedCat ||
+        rawMappedCat.includes(guessedCat) ||
+        guessedCat.includes(rawMappedCat);
+      const isBomMapped = Boolean((mappedMat || mappedIc) && catCompatible);
+
+      const cleanLot = String(gl.lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
+      const baseLotQty = lotCuttingQtyMap[cleanLot] || Number(d?.quantity) || 100;
+      const perPc = parseFloat(matchingBom?.detail) || 1;
+      const calcQty = Math.round(baseLotQty * perPc);
+
+      if (isBomMapped) {
+        const mappedCat = String(guessedCat || rawMappedCat || '').trim().toUpperCase();
+        const mappedPhoto = String(mappedIc?.photo_url || mappedIc?.photoUrl || mappedMat?.imageUrl || mappedMat?.image_url || mappedMat?.photo_url || '').trim();
+        return {
+          department: matchedDept || gl.itemName,
+          openCategory: mappedCat,
+          itemCode: String(mappedIc?.item_code || mappedMat?.itemCode || mappedMat?.stCode || '').trim().toUpperCase(),
+          description: String(mappedIc?.item_name || mappedMat?.name || '').trim(),
+          photoUrl: getCleanImageUrl(mappedPhoto),
+          lotNo: gl.lotNo,
+          brand: String(mappedIc?.brand || mappedMat?.brand || d?.brand || '').trim(),
+          shade: '',
+          uom: String(mappedIc?.uom || mappedMat?.unit || 'PCS').trim().toUpperCase(),
+          qty: calcQty,
+          rate: Number(mappedIc?.rate) || Number(mappedMat?.cost) || 0
+        };
+      }
+
       return {
         department: matchedDept || gl.itemName,
-        description: descText,
+        openCategory: guessedCat,
+        itemCode: '',
+        description: '',
+        photoUrl: '',
         lotNo: gl.lotNo,
         brand: d?.brand || '',
         shade: '',
         uom: 'PCS',
-        qty: 100,
+        qty: calcQty,
         rate: 0
       };
     });
@@ -3334,6 +4111,69 @@ export default function GeneratePOView({
     setLotGateListMsg('');
     setLotPoStep(2);
   };
+
+  // Auto-hydrate Lot PO rows from BOM materialId once effectiveMaterials / openPoDbItemCodes finish loading
+  useEffect(() => {
+    if (poViewMode !== 'lot_po') return;
+    if ((effectiveMaterials || []).length === 0 && (openPoDbItemCodes || []).length === 0) return;
+    setRows(prev => {
+      if (!Array.isArray(prev) || prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map(r => {
+        if (!r || !r.lotNo || !r.department || r.description || r.itemCode) return r;
+        const d = findDesignForLotNo(r.lotNo);
+        if (!d) return r;
+        let rawBom = d.bom;
+        if (typeof rawBom === 'string') {
+          try { rawBom = JSON.parse(rawBom); } catch (_) { rawBom = []; }
+        }
+        if (!Array.isArray(rawBom)) return r;
+        const itemNorm = String(r.department || '').trim().toLowerCase();
+        const matchingBom = rawBom.find(b =>
+          String(b?.status || '').trim().toLowerCase() === 'yes' && (
+            String(b?.category || '').trim().toLowerCase() === itemNorm ||
+            String(b?.name || '').trim().toLowerCase() === itemNorm ||
+            String(b?.accessoryName || '').trim().toLowerCase() === itemNorm
+          )
+        );
+        const targetMatIdUpper = String(matchingBom?.materialId || '').trim().toUpperCase();
+        if (!targetMatIdUpper) return r;
+        const mappedMat = (effectiveMaterials || []).find(m =>
+          String(m.id || '').trim().toUpperCase() === targetMatIdUpper ||
+          String(m.itemCode || m.stCode || '').trim().toUpperCase() === targetMatIdUpper
+        );
+        const mappedCodeUpper = String(mappedMat?.itemCode || mappedMat?.stCode || '').trim().toUpperCase();
+        const mappedMatCatLower = String(mappedMat?.category || '').trim().toLowerCase();
+        const mappedMatNameLower = String(mappedMat?.name || '').trim().toLowerCase();
+        const mappedIc =
+          (mappedCodeUpper && (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === mappedCodeUpper)) ||
+          (openPoDbItemCodes || []).find(ic =>
+            String(ic?.mt_code || '').trim().toUpperCase() === targetMatIdUpper ||
+            String(ic?.item_code || '').trim().toUpperCase() === targetMatIdUpper
+          ) ||
+          (mappedMatNameLower && (openPoDbItemCodes || []).find(ic =>
+            String(ic?.item_name || '').trim().toLowerCase() === mappedMatNameLower &&
+            (!mappedMatCatLower || String(ic?.category || '').trim().toLowerCase() === mappedMatCatLower)
+          )) ||
+          null;
+        if (!mappedMat && !mappedIc) return r;
+        changed = true;
+        const mappedCat = String(mappedIc?.category || mappedMat?.category || r.openCategory || '').trim().toUpperCase();
+        const mappedPhoto = String(mappedIc?.photo_url || mappedIc?.photoUrl || mappedMat?.imageUrl || mappedMat?.image_url || mappedMat?.photo_url || '').trim();
+        return {
+          ...r,
+          openCategory: mappedCat,
+          itemCode: String(mappedIc?.item_code || mappedMat?.itemCode || mappedMat?.stCode || '').trim().toUpperCase(),
+          description: String(mappedIc?.item_name || mappedMat?.name || '').trim(),
+          photoUrl: getCleanImageUrl(mappedPhoto),
+          brand: String(mappedIc?.brand || mappedMat?.brand || r.brand || '').trim(),
+          uom: String(mappedIc?.uom || mappedMat?.unit || r.uom || 'PCS').trim().toUpperCase(),
+          rate: Number(mappedIc?.rate) || Number(mappedMat?.cost) || r.rate || 0
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [poViewMode, effectiveMaterials, openPoDbItemCodes, findDesignForLotNo]);
 
   const renderLotPoStep1Gatekeeper = () => {
     const typedLotNorm = normalizeLotToken(gateLotInput);
@@ -3407,18 +4247,6 @@ export default function GeneratePOView({
                   ✕ Clear Item
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setTargetRowForDept(null);
-                  setNewDeptInput('');
-                  setShowAddDeptDialog(true);
-                }}
-                style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '6px', color: '#1d4ed8', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer', padding: '3px 10px' }}
-                title="Add new Item Name to list"
-              >
-                + Add Item Name
-              </button>
             </div>
           </div>
 
@@ -3436,8 +4264,22 @@ export default function GeneratePOView({
             <SmartDropdown
               value={gateItemNameInput}
               onChange={(val) => setGateItemNameInput(val)}
-              options={Array.from(new Set((customDepartments || []).filter(d => d && !DEFAULT_DEPARTMENTS.includes(d)))).sort((a, b) => a.localeCompare(b))}
-              placeholder="🔍 Search & Select Item Name *..."
+              options={(() => {
+                const typedDesign = gateLotInput.trim() ? findDesignForLotNo(gateLotInput) : null;
+                let bomList = typedDesign?.bom;
+                if (typeof bomList === 'string') {
+                  try { bomList = JSON.parse(bomList); } catch (_) { bomList = []; }
+                }
+                if (Array.isArray(bomList) && bomList.length > 0) {
+                  const yesItems = bomList
+                    .filter(b => String(b?.status || '').trim().toLowerCase() === 'yes')
+                    .map(b => String(b?.name || b?.accessoryName || b?.componentName || b?.description || '').trim())
+                    .filter(Boolean);
+                  return Array.from(new Set(yesItems)).sort((a, b) => a.localeCompare(b));
+                }
+                return [];
+              })()}
+              placeholder={gateLotInput.trim() ? '🔍 Search & Select BOM "Yes" Item Name *...' : 'Enter Lot No first to see BOM Yes items...'}
               inputStyle={{ height: '42px', background: '#ffffff', borderColor: '#bfdbfe', fontWeight: '600' }}
             />
             <button
@@ -4199,13 +5041,25 @@ export default function GeneratePOView({
 
       setAvailablePONumbers(combined);
       if (!prefilledPoData) {
-        const localNext = generateNextPoNumber(combined, orderDate);
-        setPoNumber(serverNextPo || localNext);
+        const localNext = generateNextPoNumber(combined, orderDate, poViewMode);
+        setPoNumber(poViewMode === 'create' ? (serverNextPo || localNext) : localNext);
       }
     } catch (e) {
       console.warn("Could not load PO numbers list:", e);
     }
   }
+
+  // Keep PO Number isolated per mode (Open PO = PO/..., Lot PO = LOT-PO/..., Shade PO = SHADE-PO/...)
+  useEffect(() => {
+    if (prefilledPoData) return;
+    if (poViewMode === 'create' || poViewMode === 'lot_po' || poViewMode === 'shade_po') {
+      const combined = Array.from(new Set([
+        ...(Array.isArray(availablePONumbers) ? availablePONumbers : []),
+        ...(Array.isArray(pos) ? pos.map(p => (p.poNumber || '').trim()) : [])
+      ].filter(Boolean)));
+      setPoNumber(generateNextPoNumber(combined, orderDate, poViewMode));
+    }
+  }, [poViewMode]);
 
   // Pre-fill PO handler
   useEffect(() => {
@@ -4528,18 +5382,30 @@ export default function GeneratePOView({
     // supplierAddress,
     // supplierEmail,
     // supplierPhone,
-    rows: rows.map((r, i) => ({
-      line: i + 1,
-      department: r.department,
-      description: r.lotNo ? `${r.description} [Lot #${String(r.lotNo).trim()}]` : r.description,
-      lotNo: (r.lotNo || "").trim(),
-      brand: r.brand || "",
-      shade: r.shade || "",
-      uom: r.uom,
-      qty: +r.qty || 0,
-      rate: +r.rate || 0,
-      amount: (+r.qty || 0) * (+r.rate || 0),
-    })),
+    rows: rows.map((r, i) => {
+      const st = getOpenPoItemStats(r.openCategory || r.department, r.description, r.brand, r.itemCode);
+      const stCode = String(r.itemCode || st.itemCode || '').trim().toUpperCase();
+      return {
+        line: i + 1,
+        department: r.department,
+        openCategory: String(r.openCategory || r.department || '').trim().toUpperCase(),
+        itemCode: stCode,
+        mappedItemName: r.description || '',
+        photoUrl: r.photoUrl || st.photoUrl || '',
+        description: r.lotNo ? `${r.description} [Lot #${String(r.lotNo).trim()}]` : r.description,
+        lotNo: (r.lotNo || "").trim(),
+        brand: r.brand || "",
+        shade: r.shade || "",
+        inStock: st.inStock,
+        virtualAllotment: st.virtualAllotment,
+        balance: st.netBalance,
+        virtualLots: st.virtualLots || [],
+        uom: r.uom,
+        qty: +r.qty || 0,
+        rate: +r.rate || 0,
+        amount: (+r.qty || 0) * (+r.rate || 0),
+      };
+    }),
     totals,
   });
 
@@ -4851,16 +5717,35 @@ export default function GeneratePOView({
 
     try {
       const payload = makePayload();
+      const existingPoSet = new Set([
+        ...(Array.isArray(availablePONumbers) ? availablePONumbers : []),
+        ...(Array.isArray(pos) ? pos.map(p => p.poNumber) : [])
+      ].map(s => String(s || '').trim().toUpperCase()).filter(Boolean));
+      if (existingPoSet.has(String(payload.meta.poNumber || '').trim().toUpperCase())) {
+        const safeNext = generateNextPoNumber(Array.from(existingPoSet), orderDate, poViewMode);
+        payload.meta.poNumber = safeNext;
+        setPoNumber(safeNext);
+      }
 
       // Save locally to MySQL Database via Parent App Handler
       const mappedItemsForMySQL = payload.rows.map(r => ({
         line: r.line,
         department: r.department || 'Trims',
+        category: r.openCategory || r.department || 'TRIMS',
+        itemCode: r.itemCode || '',
+        stCode: r.itemCode || '',
+        photoUrl: r.photoUrl || '',
+        bomItemName: r.department || '',
+        mappedItemName: r.mappedItemName || r.description || '',
         name: r.description,
         description: r.description,
         lotNo: r.lotNo || '',
         brand: r.brand || '',
         shade: r.shade || '',
+        inStock: Number(r.inStock) || 0,
+        virtualAllotment: Number(r.virtualAllotment) || 0,
+        balance: Number(r.balance) || 0,
+        virtualLots: Array.isArray(r.virtualLots) ? r.virtualLots : [],
         qty: r.qty,
         rate: r.rate,
         price: r.rate,
@@ -4868,6 +5753,29 @@ export default function GeneratePOView({
         uom: r.uom,
         amount: (r.qty || 0) * (r.rate || 0)
       }));
+      const balanceSheetSnapshot = mappedItemsForMySQL.map(it => ({
+        line: it.line,
+        lotNo: it.lotNo,
+        stId: it.itemCode,
+        itemCode: it.itemCode,
+        photoUrl: it.photoUrl || '',
+        category: it.category,
+        bomItemName: it.bomItemName,
+        mappedItemName: it.mappedItemName,
+        brand: it.brand,
+        shade: it.shade,
+        inStock: it.inStock,
+        virtualAllotment: it.virtualAllotment,
+        balance: it.balance,
+        virtualLots: it.virtualLots,
+        qty: it.qty,
+        uom: it.uom,
+        rate: it.rate,
+        amount: it.amount
+      }));
+      const inStockTotal = balanceSheetSnapshot.reduce((s, r) => s + (Number(r.inStock) || 0), 0);
+      const virtualAllotmentTotal = balanceSheetSnapshot.reduce((s, r) => s + (Number(r.virtualAllotment) || 0), 0);
+      const balanceTotal = Math.round((inStockTotal - virtualAllotmentTotal) * 100) / 100;
       const rowLotNos = Array.from(new Set(payload.rows.map(r => String(r.lotNo || '').trim()).filter(Boolean)));
       const effectiveLotNo = selectedDesignId || (rowLotNos.length > 0 ? rowLotNos.join(', ') : '');
 
@@ -4911,6 +5819,11 @@ export default function GeneratePOView({
         designName: matchedDesign ? matchedDesign.name : (selectedDesignId ? `Lot #${selectedDesignId}` : 'Custom PO'),
         designCategory: matchedDesign ? (matchedDesign.category || 'General') : (effectiveLotNo ? 'Lot Order' : 'N/A'),
         lotNo: effectiveLotNo,
+        lot_nos: rowLotNos.join(', ') || effectiveLotNo,
+        in_stock_total: inStockTotal,
+        virtual_allotment_total: virtualAllotmentTotal,
+        balance_total: balanceTotal,
+        balance_sheet_json: balanceSheetSnapshot,
         items: mappedItemsForMySQL,
         subtotal: totals.sub,
         taxRate: gstPercentage,
@@ -4979,11 +5892,13 @@ export default function GeneratePOView({
         supervisorName: cleanSupervisorValue(supervisorName) || preparedBy || approvedBy,
       });
 
-      const [gateQR, recvQR, storeQR] = await Promise.all([
+      const [gateQR, recvQR, storeQR, preloadedRows] = await Promise.all([
         toDataURL_QR(gateUrl, 320),
         toDataURL_QR(recvUrl, 320),
         toDataURL_QR(storeUrl, 320),
+        preloadPdfRowPhotos(payload.rows),
       ]);
+      payload.rows = preloadedRows;
 
       const doc = generatePurchaseOrderPDF({
         payload,
@@ -5052,9 +5967,56 @@ export default function GeneratePOView({
       <style>{`
         .po-split-layout {
           display: grid;
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
           gap: 28px;
           align-items: start;
+          width: 100%;
+          max-width: 100%;
+        }
+        .po-right-pane {
+          min-width: 0;
+          width: 100%;
+          max-width: 100%;
+        }
+        .open-po-identity-grid {
+          display: grid;
+          grid-template-columns: 145px 170px minmax(220px, 1.5fr) minmax(150px, 1fr);
+          gap: 12px;
+          flex: 1;
+          min-width: 0;
+        }
+        .open-po-metrics-grid {
+          display: grid;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          gap: 12px;
+          align-items: stretch;
+        }
+        .open-po-summary-grid {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 12px;
+        }
+        @keyframes openPoSpin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @media (max-width: 1120px) {
+          .open-po-identity-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .open-po-metrics-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+          .open-po-summary-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        @media (max-width: 640px) {
+          .open-po-identity-grid,
+          .open-po-metrics-grid,
+          .open-po-summary-grid {
+            grid-template-columns: 1fr;
+          }
         }
         .po-dropdown-card {
           background: #ffffff !important;
@@ -5189,8 +6151,12 @@ export default function GeneratePOView({
           border: 1px solid var(--border-color, #e2e8f0);
           border-radius: 20px;
           box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.08), 0 8px 16px -8px rgba(15, 23, 42, 0.04);
-          padding: 36px;
+          padding: 28px;
           min-height: 700px;
+          min-width: 0;
+          width: 100%;
+          max-width: 100%;
+          box-sizing: border-box;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -5367,7 +6333,7 @@ export default function GeneratePOView({
               display: 'flex', alignItems: 'center', gap: '6px'
             }}
           >
-            <PlusCircle size={16} /> Create PO
+            <PlusCircle size={16} /> Open PO
           </button>
           <button
             type="button"
@@ -6898,285 +7864,1333 @@ export default function GeneratePOView({
                 </div>
 
                 {/* Paper Items Table */}
-                <div className="custom-table-container" style={{ borderRadius: '10px', border: '1px solid #cbd5e1', overflow: 'hidden', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)' }}>
-                  <table className="custom-table" style={{ background: 'transparent', width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)' }}>
-                        <th style={{ width: '38px', textAlign: 'center', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>#</th>
-                        {(poViewMode === 'lot_po' || poViewMode === 'shade_po' || poMode !== 'normal') && lotNoEnabled && <th style={{ width: '125px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>LOT NO</th>}
-                        <th style={{ width: '145px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                            <span>ITEM NAME *</span>
-                            {poViewMode !== 'lot_po' && (
+                {(poViewMode === 'create' || poViewMode === 'lot_po') ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
+                    <datalist id="open-po-st-codes-datalist">
+                      {(openPoDbItemCodes || []).map(ic => (
+                        <option key={ic.item_code} value={ic.item_code}>
+                          {`${ic.item_code} — ${ic.item_name || ''}${ic.category ? ` [${String(ic.category).toUpperCase()}]` : ''}${ic.brand ? ` (${ic.brand})` : ''}`}
+                        </option>
+                      ))}
+                    </datalist>
+
+                    {rows.map((row, idx) => {
+                      const rawCat = row.openCategory !== undefined ? row.openCategory : (row.description || row.itemCode ? (row.department || '') : '');
+                      const selectedCat = String(rawCat || '').trim().toUpperCase();
+                      const catItemOptions = getOpenPoItemsForCategory(selectedCat);
+                      const stats = getOpenPoItemStats(selectedCat, row.description, row.brand, row.itemCode);
+                      const rowPhoto = stats.photoUrl || row.photoUrl || '';
+                      const rowStCode = row.itemCode || stats.itemCode || '';
+                      const rowSelectKey = row.itemCode
+                        ? `ic:${String(row.itemCode).trim().toUpperCase()}`
+                        : (row.description ? (catItemOptions.find(o => o.name.toLowerCase() === String(row.description).trim().toLowerCase())?.key || `mat:${row.description}`) : '');
+                      const hasSelectOpt = !rowSelectKey || catItemOptions.some(o => o.key === rowSelectKey);
+                      const rowAmt = (+row.qty || 0) * (+row.rate || 0);
+
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            borderRadius: '14px',
+                            border: '1.5px solid #cbd5e1',
+                            background: '#ffffff',
+                            boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)',
+                            overflow: 'hidden'
+                          }}
+                        >
+                          {/* Container A1: Navy Item Header Bar */}
+                          <div style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '9px 14px',
+                            background: 'linear-gradient(135deg, #0f2557 0%, #1e3a8a 100%)',
+                            color: '#ffffff'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{
+                                background: 'rgba(255,255,255,0.18)',
+                                color: '#ffffff',
+                                fontWeight: '900',
+                                fontSize: '11px',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                border: '1px solid rgba(255,255,255,0.28)'
+                              }}>
+                                ITEM #{idx + 1}
+                              </span>
+                              {poViewMode === 'lot_po' && row.lotNo && (() => {
+                                const cleanLot = String(row.lotNo).trim().replace(/^(lot\s*#?|#)/i, '').trim();
+                                const cutQty = lotCuttingQtyMap[cleanLot] || 0;
+                                return (
+                                  <>
+                                    <span style={{
+                                      background: '#dbeafe',
+                                      color: '#1e3a8a',
+                                      fontWeight: '900',
+                                      fontSize: '11.5px',
+                                      padding: '3px 9px',
+                                      borderRadius: '6px'
+                                    }}>
+                                      LOT #{cleanLot}
+                                    </span>
+                                    {cutQty > 0 && (
+                                      <span style={{
+                                        background: 'rgba(16, 185, 129, 0.22)',
+                                        color: '#a7f3d0',
+                                        fontWeight: '800',
+                                        fontSize: '11px',
+                                        padding: '3px 8px',
+                                        borderRadius: '6px'
+                                      }}>
+                                        Cut Qty: {Number(cutQty).toLocaleString()} pcs
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                              {rowStCode && (
+                                <span style={{
+                                  background: '#ffffff',
+                                  color: '#0f2557',
+                                  fontFamily: 'monospace',
+                                  fontWeight: '900',
+                                  fontSize: '11.5px',
+                                  padding: '3px 9px',
+                                  borderRadius: '6px'
+                                }}>
+                                  {rowStCode}
+                                </span>
+                              )}
+                              <span style={{ fontWeight: '700', fontSize: '12.5px', color: '#e2e8f0' }}>
+                                {row.description ? row.description : (poViewMode === 'lot_po' ? `BOM: ${row.department || 'Item'} — Choose Item to Map` : 'Select ST Code or Category & Item')}
+                              </span>
+                              {poViewMode === 'lot_po' && (
+                                <span style={{
+                                  background: row.description ? '#dcfce7' : '#fef3c7',
+                                  color: row.description ? '#15803d' : '#92400e',
+                                  fontWeight: '800',
+                                  fontSize: '10.5px',
+                                  padding: '2px 8px',
+                                  borderRadius: '6px'
+                                }}>
+                                  {row.description ? '✓ Mapped' : '⚠ Not Mapped — Choose Item'}
+                                </span>
+                              )}
+                              {selectedCat && (
+                                <span style={{
+                                  background: 'rgba(59, 130, 246, 0.28)',
+                                  color: '#bfdbfe',
+                                  fontWeight: '700',
+                                  fontSize: '10.5px',
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  textTransform: 'uppercase'
+                                }}>
+                                  {selectedCat}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <div style={{
+                                background: 'rgba(255,255,255,0.14)',
+                                border: '1px solid rgba(255,255,255,0.25)',
+                                padding: '4px 12px',
+                                borderRadius: '8px',
+                                fontSize: '12.5px',
+                                fontWeight: '900',
+                                color: '#ffffff'
+                              }}>
+                                Amount: ₹{fmtMoney(rowAmt)}
+                              </div>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setTargetRowForDept(null);
-                                  setNewDeptInput("");
-                                  setShowAddDeptDialog(true);
-                                }}
+                                onClick={() => removeRow(idx)}
+                                title="Remove Item Row"
                                 style={{
-                                  background: 'rgba(255, 255, 255, 0.18)',
-                                  color: '#ffffff',
-                                  border: '1px solid rgba(255, 255, 255, 0.35)',
-                                  borderRadius: '5px',
-                                  padding: '2px 7px',
-                                  fontSize: '10px',
-                                  fontWeight: '700',
+                                  background: 'rgba(239, 68, 68, 0.18)',
+                                  border: '1px solid rgba(252, 165, 165, 0.45)',
+                                  color: '#fecaca',
+                                  borderRadius: '7px',
+                                  padding: '5px 8px',
                                   cursor: 'pointer',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '2px'
+                                  gap: '4px',
+                                  fontSize: '11px',
+                                  fontWeight: '700'
                                 }}
-                                title="Add custom item name"
                               >
-                                + Add
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Card Body */}
+                          <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            {/* Row 1: Photo + 4 Identity Containers */}
+                            <div style={{ display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' }}>
+                              <div style={{ flexShrink: 0 }}>
+                                {rowPhoto ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setOpenPoZoomPhoto({ url: rowPhoto, itemCode: rowStCode, name: row.description })}
+                                    title="Click to zoom item photo"
+                                    style={{
+                                      padding: 0,
+                                      border: '2px solid #93c5fd',
+                                      borderRadius: '10px',
+                                      overflow: 'hidden',
+                                      width: '62px',
+                                      height: '62px',
+                                      cursor: 'pointer',
+                                      background: '#fff',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      boxShadow: '0 2px 8px rgba(37, 99, 235, 0.12)'
+                                    }}
+                                  >
+                                    <img src={rowPhoto} alt={row.description || rowStCode} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  </button>
+                                ) : (
+                                  <div
+                                    title={row.description ? 'No photo uploaded for this item' : 'Select item or ST code'}
+                                    style={{
+                                      width: '62px',
+                                      height: '62px',
+                                      borderRadius: '10px',
+                                      border: '1.5px dashed #cbd5e1',
+                                      background: '#f8fafc',
+                                      color: '#94a3b8',
+                                      fontSize: '10.5px',
+                                      fontWeight: '700',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      textAlign: 'center'
+                                    }}
+                                  >
+                                    No Img
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="open-po-identity-grid">
+                                {/* ST CODE */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <label style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                    ST Code
+                                  </label>
+                                  <input
+                                    type="text"
+                                    list="open-po-st-codes-datalist"
+                                    value={row.itemCode || ''}
+                                    onChange={e => {
+                                      const val = e.target.value.toUpperCase();
+                                      const exact = (openPoDbItemCodes || []).find(
+                                        ic => String(ic?.item_code || '').trim().toUpperCase() === val.trim()
+                                      );
+                                      if (exact) {
+                                        const catUpper = String(exact.category || '').trim().toUpperCase();
+                                        if (poViewMode === 'lot_po' && selectedCat && catUpper && catUpper !== selectedCat) {
+                                          alert(`⚠ Category Locked!\n\nThis row is locked to "${row.department || selectedCat}" (${selectedCat}). You cannot select "${exact.item_code}" (${catUpper}) here.`);
+                                          return;
+                                        }
+                                        const icStats = getOpenPoItemStats(catUpper, exact.item_name, exact.brand, exact.item_code);
+                                        updateRow(idx, {
+                                          itemCode: exact.item_code,
+                                          openCategory: poViewMode === 'lot_po' ? (selectedCat || catUpper) : catUpper,
+                                          department: poViewMode === 'lot_po' ? (row.department || catUpper || 'TRIMS') : (catUpper || 'TRIMS'),
+                                          description: exact.item_name || '',
+                                          brand: exact.brand || icStats.defaultBrand || '',
+                                          uom: exact.uom || icStats.defaultUom || 'PCS',
+                                          rate: Number(exact.rate) || icStats.defaultRate || 0,
+                                          photoUrl: exact.photo_url || icStats.photoUrl || ''
+                                        });
+                                        syncOpenPoAllotmentForRow(idx);
+                                      } else {
+                                        updateRow(idx, { itemCode: val });
+                                      }
+                                    }}
+                                    onBlur={e => {
+                                      const found = handleOpenPoStCodeLookup(e.target.value);
+                                      if (found) {
+                                        const catUpper = String(found.category || '').trim().toUpperCase();
+                                        if (poViewMode === 'lot_po' && selectedCat && catUpper && catUpper !== selectedCat) {
+                                          alert(`⚠ Category Locked!\n\nThis row is locked to "${row.department || selectedCat}" (${selectedCat}). You cannot select "${found.item_code}" (${catUpper}) here.`);
+                                          updateRow(idx, { itemCode: row.itemCode && row.itemCode !== found.item_code ? row.itemCode : '' });
+                                          return;
+                                        }
+                                        const icStats = getOpenPoItemStats(catUpper, found.item_name, found.brand, found.item_code);
+                                        updateRow(idx, {
+                                          itemCode: found.item_code,
+                                          openCategory: poViewMode === 'lot_po' ? (selectedCat || catUpper) : catUpper,
+                                          department: poViewMode === 'lot_po' ? (row.department || catUpper || 'TRIMS') : (catUpper || 'TRIMS'),
+                                          description: found.item_name || '',
+                                          brand: found.brand || icStats.defaultBrand || '',
+                                          uom: found.uom || icStats.defaultUom || 'PCS',
+                                          rate: Number(found.rate) || icStats.defaultRate || 0,
+                                          photoUrl: found.photo_url || icStats.photoUrl || ''
+                                        });
+                                        syncOpenPoAllotmentForRow(idx);
+                                      }
+                                    }}
+                                    placeholder="ST00001"
+                                    style={{
+                                      width: '100%',
+                                      height: '38px',
+                                      boxSizing: 'border-box',
+                                      padding: '6px 10px',
+                                      fontSize: '12.5px',
+                                      fontWeight: '800',
+                                      fontFamily: 'monospace',
+                                      borderRadius: '8px',
+                                      border: rowStCode ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                                      background: rowStCode ? '#eff6ff' : '#ffffff',
+                                      color: '#1e3a8a',
+                                      textTransform: 'uppercase'
+                                    }}
+                                  />
+                                </div>
+
+                                {/* CATEGORY (Locked to BOM Item / Category in Lot PO) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <label style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                    {poViewMode === 'lot_po' ? 'BOM Category (Locked)' : 'Category *'}
+                                  </label>
+                                  <select
+                                    value={selectedCat}
+                                    disabled={poViewMode === 'lot_po'}
+                                    disabled={poViewMode === 'lot_po'}
+                                    title={poViewMode === 'lot_po' ? 'Category is locked to the eligible BOM item from Step 1' : 'Select Category'}
+                                    onChange={e => {
+                                      if (poViewMode === 'lot_po') return;
+                                      const newCat = e.target.value;
+                                      updateRow(idx, {
+                                        openCategory: newCat,
+                                        department: newCat,
+                                        itemCode: '',
+                                        photoUrl: '',
+                                        description: '',
+                                        brand: '',
+                                        uom: 'PCS',
+                                        rate: 0
+                                      });
+                                    }}
+                                    style={{
+                                      width: '100%',
+                                      height: '38px',
+                                      padding: '6px 10px',
+                                      fontSize: '12.5px',
+                                      fontWeight: '700',
+                                      borderRadius: '8px',
+                                      border: '1px solid #cbd5e1',
+                                      background: poViewMode === 'lot_po' ? '#f1f5f9' : '#ffffff',
+                                      color: poViewMode === 'lot_po' ? '#334155' : '#0f172a',
+                                      cursor: poViewMode === 'lot_po' ? 'not-allowed' : 'pointer'
+                                    }}
+                                  >
+                                    <option value="">{poViewMode === 'lot_po' && row.department ? `BOM: ${row.department}` : '-- Category --'}</option>
+                                    {selectedCat && !openPoCategories.includes(selectedCat) && (
+                                      <option value={selectedCat}>{selectedCat}</option>
+                                    )}
+                                    {openPoCategories.map(c => (
+                                      <option key={c} value={c}>{c}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* ITEM NAME */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                    <label style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                      Item Name *
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenPoItemSearchQuery('');
+                                        setOpenPoItemSearchAllCats(!selectedCat);
+                                        setOpenPoItemSearchModal({ rowIdx: idx, category: selectedCat });
+                                      }}
+                                      title="Fast search item by name, ST code, or brand"
+                                      style={{
+                                        border: '1px solid #93c5fd',
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        borderRadius: '6px',
+                                        padding: '2px 8px',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        fontSize: '10.5px',
+                                        fontWeight: '800'
+                                      }}
+                                    >
+                                      <Search size={11} />
+                                      <span>{poViewMode === 'lot_po' && !row.description ? 'Choose & Map' : 'Search'}</span>
+                                    </button>
+                                  </div>
+                                  <select
+                                    value={rowSelectKey}
+                                    onChange={e => {
+                                      const chosenKey = e.target.value;
+                                      const matchedOpt = catItemOptions.find(o => o.key === chosenKey);
+                                      if (!matchedOpt) {
+                                        updateRow(idx, { itemCode: '', photoUrl: '', description: '', brand: '', uom: 'PCS', rate: 0 });
+                                        return;
+                                      }
+                                      const itemStats = getOpenPoItemStats(selectedCat, matchedOpt.name, matchedOpt.brand, matchedOpt.itemCode);
+                                      updateRow(idx, {
+                                        openCategory: selectedCat,
+                                        department: poViewMode === 'lot_po' ? (row.department || selectedCat || 'TRIMS') : (selectedCat || 'TRIMS'),
+                                        itemCode: matchedOpt.itemCode || itemStats.itemCode || '',
+                                        photoUrl: matchedOpt.photoUrl || itemStats.photoUrl || '',
+                                        description: matchedOpt.name,
+                                        brand: matchedOpt.brand || itemStats.defaultBrand || '',
+                                        uom: matchedOpt.uom || itemStats.defaultUom || 'PCS',
+                                        rate: matchedOpt.rate || itemStats.defaultRate || 0
+                                      });
+                                      syncOpenPoAllotmentForRow(idx);
+                                    }}
+                                    style={{
+                                      width: '100%',
+                                      height: '38px',
+                                      padding: '6px 10px',
+                                      fontSize: '12.5px',
+                                      fontWeight: '700',
+                                      borderRadius: '8px',
+                                      border: (poViewMode === 'lot_po' && !row.description) ? '1.5px dashed #f59e0b' : '1.5px solid #93c5fd',
+                                      background: (poViewMode === 'lot_po' && !row.description) ? '#fffbeb' : '#ffffff',
+                                      color: (poViewMode === 'lot_po' && !row.description) ? '#92400e' : '#0f172a'
+                                    }}
+                                  >
+                                    <option value="">
+                                      {poViewMode === 'lot_po'
+                                        ? (selectedCat ? `⚠ Choose Item to Map (${row.department || selectedCat})...` : '⚠ Choose Category / Item to Map...')
+                                        : (selectedCat ? '-- Select Item Name --' : '-- Select Category First --')}
+                                    </option>
+                                    {!hasSelectOpt && rowSelectKey && (
+                                      <option value={rowSelectKey}>
+                                        {`${rowStCode ? `${rowStCode} — ` : ''}${row.description || rowStCode}${row.brand ? ` (${row.brand})` : ''}`}
+                                      </option>
+                                    )}
+                                    {catItemOptions.map(opt => (
+                                      <option key={opt.key} value={opt.key}>{opt.label}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* BRAND NAME */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <label style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                    Brand Name
+                                  </label>
+                                  <SmartDropdown
+                                    value={row.brand}
+                                    onChange={val => {
+                                      updateRow(idx, { brand: val });
+                                      saveBrandWithDebounce(val);
+                                    }}
+                                    options={Array.from(new Set([...stats.brandOptions, ...allBrandOptions]))}
+                                    placeholder="Brand..."
+                                    localStorageKey={LOCAL_STORAGE_KEYS.BRANDS}
+                                    onSaveToLocalStorage={() => setSavedBrands(getLocalStorageItem(LOCAL_STORAGE_KEYS.BRANDS, []))}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Row 2: 6 Balance Sheet & Order Entry Containers */}
+                            <div className="open-po-metrics-grid" style={{ position: 'relative', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px' }}>
+                              {openPoRowLoading[idx] && (
+                                <div style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  zIndex: 10,
+                                  background: 'rgba(255, 255, 255, 0.88)',
+                                  backdropFilter: 'blur(2px)',
+                                  borderRadius: '10px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '10px',
+                                  color: '#0f2557',
+                                  fontWeight: '800',
+                                  fontSize: '12.5px'
+                                }}>
+                                  <RefreshCw size={16} style={{ animation: 'openPoSpin 0.8s linear infinite', color: '#1d4ed8' }} />
+                                  <span>Fetching Live Stock &amp; Virtual Allotment...</span>
+                                </div>
+                              )}
+                              {/* IN STOCK */}
+                              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '4px', background: '#ffffff', border: '1px solid #dcfce7', borderRadius: '8px', padding: '8px 10px' }}>
+                                <span style={{ fontSize: '10px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>In Stock</span>
+                                <span style={{ fontSize: '15px', fontWeight: '900', color: row.description ? '#15803d' : '#94a3b8' }}>
+                                  {row.description ? stats.inStock.toLocaleString() : '—'}
+                                </span>
+                              </div>
+
+                              {/* VIRTUAL ALLOT. */}
+                              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '4px', background: '#ffffff', border: '1px solid #dbeafe', borderRadius: '8px', padding: '8px 10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                  <span style={{ fontSize: '10px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>Virtual Allot.</span>
+                                  {row.description && Array.isArray(stats.virtualLots) && stats.virtualLots.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenPoVirtualLotsModal({
+                                        itemCode: rowStCode,
+                                        itemName: row.description,
+                                        total: stats.virtualAllotment,
+                                        lots: stats.virtualLots
+                                      })}
+                                      title="View lots against this virtual allotment"
+                                      style={{
+                                        border: '1px solid #bfdbfe',
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        borderRadius: '5px',
+                                        padding: '2px 5px',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        fontSize: '10px',
+                                        fontWeight: '800'
+                                      }}
+                                    >
+                                      <Eye size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                                <span style={{ fontSize: '15px', fontWeight: '900', color: row.description ? '#1d4ed8' : '#94a3b8' }}>
+                                  {row.description ? stats.virtualAllotment.toLocaleString() : '—'}
+                                </span>
+                              </div>
+
+                              {/* BALANCE */}
+                              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '4px', background: '#ffffff', border: `1px solid ${stats.netBalance < 0 ? '#fecaca' : '#dcfce7'}`, borderRadius: '8px', padding: '8px 10px' }}>
+                                <span style={{ fontSize: '10px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>Balance</span>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                  <span style={{ fontSize: '15px', fontWeight: '900', color: !row.description ? '#94a3b8' : (stats.netBalance < 0 ? '#b91c1c' : '#15803d') }}>
+                                    {!row.description ? '—' : (stats.netBalance > 0 ? `+${stats.netBalance.toLocaleString()}` : stats.netBalance.toLocaleString())}
+                                  </span>
+                                  {row.description && stats.netBalance < 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateRow(idx, { qty: Math.abs(stats.netBalance) })}
+                                      style={{ border: 'none', background: '#eff6ff', color: '#1d4ed8', fontSize: '10px', fontWeight: '800', cursor: 'pointer', padding: '2px 6px', borderRadius: '5px', textDecoration: 'none' }}
+                                    >
+                                      Fill {Math.abs(stats.netBalance)}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* ORDER PCS */}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                <label style={{ fontSize: '10px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase' }}>Order Pcs *</label>
+                                <input
+                                  type="number"
+                                  value={row.qty || ''}
+                                  onChange={e => updateRow(idx, { qty: parseFloat(e.target.value) || 0 })}
+                                  style={{ width: '100%', height: '36px', boxSizing: 'border-box', textAlign: 'right', padding: '6px 10px', fontSize: '13.5px', fontWeight: '900', borderRadius: '8px', border: '1.5px solid #2563eb', color: '#0f2557', background: '#ffffff' }}
+                                  placeholder="0"
+                                  min="0"
+                                  required
+                                />
+                              </div>
+
+                              {/* UOM */}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                <label style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>UOM *</label>
+                                <select
+                                  value={row.uom}
+                                  onChange={e => updateRow(idx, { uom: e.target.value })}
+                                  style={{ width: '100%', height: '36px', padding: '6px 8px', fontSize: '12.5px', fontWeight: '700', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff' }}
+                                >
+                                  <option value="">UOM</option>
+                                  {UOM_OPTIONS.map(u => (
+                                    <option key={u} value={u}>{u}</option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {/* RATE */}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                <label style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Rate (₹)</label>
+                                <input
+                                  type="number"
+                                  value={row.rate || ''}
+                                  onChange={e => updateRow(idx, { rate: parseFloat(e.target.value) || 0 })}
+                                  style={{ width: '100%', height: '36px', boxSizing: 'border-box', textAlign: 'right', padding: '6px 10px', fontSize: '13px', fontWeight: '700', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff' }}
+                                  placeholder="0.00"
+                                  min="0"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Balance Sheet Totals Summary Strip */}
+                    {(() => {
+                      let sumStock = 0;
+                      let sumAllot = 0;
+                      let sumOrder = 0;
+                      let sumAmt = 0;
+                      rows.forEach(r => {
+                        const st = getOpenPoItemStats(r.openCategory || r.department, r.description, r.brand, r.itemCode);
+                        sumStock += st.inStock;
+                        sumAllot += st.virtualAllotment;
+                        sumOrder += Number(r.qty) || 0;
+                        sumAmt += (Number(r.qty) || 0) * (Number(r.rate) || 0);
+                      });
+                      const netBal = Math.round((sumStock - sumAllot) * 100) / 100;
+                      return (
+                        <div className="open-po-summary-grid" style={{
+                          background: '#eff6ff',
+                          border: '1.5px solid #1e3a8a',
+                          borderRadius: '12px',
+                          padding: '12px 16px'
+                        }}>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Total Items</div>
+                            <div style={{ fontSize: '15px', fontWeight: '900', color: '#0f2557' }}>{rows.length} {rows.length === 1 ? 'Row' : 'Rows'}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Total In Stock</div>
+                            <div style={{ fontSize: '15px', fontWeight: '900', color: '#15803d' }}>{sumStock.toLocaleString()}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Total Virtual Allot.</div>
+                            <div style={{ fontSize: '15px', fontWeight: '900', color: '#1d4ed8' }}>{sumAllot.toLocaleString()}</div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Net Balance</div>
+                            <div style={{ fontSize: '15px', fontWeight: '900', color: netBal < 0 ? '#b91c1c' : '#15803d' }}>
+                              {netBal > 0 ? `+${netBal.toLocaleString()}` : netBal.toLocaleString()}
+                            </div>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '10px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Order Qty / Amount</div>
+                            <div style={{ fontSize: '15px', fontWeight: '900', color: '#0f2557' }}>
+                              {sumOrder.toLocaleString()} pcs • ₹{fmtMoney(sumAmt)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {openPoItemSearchModal && createPortal(
+                      <div
+                        onClick={() => setOpenPoItemSearchModal(null)}
+                        style={{
+                          position: 'fixed',
+                          inset: 0,
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          zIndex: 99999,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '20px'
+                        }}
+                      >
+                        <div
+                          onClick={e => e.stopPropagation()}
+                          style={{
+                            background: '#ffffff',
+                            borderRadius: '14px',
+                            padding: '18px',
+                            maxWidth: '640px',
+                            width: '100%',
+                            maxHeight: '85vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '12px',
+                            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
+                            border: '1.5px solid #cbd5e1'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1.5px solid #e2e8f0', paddingBottom: '10px' }}>
+                            <div>
+                              <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                Fast Item Finder
+                              </div>
+                              <div style={{ fontSize: '15px', fontWeight: '900', color: '#0f172a' }}>
+                                Search Item Name, ST Code or Brand
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setOpenPoItemSearchModal(null)}
+                              style={{ background: '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px', cursor: 'pointer', color: '#334155' }}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+                              <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                              <input
+                                type="text"
+                                autoFocus
+                                value={openPoItemSearchQuery}
+                                onChange={e => setOpenPoItemSearchQuery(e.target.value)}
+                                placeholder="Type item name, ST00613, or brand..."
+                                style={{
+                                  width: '100%',
+                                  height: '40px',
+                                  boxSizing: 'border-box',
+                                  padding: '8px 12px 8px 34px',
+                                  fontSize: '13px',
+                                  fontWeight: '700',
+                                  borderRadius: '9px',
+                                  border: '1.5px solid #2563eb',
+                                  outline: 'none'
+                                }}
+                              />
+                            </div>
+                            {openPoItemSearchModal.category && poViewMode !== 'lot_po' && (
+                              <button
+                                type="button"
+                                onClick={() => setOpenPoItemSearchAllCats(prev => !prev)}
+                                style={{
+                                  height: '40px',
+                                  padding: '0 12px',
+                                  borderRadius: '9px',
+                                  border: '1px solid #cbd5e1',
+                                  background: openPoItemSearchAllCats ? '#1e3a8a' : '#eff6ff',
+                                  color: openPoItemSearchAllCats ? '#ffffff' : '#1e3a8a',
+                                  fontSize: '12px',
+                                  fontWeight: '800',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {openPoItemSearchAllCats ? 'Showing: All Categories' : `Only: ${openPoItemSearchModal.category}`}
                               </button>
                             )}
+                            {openPoItemSearchModal.category && poViewMode === 'lot_po' && (
+                              <span style={{
+                                height: '40px',
+                                padding: '0 12px',
+                                borderRadius: '9px',
+                                border: '1px solid #93c5fd',
+                                background: '#eff6ff',
+                                color: '#1e3a8a',
+                                fontSize: '12px',
+                                fontWeight: '800',
+                                display: 'inline-flex',
+                                alignItems: 'center'
+                              }}>
+                                🔒 Locked: {openPoItemSearchModal.category}
+                              </span>
+                            )}
                           </div>
-                        </th>
-                        <th style={{ color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>DESCRIPTION *</th>
-                        {brandEnabled && <th style={{ width: '120px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>BRAND</th>}
-                        {shadeEnabled && <th style={{ width: '120px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>SHADE</th>}
-                        <th style={{ width: '90px', textAlign: 'center', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>UOM *</th>
-                        <th style={{ width: '85px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>QTY *</th>
-                        <th style={{ width: '90px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>RATE (₹)</th>
-                        <th style={{ width: '95px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>AMOUNT</th>
-                        <th style={{ width: '36px', textAlign: 'center', background: 'transparent' }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row, idx) => {
-                        const rowAmt = (+row.qty || 0) * (+row.rate || 0);
-                        let dropdownOptions;
-                        const designItems = (designs || []).flatMap(d => d.bom || []);
 
-                        if (row.department) {
-                          const deptLower = row.department.toLowerCase().trim();
-                          const sheetItems = itemsByDept[row.department] || [];
-                          const bomItems = designItems
-                            .filter(item => (item.category || 'Trims').toLowerCase().trim() === deptLower)
-                            .map(item => item.name);
-                          const catItems = (materials || [])
-                            .filter(m => (m.category || 'Trims').toLowerCase().trim() === deptLower)
-                            .map(m => m.name);
-                          dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
-                        } else {
-                          const sheetItems = sheetRows.map(r => r.item).filter(Boolean);
-                          const bomItems = designItems.map(item => item.name);
-                          const catItems = (materials || []).map(m => m.name);
-                          dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
-                        }
+                          <div style={{ overflowY: 'auto', maxHeight: '420px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {(() => {
+                              const pool = getOpenPoItemsForCategory(openPoItemSearchAllCats ? '' : openPoItemSearchModal.category);
+                              const q = openPoItemSearchQuery.trim().toLowerCase();
+                              const filtered = q
+                                ? pool.filter(opt =>
+                                  String(opt.name || '').toLowerCase().includes(q) ||
+                                  String(opt.itemCode || '').toLowerCase().includes(q) ||
+                                  String(opt.brand || '').toLowerCase().includes(q)
+                                )
+                                : pool;
+                              const visible = filtered.slice(0, 60);
+                              if (visible.length === 0) {
+                                return (
+                                  <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px', fontWeight: '600' }}>
+                                    No matching items found. Try switching to All Categories or check spelling.
+                                  </div>
+                                );
+                              }
+                              return visible.map(opt => {
+                                const icRecord = opt.itemCode
+                                  ? (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === opt.itemCode)
+                                  : null;
+                                const optCat = String(icRecord?.category || openPoItemSearchModal.category || 'TRIMS').trim().toUpperCase();
+                                return (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() => {
+                                      const rIdx = openPoItemSearchModal.rowIdx;
+                                      const itemStats = getOpenPoItemStats(optCat, opt.name, opt.brand, opt.itemCode);
+                                      updateRow(rIdx, {
+                                        openCategory: optCat,
+                                        department: poViewMode === 'lot_po' ? (rows[rIdx]?.department || optCat || 'TRIMS') : (optCat || 'TRIMS'),
+                                        itemCode: opt.itemCode || itemStats.itemCode || '',
+                                        photoUrl: opt.photoUrl || itemStats.photoUrl || '',
+                                        description: opt.name,
+                                        brand: opt.brand || itemStats.defaultBrand || '',
+                                        uom: opt.uom || itemStats.defaultUom || 'PCS',
+                                        rate: opt.rate || itemStats.defaultRate || 0
+                                      });
+                                      syncOpenPoAllotmentForRow(rIdx);
+                                      setOpenPoItemSearchModal(null);
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '12px',
+                                      padding: '8px 10px',
+                                      borderRadius: '10px',
+                                      border: '1px solid #e2e8f0',
+                                      background: '#ffffff',
+                                      cursor: 'pointer',
+                                      textAlign: 'left',
+                                      width: '100%'
+                                    }}
+                                  >
+                                    {opt.photoUrl ? (
+                                      <img
+                                        src={opt.photoUrl}
+                                        alt={opt.name}
+                                        style={{ width: '48px', height: '48px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #93c5fd', flexShrink: 0, background: '#fff' }}
+                                      />
+                                    ) : (
+                                      <div style={{ width: '48px', height: '48px', borderRadius: '8px', border: '1px dashed #cbd5e1', background: '#f8fafc', color: '#94a3b8', fontSize: '9.5px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                        No Img
+                                      </div>
+                                    )}
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                        {opt.itemCode && (
+                                          <span style={{ background: '#eff6ff', color: '#1e3a8a', border: '1px solid #93c5fd', fontFamily: 'monospace', fontWeight: '800', fontSize: '11px', padding: '1px 6px', borderRadius: '5px' }}>
+                                            {opt.itemCode}
+                                          </span>
+                                        )}
+                                        <span style={{ fontWeight: '800', fontSize: '13px', color: '#0f172a' }}>{opt.name}</span>
+                                      </div>
+                                      <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
+                                        {opt.brand ? `Brand: ${opt.brand} • ` : ''}{optCat} • {opt.uom}
+                                      </div>
+                                    </div>
+                                    <span style={{ fontSize: '11px', fontWeight: '800', color: '#1d4ed8', background: '#eff6ff', padding: '4px 10px', borderRadius: '6px', flexShrink: 0 }}>
+                                      Select
+                                    </span>
+                                  </button>
+                                );
+                              });
+                            })()}
+                          </div>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                    {openPoVirtualLotsModal && createPortal(
+                      <div
+                        onClick={() => setOpenPoVirtualLotsModal(null)}
+                        style={{
+                          position: 'fixed',
+                          inset: 0,
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          zIndex: 99999,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '20px'
+                        }}
+                      >
+                        <div
+                          onClick={e => e.stopPropagation()}
+                          style={{
+                            background: '#ffffff',
+                            borderRadius: '14px',
+                            padding: '18px',
+                            maxWidth: '580px',
+                            width: '100%',
+                            maxHeight: '85vh',
+                            overflowY: 'auto',
+                            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
+                            border: '1.5px solid #cbd5e1'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1.5px solid #e2e8f0' }}>
+                            <div>
+                              <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                Virtual Allotment — Pending Lots
+                              </div>
+                              <div style={{ marginTop: '3px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                {openPoVirtualLotsModal.itemCode && (
+                                  <span style={{
+                                    background: '#eff6ff',
+                                    color: '#1e3a8a',
+                                    border: '1px solid #93c5fd',
+                                    fontFamily: 'monospace',
+                                    fontWeight: '800',
+                                    fontSize: '12px',
+                                    padding: '2px 8px',
+                                    borderRadius: '6px'
+                                  }}>
+                                    {openPoVirtualLotsModal.itemCode}
+                                  </span>
+                                )}
+                                <span style={{ fontWeight: '900', fontSize: '15px', color: '#0f172a' }}>
+                                  {openPoVirtualLotsModal.itemName}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setOpenPoVirtualLotsModal(null)}
+                              style={{ background: '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px', cursor: 'pointer', color: '#334155' }}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
 
-                        const cleanDropdownOptions = Array.from(new Set(dropdownOptions.filter(Boolean)));
-                        const finalOptions = Array.from(new Set([...cleanDropdownOptions, ...savedDescriptions])).sort((a, b) => a.localeCompare(b));
-
-                        return (
-                          <tr key={idx}>
-                            <td style={{ textAlign: 'center', fontWeight: '600', color: 'var(--text-muted)', padding: '8px' }}>{idx + 1}</td>
-                            {(poViewMode === 'lot_po' || poViewMode === 'shade_po' || poMode !== 'normal') && lotNoEnabled && (
-                              <td style={{ padding: '8px' }}>
-                                <input
-                                  type="text"
-                                  className="form-input"
-                                  autoComplete="off"
-                                  placeholder="Lot No..."
-                                  value={row.lotNo || ''}
-                                  readOnly={poViewMode === 'lot_po'}
-                                  disabled={poViewMode === 'lot_po'}
-                                  title={poViewMode === 'lot_po' ? 'Locked after Step 1 verification' : undefined}
-                                  onChange={e => {
-                                    if (poViewMode === 'lot_po') return;
-                                    const val = e.target.value;
-                                    const nextRow = { ...row, lotNo: val };
-                                    updateRow(idx, { lotNo: val });
-                                    scheduleRowDupCheck(idx, nextRow, false);
-                                  }}
-                                  onBlur={e => {
-                                    if (poViewMode === 'lot_po') return;
-                                    checkRowDuplicateAndAlert(idx, { ...row, lotNo: e.target.value });
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                            <thead>
+                              <tr style={{ background: '#0f2557', color: '#ffffff' }}>
+                                <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '800' }}>LOT NO</th>
+                                <th style={{ padding: '8px 10px', textAlign: 'left', fontWeight: '800' }}>DESIGN / STYLE</th>
+                                <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>LOT QTY</th>
+                                <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>PER PC</th>
+                                <th style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>REQUIRED</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(openPoVirtualLotsModal.lots || []).map((l, i) => (
+                                <tr key={i} style={{ borderBottom: '1px solid #e2e8f0', background: i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  <td style={{ padding: '8px 10px', fontWeight: '800', color: '#1e3a8a' }}>
+                                    Lot #{l.lotNo}
+                                  </td>
+                                  <td style={{ padding: '8px 10px', color: '#334155', fontWeight: '600' }}>{l.designName}</td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>{Number(l.lotQty).toLocaleString()}</td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'right', color: '#475569' }}>{l.perPiece}</td>
+                                  <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '900', color: '#1d4ed8' }}>{Number(l.req).toLocaleString()}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            <tfoot>
+                              <tr style={{ background: '#eff6ff', borderTop: '2px solid #1e3a8a', fontWeight: '900', color: '#0f2557' }}>
+                                <td colSpan={4} style={{ padding: '9px 10px', textAlign: 'right' }}>
+                                  TOTAL VIRTUAL ALLOTMENT ({(openPoVirtualLotsModal.lots || []).length} LOTS):
+                                </td>
+                                <td style={{ padding: '9px 10px', textAlign: 'right', color: '#1d4ed8', fontSize: '14px' }}>
+                                  {Number(openPoVirtualLotsModal.total || 0).toLocaleString()}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                    {openPoZoomPhoto && createPortal(
+                      <div
+                        onClick={() => setOpenPoZoomPhoto(null)}
+                        style={{
+                          position: 'fixed',
+                          inset: 0,
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          zIndex: 99999,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '20px'
+                        }}
+                      >
+                        <div
+                          onClick={e => e.stopPropagation()}
+                          style={{
+                            background: '#ffffff',
+                            borderRadius: '14px',
+                            padding: '16px',
+                            maxWidth: '460px',
+                            width: '100%',
+                            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
+                            border: '1.5px solid #cbd5e1'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                            <div>
+                              {openPoZoomPhoto.itemCode && (
+                                <span style={{
+                                  display: 'inline-block',
+                                  background: '#eff6ff',
+                                  color: '#1e3a8a',
+                                  border: '1px solid #93c5fd',
+                                  fontFamily: 'monospace',
+                                  fontWeight: '800',
+                                  fontSize: '12px',
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  marginRight: '8px'
+                                }}>
+                                  {openPoZoomPhoto.itemCode}
+                                </span>
+                              )}
+                              <span style={{ fontWeight: '800', fontSize: '14px', color: '#0f172a' }}>
+                                {openPoZoomPhoto.name || 'Item Photo'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setOpenPoZoomPhoto(null)}
+                              style={{ background: '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px', cursor: 'pointer', color: '#334155' }}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+                          <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'center' }}>
+                            <img
+                              src={openPoZoomPhoto.url}
+                              alt={openPoZoomPhoto.name || openPoZoomPhoto.itemCode}
+                              style={{ maxWidth: '100%', maxHeight: '360px', objectFit: 'contain', display: 'block', margin: '0 auto' }}
+                            />
+                          </div>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                  </div>
+                ) : (
+                  <div className="custom-table-container" style={{ borderRadius: '10px', border: '1px solid #cbd5e1', overflow: 'hidden', boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)' }}>
+                    <table className="custom-table" style={{ background: 'transparent', width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)' }}>
+                          <th style={{ width: '38px', textAlign: 'center', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>#</th>
+                          {(poViewMode === 'lot_po' || poViewMode === 'shade_po' || poMode !== 'normal') && lotNoEnabled && <th style={{ width: '125px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>LOT NO</th>}
+                          <th style={{ width: '145px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                              <span>ITEM NAME *</span>
+                              {poViewMode !== 'lot_po' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTargetRowForDept(null);
+                                    setNewDeptInput("");
+                                    setShowAddDeptDialog(true);
                                   }}
                                   style={{
-                                    padding: '4px 8px',
-                                    fontSize: '12px',
-                                    height: '32px',
-                                    width: '100%',
-                                    boxSizing: 'border-box',
-                                    borderColor: duplicatePoRowMatches.byRowIdx.has(idx) ? '#ef4444' : undefined,
-                                    ...(poViewMode === 'lot_po' ? { background: '#f1f5f9', color: '#1e3a8a', fontWeight: '700', cursor: 'not-allowed' } : {})
+                                    background: 'rgba(255, 255, 255, 0.18)',
+                                    color: '#ffffff',
+                                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                                    borderRadius: '5px',
+                                    padding: '2px 7px',
+                                    fontSize: '10px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '2px'
                                   }}
-                                />
-                                {(() => {
-                                  const cleanRowLot = String(row.lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
-                                  const cQty = cleanRowLot ? lotCuttingQtyMap[cleanRowLot] : null;
-                                  return cQty > 0 ? (
-                                    <div style={{ marginTop: '4px', fontSize: '10.5px', fontWeight: '700', color: '#0369a1', background: '#e0f2fe', padding: '2px 7px', borderRadius: '5px', border: '1px solid #bae6fd', display: 'inline-block' }}>
-                                      Cut Qty: {Number(cQty).toLocaleString()} pcs
+                                  title="Add custom item name"
+                                >
+                                  + Add
+                                </button>
+                              )}
+                            </div>
+                          </th>
+                          <th style={{ color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>DESCRIPTION *</th>
+                          {brandEnabled && <th style={{ width: '120px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>BRAND</th>}
+                          {shadeEnabled && <th style={{ width: '120px', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>SHADE</th>}
+                          <th style={{ width: '95px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>IN STOCK</th>
+                          <th style={{ width: '90px', textAlign: 'center', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>UOM *</th>
+                          <th style={{ width: '85px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>QTY *</th>
+                          <th style={{ width: '90px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>RATE (₹)</th>
+                          <th style={{ width: '95px', textAlign: 'right', color: '#ffffff', fontSize: '11px', fontWeight: '700', letterSpacing: '0.05em', padding: '10px 8px', background: 'transparent' }}>AMOUNT</th>
+                          <th style={{ width: '36px', textAlign: 'center', background: 'transparent' }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((row, idx) => {
+                          const rowAmt = (+row.qty || 0) * (+row.rate || 0);
+                          let dropdownOptions;
+                          const designItems = (designs || []).flatMap(d => d.bom || []);
+
+                          if (row.department) {
+                            const deptLower = row.department.toLowerCase().trim();
+                            const sheetItems = itemsByDept[row.department] || [];
+                            const bomItems = designItems
+                              .filter(item => (item.category || 'Trims').toLowerCase().trim() === deptLower)
+                              .map(item => item.name);
+                            const catItems = (materials || [])
+                              .filter(m => (m.category || 'Trims').toLowerCase().trim() === deptLower)
+                              .map(m => m.name);
+                            dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
+                          } else {
+                            const sheetItems = sheetRows.map(r => r.item).filter(Boolean);
+                            const bomItems = designItems.map(item => item.name);
+                            const catItems = (materials || []).map(m => m.name);
+                            dropdownOptions = [...sheetItems, ...bomItems, ...catItems];
+                          }
+
+                          const cleanDropdownOptions = Array.from(new Set(dropdownOptions.filter(Boolean)));
+                          const finalOptions = Array.from(new Set([...cleanDropdownOptions, ...savedDescriptions])).sort((a, b) => a.localeCompare(b));
+
+                          return (
+                            <tr key={idx}>
+                              <td style={{ textAlign: 'center', fontWeight: '600', color: 'var(--text-muted)', padding: '8px' }}>{idx + 1}</td>
+                              {(poViewMode === 'lot_po' || poViewMode === 'shade_po' || poMode !== 'normal') && lotNoEnabled && (
+                                <td style={{ padding: '8px' }}>
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    autoComplete="off"
+                                    placeholder="Lot No..."
+                                    value={row.lotNo || ''}
+                                    readOnly={poViewMode === 'lot_po'}
+                                    disabled={poViewMode === 'lot_po'}
+                                    title={poViewMode === 'lot_po' ? 'Locked after Step 1 verification' : undefined}
+                                    onChange={e => {
+                                      if (poViewMode === 'lot_po') return;
+                                      const val = e.target.value;
+                                      const nextRow = { ...row, lotNo: val };
+                                      updateRow(idx, { lotNo: val });
+                                      scheduleRowDupCheck(idx, nextRow, false);
+                                    }}
+                                    onBlur={e => {
+                                      if (poViewMode === 'lot_po') return;
+                                      checkRowDuplicateAndAlert(idx, { ...row, lotNo: e.target.value });
+                                    }}
+                                    style={{
+                                      padding: '4px 8px',
+                                      fontSize: '12px',
+                                      height: '32px',
+                                      width: '100%',
+                                      boxSizing: 'border-box',
+                                      borderColor: duplicatePoRowMatches.byRowIdx.has(idx) ? '#ef4444' : undefined,
+                                      ...(poViewMode === 'lot_po' ? { background: '#f1f5f9', color: '#1e3a8a', fontWeight: '700', cursor: 'not-allowed' } : {})
+                                    }}
+                                  />
+                                  {(() => {
+                                    const cleanRowLot = String(row.lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim();
+                                    const cQty = cleanRowLot ? lotCuttingQtyMap[cleanRowLot] : null;
+                                    return cQty > 0 ? (
+                                      <div style={{ marginTop: '4px', fontSize: '10.5px', fontWeight: '700', color: '#0369a1', background: '#e0f2fe', padding: '2px 7px', borderRadius: '5px', border: '1px solid #bae6fd', display: 'inline-block' }}>
+                                        Cut Qty: {Number(cQty).toLocaleString()} pcs
+                                      </div>
+                                    ) : null;
+                                  })()}
+                                  {duplicatePoRowMatches.byRowIdx.has(idx) && (
+                                    <div style={{ marginTop: '2px', fontSize: '10px', fontWeight: '800', color: '#b91c1c' }}>
+                                      ⚠ Already Created
                                     </div>
-                                  ) : null;
-                                })()}
+                                  )}
+                                </td>
+                              )}
+                              <td style={{ padding: '8px' }}>
+                                {poViewMode === 'lot_po' ? (
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    value={row.department || ''}
+                                    readOnly
+                                    disabled
+                                    title="Locked after Step 1 verification"
+                                    style={{
+                                      padding: '4px 8px',
+                                      fontSize: '12px',
+                                      height: '32px',
+                                      width: '100%',
+                                      boxSizing: 'border-box',
+                                      background: '#f1f5f9',
+                                      color: '#1e3a8a',
+                                      fontWeight: '700',
+                                      cursor: 'not-allowed'
+                                    }}
+                                  />
+                                ) : (
+                                  <select
+                                    value={row.department}
+                                    onChange={e => {
+                                      const newDept = e.target.value;
+                                      if (newDept === '__ADD_NEW__') {
+                                        setTargetRowForDept(idx);
+                                        setNewDeptInput("");
+                                        setShowAddDeptDialog(true);
+                                        return;
+                                      }
+                                      const nextRow = { ...row, department: newDept };
+                                      updateRow(idx, { department: newDept });
+                                      scheduleRowDupCheck(idx, nextRow, true);
+                                    }}
+                                    style={{ padding: '4px 6px', fontSize: '12px', width: '100%', borderRadius: '6px', border: duplicatePoRowMatches.byRowIdx.has(idx) ? '1.5px solid #ef4444' : '1px solid var(--border-color)' }}
+                                  >
+                                    <option value="">Item Name</option>
+                                    {departments.map(d => (
+                                      <option key={d} value={d}>{d}</option>
+                                    ))}
+                                    <option value="__ADD_NEW__" style={{ fontWeight: 'bold', color: 'var(--accent-color, #6366f1)' }}>
+                                      + Add New Item Name...
+                                    </option>
+                                  </select>
+                                )}
+                              </td>
+                              <td style={{ padding: '8px' }}>
+                                <SmartDropdown
+                                  value={row.description}
+                                  onChange={val => {
+                                    const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(val).toLowerCase().trim());
+                                    const extraUpdate = {};
+                                    if (matchedRow && matchedRow.dept) {
+                                      extraUpdate.department = matchedRow.dept;
+                                    }
+                                    const nextRow = { ...row, description: val, ...extraUpdate };
+                                    updateRow(idx, { description: val, ...extraUpdate });
+                                    saveDescriptionWithDebounce(val);
+                                    scheduleRowDupCheck(idx, nextRow, false);
+                                  }}
+                                  options={finalOptions}
+                                  placeholder="Type item..."
+                                  localStorageKey={LOCAL_STORAGE_KEYS.DESCRIPTIONS}
+                                  onSaveToLocalStorage={() => setSavedDescriptions(getLocalStorageItem(LOCAL_STORAGE_KEYS.DESCRIPTIONS, []))}
+                                  required
+                                />
                                 {duplicatePoRowMatches.byRowIdx.has(idx) && (
-                                  <div style={{ marginTop: '2px', fontSize: '10px', fontWeight: '800', color: '#b91c1c' }}>
-                                    ⚠ Already Created
+                                  <div style={{ marginTop: '3px', fontSize: '10.5px', fontWeight: '800', color: '#b91c1c' }}>
+                                    ⚠ Already Created ({duplicatePoRowMatches.byRowIdx.get(idx).existingPoNumbers.join(', ')})
                                   </div>
                                 )}
                               </td>
-                            )}
-                            <td style={{ padding: '8px' }}>
-                              {poViewMode === 'lot_po' ? (
-                                <input
-                                  type="text"
-                                  className="form-input"
-                                  value={row.department || ''}
-                                  readOnly
-                                  disabled
-                                  title="Locked after Step 1 verification"
-                                  style={{
-                                    padding: '4px 8px',
-                                    fontSize: '12px',
-                                    height: '32px',
-                                    width: '100%',
-                                    boxSizing: 'border-box',
-                                    background: '#f1f5f9',
-                                    color: '#1e3a8a',
-                                    fontWeight: '700',
-                                    cursor: 'not-allowed'
-                                  }}
-                                />
-                              ) : (
-                                <select
-                                  value={row.department}
-                                  onChange={e => {
-                                    const newDept = e.target.value;
-                                    if (newDept === '__ADD_NEW__') {
-                                      setTargetRowForDept(idx);
-                                      setNewDeptInput("");
-                                      setShowAddDeptDialog(true);
-                                      return;
-                                    }
-                                    const nextRow = { ...row, department: newDept };
-                                    updateRow(idx, { department: newDept });
-                                    scheduleRowDupCheck(idx, nextRow, true);
-                                  }}
-                                  style={{ padding: '4px 6px', fontSize: '12px', width: '100%', borderRadius: '6px', border: duplicatePoRowMatches.byRowIdx.has(idx) ? '1.5px solid #ef4444' : '1px solid var(--border-color)' }}
-                                >
-                                  <option value="">Item Name</option>
-                                  {departments.map(d => (
-                                    <option key={d} value={d}>{d}</option>
-                                  ))}
-                                  <option value="__ADD_NEW__" style={{ fontWeight: 'bold', color: 'var(--accent-color, #6366f1)' }}>
-                                    + Add New Item Name...
-                                  </option>
-                                </select>
+                              {brandEnabled && (
+                                <td style={{ padding: '8px' }}>
+                                  <SmartDropdown
+                                    value={row.brand}
+                                    onChange={val => {
+                                      updateRow(idx, { brand: val });
+                                      saveBrandWithDebounce(val);
+                                    }}
+                                    options={allBrandOptions}
+                                    placeholder={matchedDesign?.brand || "Brand"}
+                                    localStorageKey={LOCAL_STORAGE_KEYS.BRANDS}
+                                    onSaveToLocalStorage={() => setSavedBrands(getLocalStorageItem(LOCAL_STORAGE_KEYS.BRANDS, []))}
+                                  />
+                                </td>
                               )}
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <SmartDropdown
-                                value={row.description}
-                                onChange={val => {
-                                  const matchedRow = sheetRows.find(r => String(r.item).toLowerCase().trim() === String(val).toLowerCase().trim());
-                                  const extraUpdate = {};
-                                  if (matchedRow && matchedRow.dept) {
-                                    extraUpdate.department = matchedRow.dept;
+                              {shadeEnabled && (
+                                <td style={{ padding: '8px' }}>
+                                  <SmartDropdown
+                                    value={row.shade}
+                                    onChange={val => {
+                                      updateRow(idx, { shade: val });
+                                      saveShadeWithDebounce(val);
+                                    }}
+                                    options={savedShades}
+                                    placeholder="Color"
+                                    localStorageKey={LOCAL_STORAGE_KEYS.SHADES}
+                                    onSaveToLocalStorage={() => setSavedShades(getLocalStorageItem(LOCAL_STORAGE_KEYS.SHADES, []))}
+                                  />
+                                </td>
+                              )}
+                              <td style={{ padding: '8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {(() => {
+                                  let storeStock = null;
+                                  const d = row.lotNo ? findDesignForLotNo(row.lotNo) : null;
+                                  let dBom = d?.bom;
+                                  if (typeof dBom === 'string') {
+                                    try { dBom = JSON.parse(dBom); } catch (_) { dBom = []; }
                                   }
-                                  const nextRow = { ...row, description: val, ...extraUpdate };
-                                  updateRow(idx, { description: val, ...extraUpdate });
-                                  saveDescriptionWithDebounce(val);
-                                  scheduleRowDupCheck(idx, nextRow, false);
-                                }}
-                                options={finalOptions}
-                                placeholder="Type item..."
-                                localStorageKey={LOCAL_STORAGE_KEYS.DESCRIPTIONS}
-                                onSaveToLocalStorage={() => setSavedDescriptions(getLocalStorageItem(LOCAL_STORAGE_KEYS.DESCRIPTIONS, []))}
-                                required
-                              />
-                              {duplicatePoRowMatches.byRowIdx.has(idx) && (
-                                <div style={{ marginTop: '3px', fontSize: '10.5px', fontWeight: '800', color: '#b91c1c' }}>
-                                  ⚠ Already Created ({duplicatePoRowMatches.byRowIdx.get(idx).existingPoNumbers.join(', ')})
-                                </div>
-                              )}
-                            </td>
-                            {brandEnabled && (
+                                  if (Array.isArray(dBom)) {
+                                    const targetTok = String(row.department || row.description || '').trim().toLowerCase();
+                                    const bomLine = dBom.find(b => {
+                                      const bName = String(b?.name || b?.accessoryName || b?.componentName || b?.description || '').trim().toLowerCase();
+                                      return bName && targetTok && bName === targetTok;
+                                    });
+                                    if (bomLine?.materialId) {
+                                      const mat = (materials || []).find(m => String(m.id) === String(bomLine.materialId));
+                                      if (mat) storeStock = Number(mat.stock) || 0;
+                                    }
+                                  }
+                                  if (storeStock === null) {
+                                    const descKey = String(row.description || '').trim();
+                                    const deptKey = String(row.department || '').trim();
+                                    if (descKey || deptKey) {
+                                      const stByName = getOpenPoItemStats('', descKey || deptKey, row.brand, row.itemCode);
+                                      if (stByName.inStock > 0) {
+                                        storeStock = stByName.inStock;
+                                      } else {
+                                        const catLower = (deptKey || descKey).toLowerCase();
+                                        const catMats = (materials || []).filter(m =>
+                                          String(m?.category || '').trim().toLowerCase() === catLower ||
+                                          String(m?.name || '').trim().toLowerCase() === catLower
+                                        );
+                                        storeStock = catMats.reduce((sum, m) => sum + (Number(m?.stock) || 0), 0);
+                                      }
+                                    }
+                                  }
+                                  if (storeStock === null) return <span style={{ color: '#94a3b8' }}>—</span>;
+                                  const rounded = Math.round(storeStock * 100) / 100;
+                                  return (
+                                    <span style={{
+                                      display: 'inline-block',
+                                      padding: '3px 8px',
+                                      borderRadius: '6px',
+                                      fontWeight: '800',
+                                      fontSize: '12px',
+                                      background: rounded > 0 ? '#f0fdf4' : '#fef2f2',
+                                      color: rounded > 0 ? '#15803d' : '#b91c1c',
+                                      border: rounded > 0 ? '1px solid #bbf7d0' : '1px solid #fecaca'
+                                    }}>
+                                      {rounded.toLocaleString()}
+                                    </span>
+                                  );
+                                })()}
+                              </td>
                               <td style={{ padding: '8px' }}>
-                                <SmartDropdown
-                                  value={row.brand}
-                                  onChange={val => {
-                                    updateRow(idx, { brand: val });
-                                    saveBrandWithDebounce(val);
-                                  }}
-                                  options={allBrandOptions}
-                                  placeholder={matchedDesign?.brand || "Brand"}
-                                  localStorageKey={LOCAL_STORAGE_KEYS.BRANDS}
-                                  onSaveToLocalStorage={() => setSavedBrands(getLocalStorageItem(LOCAL_STORAGE_KEYS.BRANDS, []))}
+                                <select
+                                  value={row.uom}
+                                  onChange={e => updateRow(idx, { uom: e.target.value })}
+                                  style={{ padding: '4px 6px', fontSize: '12px' }}
+                                >
+                                  <option value="">UOM</option>
+                                  {UOM_OPTIONS.map(u => (
+                                    <option key={u} value={u}>{u}</option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td style={{ padding: '8px' }}>
+                                <input
+                                  type="number"
+                                  value={row.qty || ""}
+                                  onChange={e => updateRow(idx, { qty: parseFloat(e.target.value) || 0 })}
+                                  style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
+                                  placeholder="0"
+                                  min="0"
+                                  required
                                 />
                               </td>
-                            )}
-                            {shadeEnabled && (
                               <td style={{ padding: '8px' }}>
-                                <SmartDropdown
-                                  value={row.shade}
-                                  onChange={val => {
-                                    updateRow(idx, { shade: val });
-                                    saveShadeWithDebounce(val);
-                                  }}
-                                  options={savedShades}
-                                  placeholder="Color"
-                                  localStorageKey={LOCAL_STORAGE_KEYS.SHADES}
-                                  onSaveToLocalStorage={() => setSavedShades(getLocalStorageItem(LOCAL_STORAGE_KEYS.SHADES, []))}
+                                <input
+                                  type="number"
+                                  value={row.rate || ""}
+                                  onChange={e => updateRow(idx, { rate: parseFloat(e.target.value) || 0 })}
+                                  style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
+                                  placeholder="0.00"
+                                  min="0"
                                 />
                               </td>
-                            )}
-                            <td style={{ padding: '8px' }}>
-                              <select
-                                value={row.uom}
-                                onChange={e => updateRow(idx, { uom: e.target.value })}
-                                style={{ padding: '4px 6px', fontSize: '12px' }}
-                              >
-                                <option value="">UOM</option>
-                                {UOM_OPTIONS.map(u => (
-                                  <option key={u} value={u}>{u}</option>
-                                ))}
-                              </select>
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <input
-                                type="number"
-                                value={row.qty || ""}
-                                onChange={e => updateRow(idx, { qty: parseFloat(e.target.value) || 0 })}
-                                style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
-                                placeholder="0"
-                                min="0"
-                                required
-                              />
-                            </td>
-                            <td style={{ padding: '8px' }}>
-                              <input
-                                type="number"
-                                value={row.rate || ""}
-                                onChange={e => updateRow(idx, { rate: parseFloat(e.target.value) || 0 })}
-                                style={{ textAlign: 'right', padding: '4px 6px', fontSize: '12px' }}
-                                placeholder="0.00"
-                                min="0"
-                              />
-                            </td>
-                            <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--text-main)', fontSize: '12px', padding: '8px' }}>
-                              ₹{fmtMoney(rowAmt)}
-                            </td>
-                            <td style={{ textAlign: 'center', padding: '8px' }}>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => removeRow(idx)}
-                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--danger)' }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--text-main)', fontSize: '12px', padding: '8px' }}>
+                                ₹{fmtMoney(rowAmt)}
+                              </td>
+                              <td style={{ textAlign: 'center', padding: '8px' }}>
+                                <button
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => removeRow(idx)}
+                                  style={{ background: 'none', border: 'none', padding: 0, color: 'var(--danger)' }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
                 {poViewMode !== 'lot_po' && (
                   <button
@@ -7980,22 +9994,25 @@ export default function GeneratePOView({
           </div>
 
           {/* Main Master Table */}
-          <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid #bfdbfe', background: 'var(--bg-primary, #ffffff)', boxShadow: '0 4px 16px rgba(76, 29, 149, 0.08)' }}>
+          <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff', boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', fontFamily: 'inherit' }}>
               <thead>
-                <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', borderBottom: '2px solid #3b0764', color: '#ffffff', textAlign: 'left', fontWeight: '800', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '13px 14px', whiteSpace: 'nowrap', color: '#ffffff' }}>PO Reference</th>
-                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>Date Issued</th>
-                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>Vendor / Supplier</th>
-                  <th style={{ padding: '13px 12px', minWidth: '250px', color: '#ffffff' }}>Item Breakdown &amp; Dept</th>
-                  <th style={{ padding: '13px 12px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>Status</th>
-                  <th style={{ padding: '13px 14px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>Actions</th>
+                <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', borderBottom: '2px solid #1e3a8a', color: '#ffffff', textAlign: 'left', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '13px 14px', whiteSpace: 'nowrap', color: '#ffffff' }}>PO NO</th>
+                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>DATE</th>
+                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>VENDOR / PARTY</th>
+                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>TYPE</th>
+                  <th style={{ padding: '13px 12px', minWidth: '210px', color: '#ffffff' }}>ITEMS</th>
+                  <th style={{ padding: '13px 12px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>TOTAL QTY</th>
+                  <th style={{ padding: '13px 12px', whiteSpace: 'nowrap', color: '#ffffff' }}>SCAN AUDIT</th>
+                  <th style={{ padding: '13px 12px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>STATUS</th>
+                  <th style={{ padding: '13px 14px', textAlign: 'center', whiteSpace: 'nowrap', color: '#ffffff' }}>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredHistoryPOs.length === 0 ? (
                   <tr>
-                    <td colSpan="6" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan="9" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
                       <div style={{ fontWeight: '700', fontSize: '13.5px', color: 'var(--text-main)', marginBottom: '4px' }}>No Purchase Order records found</div>
                       <div style={{ fontSize: '11.5px' }}>No purchase orders match your filter criteria or search query.</div>
                     </td>
@@ -8009,6 +10026,25 @@ export default function GeneratePOView({
                         poItems = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
                       } catch (_) { }
                     }
+                    const totalQtySum = Array.isArray(poItems)
+                      ? poItems.reduce((sum, itm) => sum + (parseFloat(itm.qty || itm.quantity || 0) || 0), 0)
+                      : 0;
+                    const rawPoStr = String(po.poNumber || '').trim().toUpperCase();
+                    const isShadeType = rawPoStr.startsWith('SHADE-PO/') || po.poViewMode === 'shade_po' || (Array.isArray(poItems) && poItems.some(r => String(r?.shade || '').trim()));
+                    const isLotType = !isShadeType && (rawPoStr.startsWith('LOT-PO/') || po.poViewMode === 'lot_po' || po.poMode === 'lot' || (po.lotNo && String(po.lotNo).trim()));
+                    const poTypeLabel = isShadeType
+                      ? 'Shade PO'
+                      : isLotType
+                        ? 'Lot PO'
+                        : (poItems?.[0]?.department || poItems?.[0]?.dept || 'Open PO');
+                    const lotLabel = po.lotNo || poItems?.[0]?.lotNo || '';
+                    const scanPerson = po.store_scanned || po.material_scanned || po.gate_scanned || '';
+                    const scanTime = po.store_scanned_at || po.material_scanned_at || po.gate_scanned_at || '';
+
+                    const isCompleted = po.status === 'Completed' || po.status === 'Received Done' || po.status === 'At Gate (Complete)';
+                    const statusBg = isPendingApproval ? '#fef3c7' : (isCompleted ? '#ecfdf5' : '#eff6ff');
+                    const statusColor = isPendingApproval ? '#b45309' : (isCompleted ? '#059669' : '#1d4ed8');
+                    const statusBorder = isPendingApproval ? '#fde68a' : (isCompleted ? '#a7f3d0' : '#bfdbfe');
 
                     return (
                       <tr
@@ -8020,129 +10056,103 @@ export default function GeneratePOView({
                           verticalAlign: 'middle'
                         }}
                       >
-                        <td style={{ padding: '12px 14px', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                          <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '12px', fontFamily: 'monospace' }}>
+                        {/* PO NO */}
+                        <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '12px', fontWeight: '800', fontFamily: 'monospace' }}>
                             {po.poNumber}
                           </span>
-                          <div>
-                            {po.designName && po.designName !== 'Custom PO' ? (
-                              <span style={{ backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', fontWeight: '700', padding: '2px 7px', borderRadius: '5px', fontSize: '10.5px', marginTop: '4px', display: 'inline-block' }}>
-                                {po.designName}
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', marginTop: '4px', display: 'inline-block' }}>General PO</span>
-                            )}
-                          </div>
                         </td>
-                        <td style={{ padding: '14px 12px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+
+                        {/* DATE */}
+                        <td style={{ padding: '12px', color: '#0f172a', whiteSpace: 'nowrap' }}>
                           <div style={{ fontWeight: '600', fontSize: '12.5px' }}>{po.date || 'N/A'}</div>
                           {po.deliveryDate && (
-                            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>Exp: {po.deliveryDate}</div>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>Exp: {po.deliveryDate}</div>
                           )}
                         </td>
-                        <td style={{ padding: '14px 12px', fontWeight: '700', fontSize: '12.5px', color: '#0f172a', textTransform: 'capitalize' }}>
+
+                        {/* VENDOR / PARTY */}
+                        <td style={{ padding: '12px', fontWeight: '700', fontSize: '12.5px', color: '#0f172a' }}>
                           {po.vendorName || 'N/A'}
                         </td>
-                        <td style={{ padding: '12px' }}>
-                          {Array.isArray(poItems) && poItems.length > 0 ? (() => {
-                            const firstItem = poItems[0];
-                            const extraCount = poItems.length - 1;
-                            const totalQtySum = poItems.reduce((sum, itm) => sum + (parseFloat(itm.qty || itm.quantity || 0) || 0), 0);
-                            const unitStr = firstItem.unit || firstItem.uom || 'PCS';
-                            return (
-                              <div
-                                style={{
-                                  fontSize: '11.5px',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: '8px',
-                                  background: '#f8fbff',
-                                  border: '1px solid #e2e8f0',
-                                  borderRadius: '8px',
-                                  padding: '7px 10px',
-                                  minHeight: '34px',
-                                  boxSizing: 'border-box'
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                                  <span style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', color: '#1e3a8a', flexShrink: 0 }}>
-                                    {firstItem.department || firstItem.dept || 'Trims'}
-                                  </span>
-                                  <span style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={firstItem.name || firstItem.description || firstItem.item}>
-                                    {firstItem.name || firstItem.description || firstItem.item}
-                                  </span>
-                                  {extraCount > 0 && (
-                                    <span style={{ background: '#1e3a8a', color: '#ffffff', padding: '1px 6px', borderRadius: '9999px', fontSize: '10px', fontWeight: '800', flexShrink: 0 }}>
-                                      +{extraCount} more
-                                    </span>
-                                  )}
-                                </div>
-                                <span style={{ color: '#1e3a8a', fontWeight: '800', whiteSpace: 'nowrap', flexShrink: 0, fontSize: '11px' }}>
-                                  {extraCount > 0 ? `${poItems.length} Items • ` : ''}{totalQtySum.toLocaleString()} {unitStr}
-                                </span>
-                              </div>
-                            );
-                          })() : (
-                            <div style={{ fontSize: '11.5px', color: '#64748b', background: '#f8fbff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '7px 10px', minHeight: '34px', display: 'flex', alignItems: 'center' }}>
-                              {po.designName || 'N/A'}
+
+                        {/* TYPE */}
+                        <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '11.5px', fontWeight: '700' }}>
+                            {poTypeLabel}
+                          </span>
+                        </td>
+
+                        {/* ITEMS */}
+                        <td style={{ padding: '12px', color: '#334155' }}>
+                          {Array.isArray(poItems) && poItems.length > 1 ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '7px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '11.5px', fontWeight: '700', color: '#1e3a8a' }}>
+                              📦 {poItems.length} Items{lotLabel ? ` • Lot ${lotLabel}` : ''}
+                            </span>
+                          ) : Array.isArray(poItems) && poItems.length === 1 ? (
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: '#334155' }}>
+                              {poItems[0].name || poItems[0].description || poItems[0].item || 'N/A'}
+                              {lotLabel && !String(poItems[0].name || poItems[0].description || '').includes(lotLabel) ? ` • Lot ${lotLabel}` : ''}
                             </div>
+                          ) : (
+                            <span style={{ fontSize: '12px', color: '#64748b' }}>{po.designName || 'N/A'}</span>
                           )}
                         </td>
-                        <td style={{ padding: '14px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+
+                        {/* TOTAL QTY */}
+                        <td style={{ padding: '12px', textAlign: 'center', whiteSpace: 'nowrap', fontWeight: '800', fontSize: '13px', color: '#1e3a8a' }}>
+                          {totalQtySum.toLocaleString('en-IN')}
+                        </td>
+
+                        {/* SCAN AUDIT */}
+                        <td style={{ padding: '12px', whiteSpace: 'nowrap', fontSize: '11.5px' }}>
+                          {scanPerson ? (
+                            <div>
+                              <div style={{ fontWeight: '700', color: '#1d4ed8' }}>Scan: {scanPerson}</div>
+                              {scanTime && <div style={{ fontSize: '10.5px', color: '#64748b' }}>{scanTime}</div>}
+                            </div>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontWeight: '500' }}>Not Scanned</span>
+                          )}
+                        </td>
+
+                        {/* STATUS */}
+                        <td style={{ padding: '12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <span style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: '5px',
                             padding: '4px 11px',
                             borderRadius: '999px',
-                            fontSize: '10.5px',
+                            fontSize: '11px',
                             fontWeight: '800',
                             whiteSpace: 'nowrap',
-                            backgroundColor:
-                              isPendingApproval
-                                ? '#fef3c7'
-                                : (po.status === 'Completed' || po.status === 'Received Done'
-                                  ? '#dcfce7'
-                                  : po.status === 'Partially Received'
-                                    ? '#fef3c7'
-                                    : '#eff6ff'),
-                            color:
-                              isPendingApproval
-                                ? '#b45309'
-                                : (po.status === 'Completed' || po.status === 'Received Done'
-                                  ? '#15803d'
-                                  : po.status === 'Partially Received'
-                                    ? '#b45309'
-                                    : '#1e3a8a'),
-                            border: isPendingApproval
-                              ? '1px solid #fde68a'
-                              : (po.status === 'Completed' || po.status === 'Received Done'
-                                ? '1px solid #bbf7d0'
-                                : '1px solid #bfdbfe')
+                            backgroundColor: statusBg,
+                            color: statusColor,
+                            border: `1px solid ${statusBorder}`
                           }}>
-                            {isPendingApproval ? '⏳ Pending Approval' : (po.status || 'Sent to Vendor')}
+                            • {isPendingApproval ? 'Pending Approval' : (po.status || 'Sent to Vendor')}
                           </span>
                         </td>
-                        <td style={{ padding: '14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+
+                        {/* ACTIONS */}
+                        <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
                               onClick={() => setViewPoModalRecord(po)}
-                              style={{ padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '29px', display: 'inline-flex', alignItems: 'center', gap: '4px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e3a8a', cursor: 'pointer' }}
+                              style={{ padding: '5px 12px', borderRadius: '7px', fontSize: '11.5px', fontWeight: '700', height: '30px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: 'none', background: '#2563eb', color: '#ffffff', cursor: 'pointer' }}
                               title="View full PO items and details"
                             >
-                              <Eye size={12} /> View
+                              <Eye size={13} /> View
                             </button>
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
                               onClick={() => handleDownloadPOFromHistory(po)}
-                              style={{ padding: '5px 11px', borderRadius: '7px', fontSize: '11px', fontWeight: '700', height: '29px', display: 'inline-flex', alignItems: 'center', gap: '4px', border: 'none', background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', color: '#ffffff', cursor: 'pointer' }}
+                              style={{ padding: '5px 12px', borderRadius: '7px', fontSize: '11.5px', fontWeight: '700', height: '30px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: 'none', background: '#450a0a', color: '#ffffff', cursor: 'pointer' }}
                               title="Download Purchase Order PDF"
                             >
-                              <Download size={12} /> PDF
+                              <Download size={13} /> PDF
                             </button>
                           </div>
                         </td>
@@ -8354,8 +10364,6 @@ export default function GeneratePOView({
                     <th style={{ padding: '12px 10px' }}>Item Code</th>
                     <th style={{ padding: '12px 10px' }}>Item Name</th>
                     <th style={{ padding: '12px 10px' }}>Brand</th>
-                    <th style={{ padding: '12px 10px' }}>Style No.</th>
-                    <th style={{ padding: '12px 10px' }}>Category</th>
                     <th style={{ padding: '12px 10px', textAlign: 'center' }}>UOM</th>
                     <th style={{ padding: '12px 10px', textAlign: 'right' }}>Rate (₹)</th>
                     <th style={{ padding: '12px 10px', textAlign: 'center' }}>Actions</th>
@@ -8389,26 +10397,14 @@ export default function GeneratePOView({
                         <td style={{ padding: '12px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>{ic.uom || 'PCS'}</td>
                         <td style={{ padding: '12px 10px', textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>₹{fmtMoney(ic.rate || 0)}</td>
                         <td style={{ padding: '12px 10px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleUseItemCodeInPO(ic)}
-                              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '700', height: '26px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                              title="Add item directly into active PO editor"
-                            >
-                              <PlusCircle size={12} /> Use in PO
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => handleDeleteItemCode(ic.id, ic.item_code)}
-                              style={{ padding: '4px 6px', borderRadius: '6px', color: 'var(--danger)', height: '26px' }}
-                              title="Delete Item Code"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleUseItemCodeInPo && handleUseItemCodeInPo(ic)}
+                            style={{ borderRadius: '6px', padding: '4px 10px', fontSize: '11.5px', fontWeight: '700' }}
+                          >
+                            Use in PO
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -8418,501 +10414,83 @@ export default function GeneratePOView({
             </div>
           </div>
         </div>
-      ) : null
-      }
+      ) : null}
 
-      {/* MODAL: Created Item Code Popup Window */}
-      {
-        createdItemCodePopup && (
-          <div className="modal-overlay">
-            <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '20px', padding: '24px', textAlign: 'center' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '800', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  🎉 Item Code Generated
-                </span>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setCreatedItemCodePopup(null)}
-                  style={{ borderRadius: '50%', padding: '6px' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div style={{ background: 'var(--accent-light, #e0e7ff)', borderRadius: '16px', padding: '16px', marginBottom: '16px', border: '1.5px solid var(--accent-color, #6366f1)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>GENERATED ITEM CODE</div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: 'var(--accent-color)', letterSpacing: '0.04em' }}>
-                  {createdItemCodePopup.item_code}
-                </div>
-              </div>
-
-              {createdItemCodePopup.qrDataUrl && (
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-                  <img src={createdItemCodePopup.qrDataUrl} alt="Item Code Barcode" style={{ width: '150px', height: '150px', borderRadius: '12px', border: '1px solid var(--border-color)', padding: '6px', background: '#fff' }} />
-                </div>
-              )}
-
-              <div style={{ background: 'var(--bg-secondary)', padding: '12px', borderRadius: '12px', textAlign: 'left', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px', border: '1px solid var(--border-color)' }}>
-                <div><strong>Item Name:</strong> {createdItemCodePopup.item_name}</div>
-                <div><strong>Brand:</strong> {createdItemCodePopup.brand}</div>
-                <div><strong>Style:</strong> {createdItemCodePopup.style}</div>
-                <div><strong>Category / Dept:</strong> {createdItemCodePopup.category}</div>
-                <div><strong>UOM / Rate:</strong> {createdItemCodePopup.uom} (₹{fmtMoney(createdItemCodePopup.rate)})</div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    navigator.clipboard.writeText(createdItemCodePopup.item_code);
-                    setCopyFeedback(true);
-                    setTimeout(() => setCopyFeedback(false), 2000);
-                  }}
-                  style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                >
-                  {copyFeedback ? <Check size={16} /> : <FileText size={16} />}
-                  <span>{copyFeedback ? 'Copied!' : 'Copy Code'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    handleUseItemCodeInPO(createdItemCodePopup);
-                    setCreatedItemCodePopup(null);
-                  }}
-                  style={{ flex: 1, borderRadius: '10px', height: '40px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                >
-                  <PlusCircle size={16} />
-                  <span>Use in PO</span>
-                </button>
+      {/* MODAL: Created Item Code Popup */}
+      {createdItemCodePopup && (
+        <div className="modal-overlay">
+          <div className="modal-content animate-scale" style={{ maxWidth: '420px', borderRadius: '16px', textAlign: 'center' }}>
+            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="modal-title" style={{ fontSize: '1.1rem', fontWeight: '800', margin: 0 }}>Item Code Created</h3>
+              <button className="btn btn-secondary btn-sm" onClick={() => setCreatedItemCodePopup(null)} style={{ borderRadius: '50%', padding: '6px' }}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ background: 'var(--accent-light, #e0e7ff)', borderRadius: '16px', padding: '16px', marginBottom: '16px', border: '1.5px solid var(--accent-color, #6366f1)' }}>
+              <div style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>GENERATED ITEM CODE</div>
+              <div style={{ fontSize: '24px', fontWeight: '900', color: 'var(--accent-color)', letterSpacing: '0.04em' }}>
+                {createdItemCodePopup.item_code}
               </div>
             </div>
+            {createdItemCodePopup.qrDataUrl && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+                <img src={createdItemCodePopup.qrDataUrl} alt="Item Code Barcode" style={{ width: '150px', height: '150px', borderRadius: '12px', border: '1px solid var(--border-color)', padding: '6px', background: '#fff' }} />
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setCreatedItemCodePopup(null)}>
+                Close
+              </button>
+            </div>
           </div>
-        )
-      }
+        </div>
+      )}
 
       {/* MODAL: Load PO Form Sheet dialog */}
       {
         showLoadDialog && (
           <div className="modal-overlay">
-            <div className="modal-content animate-scale" style={{ maxWidth: '400px', borderRadius: '16px' }}>
-              <div className="modal-header">
-                <h3 className="modal-title">Load Purchase Order</h3>
-                <button className="btn btn-secondary btn-sm" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}><X size={16} /></button>
-              </div>
-              <div style={{ padding: '16px 0' }}>
-                <label className="FormLabel">Select from Generated POs</label>
-                <select
-                  className="form-input"
-                  value={searchPoNumber}
-                  onChange={e => setSearchPoNumber(e.target.value)}
-                  style={{ width: '100%', marginBottom: '12px', borderRadius: '8px', padding: '8px 12px', border: '1.5px solid var(--border-color)', backgroundColor: '#fff' }}
-                >
-                  <option value="">-- Choose PO --</option>
-                  {Array.from(new Set(availablePONumbers)).map((no, idx) => (
-                    <option key={`${no}-${idx}`} value={no}>{no}</option>
-                  ))}
-                </select>
-
-                <div style={{ textAlign: 'center', margin: '4px 0 12px 0', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold' }}>— OR TYPE MANUALLY —</div>
-
-                <label className="FormLabel">Enter PO Reference Number</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="PO-XXXXXX"
-                  value={searchPoNumber}
-                  onChange={e => setSearchPoNumber(e.target.value)}
-                  style={{ width: '100%', marginBottom: '10px', borderRadius: '8px' }}
-                />
-                {loadError && (
-                  <div style={{ color: 'var(--danger)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <AlertTriangle size={14} /> {loadError}
-                  </div>
-                )}
-              </div>
-              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                <button className="btn btn-secondary" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '8px' }}>Cancel</button>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleLoadPO}
-                  disabled={isLoadingPO}
-                  style={{ borderRadius: '8px' }}
-                >
-                  {isLoadingPO ? 'Loading...' : 'Fetch PO Data'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      }
-
-      {/* MODAL: View PO Full Details */}
-      {viewPoModalRecord && (() => {
-        const vp = viewPoModalRecord;
-        let vpItems = [];
-        try {
-          vpItems = Array.isArray(vp.items) ? vp.items : (typeof vp.items === 'string' ? JSON.parse(vp.items) : []);
-        } catch (_) { vpItems = []; }
-        const totalQtySum = vpItems.reduce((sum, itm) => sum + (parseFloat(itm.qty || itm.quantity || 0) || 0), 0);
-        const totalAmtSum = vpItems.reduce((sum, itm) => sum + ((parseFloat(itm.qty || itm.quantity || 0) || 0) * (parseFloat(itm.rate || itm.price || 0) || 0)), 0);
-
-        return (
-          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 9999 }} onClick={() => setViewPoModalRecord(null)}>
-            <div className="modal-content animate-scale" style={{ maxWidth: '880px', width: '100%', borderRadius: '18px', padding: 0, overflow: 'hidden', border: '1px solid rgba(30, 58, 138, 0.25)', boxShadow: '0 24px 50px rgba(15, 23, 42, 0.3)' }} onClick={e => e.stopPropagation()}>
-              {/* Navy Header */}
-              <div style={{
-                background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
-                padding: '16px 22px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px'
-              }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#ffffff', fontFamily: 'monospace' }}>
-                      {vp.poNumber || vp.id}
-                    </h3>
-                    <span style={{ padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: '800', background: 'rgba(255,255,255,0.16)', color: '#e0f2fe', border: '1px solid rgba(255,255,255,0.28)' }}>
-                      {vp.status || 'Sent to Vendor'}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '4px' }}>
-                    Date: {vp.date || 'N/A'} • Vendor: <strong style={{ color: '#ffffff' }}>{vp.vendorName || 'N/A'}</strong>{vp.lotNo ? ` • Lot #${vp.lotNo}` : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setViewPoModalRecord(null)}
-                  style={{ width: '32px', height: '32px', borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.1)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                >
+            <div className="modal-content animate-scale" style={{ maxWidth: '460px', borderRadius: '16px' }}>
+              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 className="modal-title" style={{ fontSize: '1.1rem', fontWeight: '800', margin: 0 }}>
+                  Load Saved PO
+                </h3>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowLoadDialog(false)} style={{ borderRadius: '50%', padding: '6px' }}>
                   <X size={16} />
                 </button>
               </div>
-
-              {/* Body */}
-              <div style={{ padding: '18px 22px', maxHeight: '65vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {/* Meta strip */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', padding: '10px 14px', borderRadius: '10px', background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)', fontSize: '12px' }}>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Supervisor:</span> <strong>{vp.supervisorName || vp.supervisor || '—'}</strong></div>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Raised By:</span> <strong>{vp.requisitionRaisedBy || '—'}</strong></div>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Prepared By:</span> <strong>{vp.preparedBy || '—'}</strong></div>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Approved By:</span> <strong>{vp.approvedBy || '—'}</strong></div>
-                </div>
-
-                {/* Items Table */}
-                <div style={{ overflowX: 'auto', border: '1px solid var(--border-color, #cbd5e1)', borderRadius: '10px' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
-                    <thead>
-                      <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>
-                        <th style={{ padding: '9px 10px', textAlign: 'center' }}>#</th>
-                        <th style={{ padding: '9px 10px' }}>Item Name</th>
-                        <th style={{ padding: '9px 10px' }}>Description</th>
-                        <th style={{ padding: '9px 10px' }}>Brand</th>
-                        <th style={{ padding: '9px 10px' }}>Shade</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'center' }}>UOM</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Qty</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Rate</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'right' }}>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {vpItems.length === 0 ? (
-                        <tr><td colSpan="9" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>No items recorded.</td></tr>
-                      ) : (
-                        vpItems.map((itm, idx) => {
-                          const q = parseFloat(itm.qty || itm.quantity || 0) || 0;
-                          const r = parseFloat(itm.rate || itm.price || 0) || 0;
-                          return (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color, #e2e8f0)', background: idx % 2 === 1 ? 'var(--bg-primary, #f8fafc)' : 'transparent' }}>
-                              <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: '700' }}>{idx + 1}</td>
-                              <td style={{ padding: '8px 10px', fontWeight: '700' }}>{itm.department || itm.dept || 'Trims'}</td>
-                              <td style={{ padding: '8px 10px' }}>{itm.name || itm.description || itm.item || '—'}</td>
-                              <td style={{ padding: '8px 10px' }}>{itm.brand || '—'}</td>
-                              <td style={{ padding: '8px 10px', fontWeight: '700', color: '#1e3a8a' }}>{itm.shade || '—'}</td>
-                              <td style={{ padding: '8px 10px', textAlign: 'center' }}>{itm.unit || itm.uom || 'PCS'}</td>
-                              <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>{q.toLocaleString()}</td>
-                              <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{r.toFixed(2)}</td>
-                              <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>₹{(q * r).toFixed(2)}</td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Footer */}
-              <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border-color, #e2e8f0)', background: 'var(--bg-primary, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: '800', color: 'var(--text-main)' }}>
-                  Total Items: {vpItems.length} • Total Qty: {totalQtySum.toLocaleString()} • Total Value: ₹{(parseFloat(vp.total) || totalAmtSum).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setViewPoModalRecord(null)}
-                    style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '700' }}
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadPOFromHistory(vp)}
-                    style={{ borderRadius: '8px', padding: '8px 18px', border: 'none', background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <Download size={14} /> Download PDF
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* MODAL: Confirm submission supervisor popup */}
-      {
-        showSupervisorDialog && (
-          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 9999 }}>
-            <div className="modal-content animate-scale" style={{ maxWidth: '580px', width: '100%', borderRadius: '18px', padding: 0, overflow: 'visible', border: '1px solid rgba(30, 58, 138, 0.2)', boxShadow: '0 24px 48px rgba(15, 23, 42, 0.28)' }}>
-              {/* Navy Blue Gradient Header */}
-              <div style={{
-                background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
-                padding: '18px 22px',
-                borderTopLeftRadius: '18px',
-                borderTopRightRadius: '18px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '10px',
-                    background: 'rgba(255, 255, 255, 0.14)',
-                    border: '1px solid rgba(255, 255, 255, 0.24)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#ffffff'
-                  }}>
-                    <CheckCircle size={20} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#ffffff', letterSpacing: '-0.01em' }}>
-                      Confirm PO Generation
-                    </h3>
-                    <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '2px' }}>
-                      Verify supplier &amp; authorization signatures before saving
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  {poNumber && (
-                    <span style={{
-                      padding: '4px 10px',
-                      borderRadius: '9999px',
-                      background: 'rgba(255, 255, 255, 0.16)',
-                      border: '1px solid rgba(255, 255, 255, 0.28)',
-                      color: '#ffffff',
-                      fontSize: '11.5px',
-                      fontWeight: '800',
-                      fontFamily: 'monospace'
-                    }}>
-                      {poNumber}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowSupervisorDialog(false)}
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '50%',
-                      border: '1px solid rgba(255, 255, 255, 0.25)',
-                      background: 'rgba(255, 255, 255, 0.1)',
-                      color: '#ffffff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Modal Body */}
-              <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* Compact PO Summary Strip */}
-                <div style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  background: 'var(--bg-primary, #f8fafc)',
-                  border: '1px solid var(--border-color, #e2e8f0)',
-                  fontSize: '12px'
-                }}>
-                  <span><strong style={{ color: 'var(--text-muted)' }}>Order Date:</strong> <strong style={{ color: 'var(--text-main)' }}>{orderDate || 'Today'}</strong></span>
-                  <span><strong style={{ color: 'var(--text-muted)' }}>Total Items:</strong> <strong style={{ color: 'var(--text-main)' }}>{rows.length}</strong></span>
-                  <span><strong style={{ color: 'var(--text-muted)' }}>Supplier:</strong> <strong style={{ color: supplierName ? '#1e3a8a' : '#dc2626' }}>{supplierName || 'Not Selected'}</strong></span>
-                </div>
-
-                {/* Supplier / Vendor Card */}
-                {(poViewMode === 'shade_po' || !supplierName) && (
-                  <div style={{
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    background: 'var(--bg-primary, #f8fafc)',
-                    border: '1px solid var(--border-color, #cbd5e1)'
-                  }}>
-                    <label className="FormLabel" style={{ marginBottom: '8px', display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Supplier / Vendor Name
-                    </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
-                      <select
-                        className="form-input"
-                        value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '__manual__') {
-                            if (allVendors.some(v => v.name === supplierName)) setSupplierName('');
-                          } else {
-                            setSupplierName(val);
-                          }
+              <div style={{ padding: '14px 0', maxHeight: '340px', overflowY: 'auto' }}>
+                {isLoadingPO ? (
+                  <div style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>Loading POs...</div>
+                ) : availablePONumbers.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>No saved POs found.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {availablePONumbers.map(poNo => (
+                      <button
+                        key={poNo}
+                        type="button"
+                        onClick={() => handleLoadPO && handleLoadPO(poNo)}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #e2e8f0',
+                          background: '#f8fafc',
+                          fontWeight: '700',
+                          color: '#1e3a8a',
+                          cursor: 'pointer'
                         }}
-                        style={{ borderRadius: '8px', padding: '8px 10px', fontSize: '12.5px', fontWeight: '600' }}
                       >
-                        <option value="">-- Select Registered Vendor --</option>
-                        {allVendors.map(v => (
-                          <option key={v.id || v.name} value={v.name}>{v.name}</option>
-                        ))}
-                        <option value="__manual__">✍️ Enter Manually...</option>
-                      </select>
-                      <input
-                        type="text"
-                        className="form-input"
-                        placeholder="Or type supplier / vendor name..."
-                        value={supplierName}
-                        onChange={(e) => setSupplierName(e.target.value)}
-                        style={{ borderRadius: '8px', padding: '8px 10px', fontSize: '12.5px', fontWeight: '700' }}
-                      />
-                    </div>
+                        {poNo}
+                      </button>
+                    ))}
                   </div>
                 )}
-
-                {/* 2x2 Authorization & Signatures Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-                  <div>
-                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
-                      Requisition Raised By *
-                    </label>
-                    <SmartDropdown
-                      value={requisitionRaisedBy}
-                      onChange={setRequisitionRaisedBy}
-                      options={savedRequisitionNames}
-                      placeholder="Search or type raiser name..."
-                      localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
-                      onSaveToLocalStorage={refreshSavedNames}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
-                      Prepared By *
-                    </label>
-                    <SmartDropdown
-                      value={preparedBy}
-                      onChange={setPreparedBy}
-                      options={savedPreparedNames}
-                      placeholder="Search or type preparer name..."
-                      localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
-                      onSaveToLocalStorage={refreshSavedNames}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
-                      Authorized By *
-                    </label>
-                    <SmartDropdown
-                      value={approvedBy}
-                      onChange={setApprovedBy}
-                      options={savedApprovedNames}
-                      placeholder="Search or type authorizer name..."
-                      localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
-                      onSaveToLocalStorage={refreshSavedNames}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="FormLabel" style={{ fontSize: '11.5px', fontWeight: '800', marginBottom: '5px', display: 'block' }}>
-                      Supervisor Name
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Enter supervisor name..."
-                      value={supervisorName}
-                      onChange={(e) => setSupervisorName(e.target.value)}
-                      style={{ borderRadius: '8px', height: '42px', padding: '0 12px', fontSize: '13px', fontWeight: '600' }}
-                    />
-                  </div>
-                </div>
               </div>
-
-              {/* Clean Footer */}
-              <div style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                padding: '14px 22px',
-                borderTop: '1px solid var(--border-color, #e2e8f0)',
-                background: 'var(--bg-primary, #f8fafc)',
-                borderBottomLeftRadius: '18px',
-                borderBottomRightRadius: '18px'
-              }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowSupervisorDialog(false)}
-                  style={{ borderRadius: '9px', padding: '9px 18px', fontWeight: '700' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmSubmit}
-                  disabled={isSubmitting}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    borderRadius: '9px',
-                    padding: '9px 22px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
-                    color: '#ffffff',
-                    fontSize: '13.5px',
-                    fontWeight: '800',
-                    cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 4px 12px rgba(30, 58, 138, 0.28)'
-                  }}
-                >
-                  {isSubmitting ? 'Saving...' : <><CheckCircle size={16} /> Confirm &amp; Issue PO</>}
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowLoadDialog(false)}>
+                  Close
                 </button>
               </div>
             </div>
@@ -8985,30 +10563,26 @@ export default function GeneratePOView({
                               background: '#eff6ff',
                               border: '1px solid #bfdbfe',
                               color: '#1e3a8a',
+                              fontWeight: '700',
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '6px',
-                              fontWeight: '700'
+                              gap: '6px'
                             }}
                           >
-                            <span
-                              style={{ cursor: 'pointer' }}
-                              title="Click to use this item name"
-                              onClick={() => {
-                                if (targetRowForDept !== null && targetRowForDept !== undefined && targetRowForDept >= 0) {
-                                  updateRow(targetRowForDept, { department: itemName });
-                                } else {
-                                  setGateItemNameInput(itemName);
-                                }
-                                setShowAddDeptDialog(false);
-                              }}
-                            >
-                              {itemName}
-                            </span>
+                            <span>{itemName}</span>
                             <button
                               type="button"
-                              onClick={() => handleDeleteDepartment(itemName)}
-                              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, display: 'flex' }}
+                              onClick={() => handleDeleteCustomDepartment && handleDeleteCustomDepartment(itemName)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: '#ef4444',
+                                cursor: 'pointer',
+                                padding: 0,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                fontWeight: '800'
+                              }}
                               title={`Remove ${itemName}`}
                             >
                               <X size={12} />
@@ -9020,8 +10594,13 @@ export default function GeneratePOView({
                   </div>
                 </div>
 
-                <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                  <button className="btn btn-secondary" onClick={() => setShowAddDeptDialog(false)} style={{ borderRadius: '8px' }}>
+                <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowAddDeptDialog(false)}
+                    style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '700' }}
+                  >
                     Close
                   </button>
                 </div>
@@ -9031,450 +10610,290 @@ export default function GeneratePOView({
         })()
       }
 
-      {/* MODAL: Edit PO Signatures */}
-      {
-        editingPoSignatures && (
-          <div className="modal-overlay" style={{ zIndex: 99999 }}>
-            <div className="modal-content animate-scale" style={{ maxWidth: '440px', borderRadius: '16px' }}>
-              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                    Edit PO Signatures
-                  </h3>
-                  <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
-                    {editingPoSignatures.poNumber} • {editingPoSignatures.vendorName || 'General PO'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingPoSignatures(null)}
-                  style={{ borderRadius: '50%', padding: '6px' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Update the designated signature names for this Purchase Order. Once saved, they will appear on the table and on the printed PDF.
-                </p>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Requisition Raised By:
-                  </label>
-                  <SmartDropdown
-                    value={editSigRaised}
-                    onChange={setEditSigRaised}
-                    options={savedRequisitionNames}
-                    placeholder="Select or type raiser name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.REQUISITION_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                  />
-                </div>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Prepared By:
-                  </label>
-                  <SmartDropdown
-                    value={editSigPrep}
-                    onChange={setEditSigPrep}
-                    options={savedPreparedNames}
-                    placeholder="Select or type preparer name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.PREPARED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                  />
-                </div>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Authorized By (Approved By):
-                  </label>
-                  <SmartDropdown
-                    value={editSigApp}
-                    onChange={setEditSigApp}
-                    options={savedApprovedNames}
-                    placeholder="Select or type approver name..."
-                    localStorageKey={LOCAL_STORAGE_KEYS.APPROVED_NAMES}
-                    onSaveToLocalStorage={refreshSavedNames}
-                  />
-                </div>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Supervisor Name:
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    list="po-edit-supervisor-suggestions"
-                    placeholder="Select or type supervisor name..."
-                    value={editSigSup}
-                    onChange={e => setEditSigSup(e.target.value)}
-                    style={{ borderRadius: '8px' }}
-                  />
-                  <datalist id="po-edit-supervisor-suggestions">
-                    {supervisorSuggestions.map((s, idx) => (
-                      <option key={idx} value={s} />
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-
-              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingPoSignatures(null)}
-                  style={{ borderRadius: '8px', fontSize: '12px' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSaveSignatures}
-                  disabled={isSavingSignatures}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
-                >
-                  {isSavingSignatures ? 'Saving...' : <><CheckCircle size={15} /> Save Signatures</>}
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      }
-
-      {/* MODAL: Update PO Scanning Details (Gate Scanned, Material Scanned, Store Scanned) */}
-      {
-        editingPoScans && (
-          <div className="modal-overlay" style={{ zIndex: 99999 }}>
-            <div className="modal-content animate-scale" style={{ maxWidth: '450px', borderRadius: '16px' }}>
-              <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h3 className="modal-title" style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                    Update PO Scanning Details
-                  </h3>
-                  <span style={{ fontSize: '11px', color: 'var(--accent-color)', fontWeight: '700' }}>
-                    {editingPoScans.poNumber} • {editingPoScans.vendorName || 'General PO'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingPoScans(null)}
-                  style={{ borderRadius: '50%', padding: '6px' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Record or update who scanned this Purchase Order at each checkpoint. Leave blank to keep a checkpoint Pending.
-                </p>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Gate Scanned By (GATE IN — SCAN):
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Enter gate guard / receiver name..."
-                    value={editScanGate}
-                    onChange={e => setEditScanGate(e.target.value)}
-                    style={{ borderRadius: '8px', width: '100%' }}
-                  />
-                  {editingPoScans.gate_scanned_at && (
-                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                      Last scanned: {editingPoScans.gate_scanned_at}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Material Scanned By (MATERIAL RECEIVED):
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Enter material receiver name..."
-                    value={editScanMaterial}
-                    onChange={e => setEditScanMaterial(e.target.value)}
-                    style={{ borderRadius: '8px', width: '100%' }}
-                  />
-                  {editingPoScans.material_scanned_at && (
-                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                      Last scanned: {editingPoScans.material_scanned_at}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="FormLabel" style={{ display: 'block', marginBottom: '4px', fontWeight: '700', fontSize: '12px' }}>
-                    Store Scanned By (STORE SCANNER):
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Enter store incharge / scanner name..."
-                    value={editScanStore}
-                    onChange={e => setEditScanStore(e.target.value)}
-                    style={{ borderRadius: '8px', width: '100%' }}
-                  />
-                  {editingPoScans.store_scanned_at && (
-                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                      Last scanned: {editingPoScans.store_scanned_at}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditingPoScans(null)}
-                  style={{ borderRadius: '8px', fontSize: '12px' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSaveScans}
-                  disabled={isSavingScans}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}
-                >
-                  {isSavingScans ? 'Saving...' : <><CheckCircle size={15} /> Save Scanning Details</>}
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      }
-
-      {
-        pdfPreviewUrl && createPortal(
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              width: '100vw',
-              height: '100vh',
-              zIndex: 99999,
-              backgroundColor: '#0f172a',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden'
-            }}
-          >
-            <div
-              style={{
-                height: '54px',
-                minHeight: '54px',
-                padding: '0 20px',
-                background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
-                borderBottom: '1px solid rgba(255,255,255,0.14)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px',
-                color: '#ffffff'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', minWidth: 0 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: '800', fontSize: '14px', color: '#ffffff' }}>
-                  <Eye size={16} /> Purchase Order Bill Preview
-                </span>
-                {pdfPreviewMeta && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: '#e0e7ff', fontWeight: '700' }}>
-                    <span style={{ padding: '3px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.12)' }}>
-                      {pdfPreviewMeta.poNumber}
-                    </span>
-                    <span>Supplier: {pdfPreviewMeta.supplierName}</span>
-                    <span>Items: {pdfPreviewMeta.itemCount}</span>
-                    <span>Grand Total: ₹{pdfPreviewMeta.grandTotal}</span>
-                  </div>
-                )}
+      {/* Confirm & Save PO Modal (triggered by setShowSupervisorDialog(true)) */}
+      {showSupervisorDialog && (() => {
+        const modalErrors = [
+          ...validate(),
+          ...(!requisitionRaisedBy.trim() ? ['Requisition Raised By is required.'] : []),
+          ...(!preparedBy.trim() ? ['Prepared By is required.'] : []),
+          ...(!approvedBy.trim() ? ['Approved / Authorized By is required.'] : [])
+        ];
+        return (
+        <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050 }}>
+          <div className="panel animate-scale" style={{ maxWidth: '540px', width: '95%', maxHeight: '92vh', overflowY: 'auto', margin: '20px', padding: '24px', borderRadius: '14px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <CheckCircle size={20} style={{ color: '#1e3a8a' }} />
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>Confirm &amp; Save Purchase Order</h3>
               </div>
               <button
                 type="button"
-                onClick={closePdfPreview}
+                onClick={() => setShowSupervisorDialog(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', marginBottom: '14px', fontSize: '12.5px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div><span style={{ color: '#64748b', fontWeight: '600' }}>PO Number:</span> <strong style={{ color: '#0f172a' }}>{poNumber || 'Auto'}</strong></div>
+              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Supplier:</span> <strong style={{ color: supplierName.trim() ? '#0f172a' : '#dc2626' }}>{supplierName || 'Not Selected'}</strong></div>
+              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Total Items:</span> <strong style={{ color: '#0f172a' }}>{rows.length}</strong></div>
+              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Grand Total:</span> <strong style={{ color: '#1e3a8a' }}>₹{fmtMoney(totals.grandTotal)}</strong></div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Vendor / Supplier *
+                </label>
+                <select
+                  className="form-input"
+                  value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val !== '__manual__') setSupplierName(val);
+                  }}
+                  style={{ width: '100%', borderColor: !supplierName.trim() ? '#f87171' : undefined }}
+                >
+                  <option value="">-- Choose Vendor / Supplier --</option>
+                  {allVendors.map(v => (
+                    <option key={v.id || v.name} value={v.name}>{v.name}</option>
+                  ))}
+                  {supplierName && !allVendors.some(v => v.name === supplierName) && (
+                    <option value="__manual__">{supplierName}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Requisition Raised By *
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={requisitionRaisedBy}
+                  onChange={(e) => setRequisitionRaisedBy(e.target.value)}
+                  placeholder="Enter Requisition Raised By..."
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Prepared By *
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={preparedBy}
+                  onChange={(e) => setPreparedBy(e.target.value)}
+                  placeholder="Enter Prepared By..."
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Approved / Authorized By *
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={approvedBy}
+                  onChange={(e) => setApprovedBy(e.target.value)}
+                  placeholder="Enter Approved By..."
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Supervisor Name
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={supervisorName}
+                  onChange={(e) => setSupervisorName(e.target.value)}
+                  placeholder="Enter Supervisor Name (optional)"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            {modalErrors.length > 0 && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', marginBottom: '14px', fontSize: '12px', color: '#b91c1c', fontWeight: '600' }}>
+                {modalErrors.map((err, i) => (
+                  <div key={i}>• {err}</div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowSupervisorDialog(false)}
+                disabled={isSubmitting}
+                style={{ borderRadius: '8px', padding: '9px 16px', fontWeight: '700' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleConfirmSubmit}
+                disabled={isSubmitting}
                 style={{
+                  borderRadius: '8px',
+                  padding: '9px 18px',
+                  fontWeight: '800',
+                  background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)',
+                  color: '#ffffff',
+                  border: 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  padding: '7px 16px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.28)',
-                  background: 'rgba(255,255,255,0.12)',
-                  color: '#ffffff',
-                  fontSize: '12.5px',
-                  fontWeight: '800',
-                  cursor: 'pointer'
+                  cursor: isSubmitting ? 'wait' : 'pointer'
                 }}
               >
-                <X size={15} /> Close Preview
+                <CheckCircle size={16} />
+                {isSubmitting ? 'Saving PO...' : 'Confirm & Save PO'}
               </button>
             </div>
-            <div style={{ flex: 1, width: '100%', height: 'calc(100vh - 54px)', background: '#e2e8f0', overflowY: 'auto', padding: '24px 16px' }}>
-              {(() => {
-                const p = pdfPreviewMeta?.payload || {};
-                const meta = p.meta || {};
-                const pRows = Array.isArray(p.rows) ? p.rows : [];
-                const pTotals = pdfPreviewMeta?.totals || totals;
-                const qrs = pdfPreviewMeta?.qrImages || {};
-                return (
-                  <div style={{
-                    maxWidth: '960px',
-                    margin: '0 auto',
-                    background: '#ffffff',
-                    borderRadius: '14px',
-                    border: '1.5px solid #cbd5e1',
-                    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)',
-                    padding: '28px 32px',
-                    color: '#0f172a'
-                  }}>
-                    {/* Header */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2.5px solid #1e3a8a', paddingBottom: '14px', marginBottom: '18px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div style={{ width: '6px', height: '38px', borderRadius: '4px', background: 'linear-gradient(180deg, #1e3a8a 0%, #3b82f6 100%)' }} />
-                        <div>
-                          <div style={{ fontSize: '20px', fontWeight: '900', letterSpacing: '0.03em', color: '#0f172a' }}>STITCHPRO PVT. LTD.</div>
-                          <div style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#64748b' }}>Purchase Order Document</div>
-                        </div>
-                      </div>
-                      <div style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', color: '#ffffff', padding: '7px 16px', borderRadius: '999px', fontSize: '13px', fontWeight: '800' }}>
-                        {meta.poNumber || poNumber}
-                      </div>
-                    </div>
+          </div>
+        </div>
+        );
+      })()}
 
-                    {/* Details Grid */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px', marginBottom: '18px' }}>
-                      <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px 14px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '4px', marginBottom: '3px' }}>
-                          Order &amp; Lot Details
-                        </div>
-                        <div><strong>Order Date:</strong> {meta.orderDate || orderDate} {meta.orderTime || orderTime}</div>
-                        {(meta.expectedDate || expectedDate) && <div><strong>Expected Date:</strong> {meta.expectedDate || expectedDate}</div>}
-                        {(meta.supervisorName || supervisorName) && <div><strong>Supervisor:</strong> {meta.supervisorName || supervisorName}</div>}
-                        {selectedDesignId && <div><strong>Lot No:</strong> Lot #{selectedDesignId}</div>}
-                      </div>
-                      <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px 14px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#1e3a8a', borderBottom: '1px solid #e2e8f0', paddingBottom: '4px', marginBottom: '3px' }}>
-                          Supplier Information
-                        </div>
-                        <div><strong>Supplier:</strong> {p.supplierName || supplierName || 'N/A'}</div>
-                        {p.supplierAddress && <div><strong>Address:</strong> {p.supplierAddress}</div>}
-                        {p.supplierPhone && <div><strong>Contact:</strong> {p.supplierPhone}</div>}
-                      </div>
-                    </div>
+      {/* View PO Details Modal (triggered by View button in PO Transactions) */}
+      {viewPoModalRecord && (() => {
+        let modalItems = [];
+        if (Array.isArray(viewPoModalRecord.items)) {
+          modalItems = viewPoModalRecord.items;
+        } else {
+          try {
+            modalItems = JSON.parse(viewPoModalRecord.items || '[]');
+          } catch (_) { }
+        }
+        let modalSnapshot = [];
+        if (Array.isArray(viewPoModalRecord.balance_sheet_json)) {
+          modalSnapshot = viewPoModalRecord.balance_sheet_json;
+        } else if (typeof viewPoModalRecord.balance_sheet_json === 'string' && viewPoModalRecord.balance_sheet_json.trim()) {
+          try {
+            modalSnapshot = JSON.parse(viewPoModalRecord.balance_sheet_json);
+          } catch (_) { }
+        }
 
-                    {/* Items Table */}
-                    <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px', marginBottom: '18px' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                        <thead>
-                          <tr style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)', color: '#ffffff' }}>
-                            <th style={{ padding: '9px 8px', textAlign: 'center' }}>#</th>
-                            {lotNoEnabled && <th style={{ padding: '9px 10px', textAlign: 'left' }}>LOT NO</th>}
-                            <th style={{ padding: '9px 10px', textAlign: 'left' }}>ITEM NAME</th>
-                            <th style={{ padding: '9px 10px', textAlign: 'left' }}>DESCRIPTION</th>
-                            {brandEnabled && <th style={{ padding: '9px 10px', textAlign: 'left' }}>BRAND</th>}
-                            {shadeEnabled && <th style={{ padding: '9px 10px', textAlign: 'left' }}>SHADE</th>}
-                            <th style={{ padding: '9px 8px', textAlign: 'center' }}>UOM</th>
-                            <th style={{ padding: '9px 10px', textAlign: 'right' }}>QTY</th>
-                            <th style={{ padding: '9px 10px', textAlign: 'right' }}>RATE (₹)</th>
-                            <th style={{ padding: '9px 10px', textAlign: 'right' }}>AMOUNT</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {pRows.map((r, rIdx) => {
-                            const amt = (Number(r.qty) || 0) * (Number(r.rate) || 0);
-                            return (
-                              <tr key={rIdx} style={{ background: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-                                <td style={{ padding: '8px', textAlign: 'center', fontWeight: '600' }}>{rIdx + 1}</td>
-                                {lotNoEnabled && <td style={{ padding: '8px 10px', fontWeight: '700', color: '#1e3a8a' }}>{r.lotNo || '—'}</td>}
-                                <td style={{ padding: '8px 10px', fontWeight: '700' }}>{r.department || '—'}</td>
-                                <td style={{ padding: '8px 10px' }}>{r.description || '—'}</td>
-                                {brandEnabled && <td style={{ padding: '8px 10px' }}>{r.brand || '—'}</td>}
-                                {shadeEnabled && <td style={{ padding: '8px 10px' }}>{r.shade || '—'}</td>}
-                                <td style={{ padding: '8px', textAlign: 'center' }}>{r.uom || 'PCS'}</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>{(Number(r.qty) || 0).toLocaleString()}</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{fmtMoney(r.rate || 0)}</td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800' }}>₹{fmtMoney(amt)}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+        return (
+          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050 }}>
+            <div className="panel animate-scale" style={{ maxWidth: '920px', width: '95%', maxHeight: '90vh', overflowY: 'auto', margin: '20px', padding: '24px', borderRadius: '14px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1.5px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <FileText size={20} style={{ color: '#1e3a8a' }} />
+                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#0f172a' }}>
+                    Purchase Order: {viewPoModalRecord.poNumber}
+                  </h3>
+                  <span style={{ padding: '3px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', background: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}>
+                    {viewPoModalRecord.status || 'Sent to Vendor'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewPoModalRecord(null)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
 
-                    {/* Totals & Remarks */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '20px' }}>
-                      <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px 14px', fontSize: '12.5px' }}>
-                        <div style={{ fontSize: '10px', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase', color: '#1e3a8a', marginBottom: '6px' }}>
-                          Remarks / Instructions
-                        </div>
-                        <div style={{ color: '#334155', whiteSpace: 'pre-wrap' }}>{p.remarks || remarks || 'No remarks.'}</div>
-                      </div>
-                      <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px 16px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #cbd5e1', paddingBottom: '4px' }}>
-                          <span>Subtotal:</span>
-                          <strong>₹{fmtMoney(pTotals.sub)}</strong>
-                        </div>
-                        {gstEnabled && (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #cbd5e1', paddingBottom: '4px' }}>
-                            <span>GST ({gstPercentage}%):</span>
-                            <strong>₹{fmtMoney(pTotals.gstAmount)}</strong>
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: '900', color: '#1e3a8a', paddingTop: '4px' }}>
-                          <span>Grand Total:</span>
-                          <span>₹{fmtMoney(pTotals.grandTotal)}</span>
-                        </div>
-                      </div>
-                    </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px', marginBottom: '16px', fontSize: '12.5px' }}>
+                <div><span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '11px' }}>VENDOR / SUPPLIER</span><strong style={{ color: '#0f172a' }}>{viewPoModalRecord.vendorName || 'N/A'}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '11px' }}>ORDER DATE</span><strong style={{ color: '#0f172a' }}>{viewPoModalRecord.date || 'N/A'}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '11px' }}>EXPECTED DELIVERY</span><strong style={{ color: '#0f172a' }}>{viewPoModalRecord.deliveryDate || 'N/A'}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '11px' }}>RAISED / PREPARED / APPROVED</span><strong style={{ color: '#0f172a' }}>{[viewPoModalRecord.requisitionRaisedBy, viewPoModalRecord.preparedBy, viewPoModalRecord.approvedBy].filter(Boolean).join(' • ') || 'N/A'}</strong></div>
+              </div>
 
-                    {/* Authorizations & QRs */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px', borderTop: '1.5px solid #e2e8f0', paddingTop: '16px', fontSize: '12px' }}>
-                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                        <div style={{ color: '#64748b', fontSize: '10.5px', fontWeight: '700' }}>RAISED BY</div>
-                        <div style={{ fontWeight: '800', marginTop: '4px' }}>{p.requisitionRaisedBy || requisitionRaisedBy || '________'}</div>
-                      </div>
-                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                        <div style={{ color: '#64748b', fontSize: '10.5px', fontWeight: '700' }}>PREPARED BY</div>
-                        <div style={{ fontWeight: '800', marginTop: '4px' }}>{p.preparedBy || preparedBy || '________'}</div>
-                      </div>
-                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                        <div style={{ color: '#64748b', fontSize: '10.5px', fontWeight: '700' }}>APPROVED BY</div>
-                        <div style={{ fontWeight: '800', marginTop: '4px' }}>{p.approvedBy || approvedBy || '________'}</div>
-                      </div>
-                      {qrs.gateQR && (
-                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px', textAlign: 'center' }}>
-                          <div style={{ color: '#64748b', fontSize: '10px', fontWeight: '700', marginBottom: '4px' }}>GATE QR</div>
-                          <img src={qrs.gateQR} alt="Gate QR" style={{ width: '60px', height: '60px' }} />
-                        </div>
-                      )}
-                      {qrs.recvQR && (
-                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px', textAlign: 'center' }}>
-                          <div style={{ color: '#64748b', fontSize: '10px', fontWeight: '700', marginBottom: '4px' }}>RECEIVE QR</div>
-                          <img src={qrs.recvQR} alt="Receive QR" style={{ width: '60px', height: '60px' }} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+              <div style={{ overflowX: 'auto', marginBottom: '16px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', border: '1px solid #e2e8f0' }}>
+                  <thead>
+                    <tr style={{ background: '#0f172a', color: '#ffffff', textAlign: 'left', fontSize: '11px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '9px 10px' }}>#</th>
+                      <th style={{ padding: '9px 10px' }}>ST ID / Item</th>
+                      <th style={{ padding: '9px 10px' }}>Description</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>In Stock</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>V. Allot</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>Balance</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>Order Qty</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>Rate</th>
+                      <th style={{ padding: '9px 10px', textAlign: 'right' }}>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {modalItems.map((it, idx) => {
+                      const snap = modalSnapshot.find(s => Number(s?.line) === Number(it.line || idx + 1)) || modalSnapshot[idx] || null;
+                      const stId = it.itemCode || it.stCode || it.stId || snap?.itemCode || snap?.stId || '';
+                      const inStockVal = Number(it.inStock ?? snap?.inStock ?? 0) || 0;
+                      const vAllotVal = Number(it.virtualAllotment ?? snap?.virtualAllotment ?? 0) || 0;
+                      const balVal = it.balance !== undefined ? Number(it.balance) : (snap?.balance !== undefined ? Number(snap.balance) : (inStockVal - vAllotVal));
+                      const qtyVal = Number(it.qty ?? it.quantity ?? 0) || 0;
+                      const rateVal = Number(it.price ?? it.rate ?? 0) || 0;
+                      const amtVal = Number(it.amount ?? (qtyVal * rateVal)) || 0;
+                      return (
+                        <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
+                          <td style={{ padding: '8px 10px', fontWeight: '700' }}>{it.line || idx + 1}</td>
+                          <td style={{ padding: '8px 10px' }}>
+                            {stId && <div style={{ fontWeight: '800', color: '#1d4ed8', fontFamily: 'monospace', fontSize: '11px' }}>{stId}</div>}
+                            <div style={{ fontWeight: '700', color: '#0f172a' }}>{it.department || it.category || 'Trims'}</div>
+                          </td>
+                          <td style={{ padding: '8px 10px' }}>
+                            <div style={{ fontWeight: '600', color: '#0f172a' }}>{it.name || it.description || it.item || ''}</div>
+                            {(it.brand || it.shade) && (
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                {[it.brand && `Brand: ${it.brand}`, it.shade && `Shade: ${it.shade}`].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#15803d' }}>{inStockVal.toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#1d4ed8' }}>{vAllotVal.toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: balVal >= 0 ? '#15803d' : '#dc2626' }}>{balVal >= 0 ? `+${balVal.toLocaleString('en-IN')}` : balVal.toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#0f172a' }}>{qtyVal.toLocaleString('en-IN')} {it.unit || it.uom || 'PCS'}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right' }}>₹{fmtMoney(rateVal)}</td>
+                          <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#1e3a8a' }}>₹{fmtMoney(amtVal)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingTop: '12px', borderTop: '1.5px solid #e2e8f0' }}>
+                <div style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
+                  Subtotal: ₹{fmtMoney(viewPoModalRecord.subtotal || 0)} &nbsp;|&nbsp;
+                  Tax: ₹{fmtMoney(viewPoModalRecord.tax || 0)} &nbsp;|&nbsp;
+                  <span style={{ color: '#1e3a8a', fontSize: '15px', fontWeight: '900' }}>Grand Total: ₹{fmtMoney(viewPoModalRecord.total || 0)}</span>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handleDownloadPOFromHistory(viewPoModalRecord)}
+                    style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '800', background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', color: '#ffffff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                  >
+                    <Download size={14} /> Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setViewPoModalRecord(null)}
+                    style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '700' }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>,
-          document.body
-        )
-      }
-    </div >
+          </div>
+        );
+      })()}
+    </div>
   );
 }

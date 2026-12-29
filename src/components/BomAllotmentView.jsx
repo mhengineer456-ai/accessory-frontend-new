@@ -47,6 +47,16 @@ export default function BomAllotmentView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'shortage' | 'sufficient'
   const [selectedMaterialId, setSelectedMaterialId] = useState(null);
+  const [zoomPhoto, setZoomPhoto] = useState(null);
+  const [itemCodesList, setItemCodesList] = useState(() => {
+    try {
+      const raw = localStorage.getItem('po_saved_item_codes');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [elasticIssueLogs, setElasticIssueLogs] = useState([]);
   const [extraIssueLogs, setExtraIssueLogs] = useState([]);
   const [viewMode, setViewMode] = useState('materials'); // 'materials' | 'special_lot'
@@ -94,6 +104,13 @@ export default function BomAllotmentView({
 
   useEffect(() => {
     fetchAuxiliaryIssues();
+    fetch(`${getBackendUrl()}/api/item-codes`)
+      .then(r => r.json())
+      .then(d => {
+        const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.itemCodes) ? d.itemCodes : []);
+        if (list.length > 0) setItemCodesList(list);
+      })
+      .catch(() => { });
   }, [fetchAuxiliaryIssues]);
 
   // Build lookup of already-issued (lotNo + materialId/itemCode/name) pairs so issued BOM items are excluded
@@ -252,6 +269,14 @@ export default function BomAllotmentView({
       const totalShortage = Math.max(0, totalRequired - physicalStock);
       const remainingFreeStock = Math.max(0, physicalStock - totalRequired);
 
+      const codeUpper = String(mat.itemCode || mat.stCode || '').trim().toUpperCase();
+      const nameLower = String(mat.name || '').trim().toLowerCase();
+      const matchedIc = (itemCodesList || []).find(ic =>
+        (codeUpper && String(ic?.item_code || '').trim().toUpperCase() === codeUpper) ||
+        (nameLower && String(ic?.item_name || '').trim().toLowerCase() === nameLower)
+      );
+      const rawImg = mat.imageUrl || mat.image_url || mat.photo_url || matchedIc?.photo_url || matchedIc?.imageUrl || '';
+
       return {
         material: mat,
         materialId: mat.id,
@@ -261,7 +286,7 @@ export default function BomAllotmentView({
         color: mat.color || 'Default',
         unit: mat.unit || 'pcs',
         location: mat.location || 'Main Store',
-        imageUrl: mat.imageUrl || '',
+        imageUrl: getCleanImageUrl(rawImg),
         physicalStock,
         totalRequired,
         totalAllotted,
@@ -276,7 +301,7 @@ export default function BomAllotmentView({
 
     // Filter to prioritize materials that are in active BOMs
     return results;
-  }, [designs, materials, issuedLotMaterialKeys]);
+  }, [designs, materials, issuedLotMaterialKeys, itemCodesList]);
 
   // Unique categories for filter (case-insensitive deduplication)
   const categories = useMemo(() => {
@@ -1648,6 +1673,38 @@ export default function BomAllotmentView({
                     >
                       {/* Top line: Name + Status */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '8px',
+                              objectFit: 'cover',
+                              border: `1px solid ${theme.border}`,
+                              flexShrink: 0,
+                              background: '#fff'
+                            }}
+                          />
+                        ) : (
+                          <div style={{
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '8px',
+                            border: `1px dashed ${theme.border}`,
+                            background: isDarkMode ? '#0f172a' : '#f8fafc',
+                            color: theme.textMuted,
+                            fontSize: '9px',
+                            fontWeight: '700',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                          }}>
+                            No Img
+                          </div>
+                        )}
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{
                             fontSize: '13.5px',
@@ -1757,37 +1814,82 @@ export default function BomAllotmentView({
                     gap: '12px',
                     marginBottom: '24px'
                   }}>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        Component
-                      </div>
-                      <h2 style={{
-                        margin: '4px 0 0 0',
-                        fontSize: '26px',
-                        fontWeight: '900',
-                        color: theme.textMain,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '12px'
-                      }}>
-                        <span>{activeItem.name} {activeItem.color && activeItem.color !== 'Default' ? `(${activeItem.color})` : ''}</span>
-                        <span style={{
-                          fontFamily: 'monospace',
-                          fontSize: '13px',
-                          fontWeight: '800',
-                          padding: '3px 10px',
-                          borderRadius: '6px',
-                      background: isDarkMode ? '#1e293b' : '#1e3a8a',
-                          color: isDarkMode ? '#93c5fd' : '#ffffff',
-                          border: '1px solid #1e3a8a'
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                      {activeItem.imageUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setZoomPhoto({ url: activeItem.imageUrl, itemCode: activeItem.itemCode, name: activeItem.name })}
+                          title="Click to zoom photo"
+                          style={{
+                            padding: 0,
+                            border: '2px solid #93c5fd',
+                            borderRadius: '12px',
+                            overflow: 'hidden',
+                            width: '68px',
+                            height: '68px',
+                            cursor: 'pointer',
+                            background: '#fff',
+                            flexShrink: 0,
+                            boxShadow: '0 4px 12px rgba(30, 58, 138, 0.14)'
+                          }}
+                        >
+                          <img
+                            src={activeItem.imageUrl}
+                            alt={activeItem.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        </button>
+                      ) : (
+                        <div style={{
+                          width: '68px',
+                          height: '68px',
+                          borderRadius: '12px',
+                          border: `1.5px dashed ${theme.border}`,
+                          background: isDarkMode ? '#0f172a' : '#f8fafc',
+                          color: theme.textMuted,
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
                         }}>
-                          {activeItem.itemCode}
-                        </span>
-                      </h2>
-                      <div style={{ fontSize: '13px', color: theme.textMuted, marginTop: '4px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <span>📁 {activeItem.category}</span>
-                        <span>•</span>
-                        <span>📍 {activeItem.location}</span>
+                          No Img
+                        </div>
+                      )}
+                      <div>
+                        <div style={{ fontSize: '13px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Component
+                        </div>
+                        <h2 style={{
+                          margin: '4px 0 0 0',
+                          fontSize: '26px',
+                          fontWeight: '900',
+                          color: theme.textMain,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '12px',
+                          flexWrap: 'wrap'
+                        }}>
+                          <span>{activeItem.name} {activeItem.color && activeItem.color !== 'Default' ? `(${activeItem.color})` : ''}</span>
+                          <span style={{
+                            fontFamily: 'monospace',
+                            fontSize: '13px',
+                            fontWeight: '800',
+                            padding: '3px 10px',
+                            borderRadius: '6px',
+                            background: isDarkMode ? '#1e293b' : '#1e3a8a',
+                            color: isDarkMode ? '#93c5fd' : '#ffffff',
+                            border: '1px solid #1e3a8a'
+                          }}>
+                            {activeItem.itemCode}
+                          </span>
+                        </h2>
+                        <div style={{ fontSize: '13px', color: theme.textMuted, marginTop: '4px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <span>📁 {activeItem.category}</span>
+                          <span>•</span>
+                          <span>📍 {activeItem.location}</span>
+                        </div>
                       </div>
                     </div>
 
@@ -2149,6 +2251,72 @@ export default function BomAllotmentView({
             </div>
           </div>
         </>
+      )}
+      {zoomPhoto && (
+        <div
+          onClick={() => setZoomPhoto(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.72)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: theme.cardBg,
+              borderRadius: '14px',
+              padding: '16px',
+              maxWidth: '460px',
+              width: '100%',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
+              border: `1.5px solid ${theme.border}`
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div>
+                {zoomPhoto.itemCode && (
+                  <span style={{
+                    display: 'inline-block',
+                    background: '#eff6ff',
+                    color: '#1e3a8a',
+                    border: '1px solid #93c5fd',
+                    fontFamily: 'monospace',
+                    fontWeight: '800',
+                    fontSize: '12px',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    marginRight: '8px'
+                  }}>
+                    {zoomPhoto.itemCode}
+                  </span>
+                )}
+                <span style={{ fontWeight: '800', fontSize: '14px', color: theme.textMain }}>
+                  {zoomPhoto.name || 'Material Photo'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomPhoto(null)}
+                style={{ background: isDarkMode ? '#1e293b' : '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', color: theme.textMain, fontWeight: '700' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ borderRadius: '10px', overflow: 'hidden', border: `1px solid ${theme.border}`, background: '#f8fafc', textAlign: 'center' }}>
+              <img
+                src={zoomPhoto.url}
+                alt={zoomPhoto.name || zoomPhoto.itemCode}
+                style={{ maxWidth: '100%', maxHeight: '360px', objectFit: 'contain', display: 'block', margin: '0 auto' }}
+              />
+            </div>
+          </div>
+        </div>
       )}
         </div>
         );

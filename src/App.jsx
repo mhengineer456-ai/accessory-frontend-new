@@ -107,6 +107,7 @@ const getRolePanel = (role) => {
   if (r === 'admin' || r === 'supply chain lead') return 'admin';
   if (r === 'designer' || r === 'lead designer' || r === 'pattern auditor') return 'designer';
   if (r === 'yarn' || r === 'yarn manager' || r === 'yarn store') return 'yarn';
+  if (r === 'account' || r === 'accounts' || r === 'accountant' || r === 'account panel') return 'account';
   return 'store';
 };
 
@@ -251,6 +252,20 @@ const hasTabAccess = (tabName, role) => {
       'cone_material_return',
       'yarn_issue_details',
       'cone_item_codes'
+    ].includes(tabName);
+  }
+  if (panel === 'account') {
+    return [
+      'weight_capture',
+      'manually_weight_capture',
+      'item_codes',
+      'rgp',
+      'rgp_without_bom',
+      'rgp_dyeing',
+      'generate_po',
+      're_download',
+      'movement_report',
+      'reports_history'
     ].includes(tabName);
   }
   return false;
@@ -974,8 +989,11 @@ export default function App() {
   useEffect(() => {
     if (currentUser) {
       if (!hasTabAccess(activeTab, currentUser.role)) {
-        if (getRolePanel(currentUser.role) === 'yarn') {
+        const panel = getRolePanel(currentUser.role);
+        if (panel === 'yarn') {
           setActiveTab('material_detail_cone');
+        } else if (panel === 'account') {
+          setActiveTab('weight_capture');
         } else {
           setActiveTab('dashboard');
         }
@@ -1437,7 +1455,7 @@ export default function App() {
     };
 
     loadActiveTabDatasets();
-    const refreshInterval = setInterval(loadActiveTabDatasets, 120000);
+    const refreshInterval = setInterval(loadActiveTabDatasets, 300000);
     return () => clearInterval(refreshInterval);
   }, [currentUser, activeTab, backendReadyTick]);
 
@@ -1470,6 +1488,8 @@ export default function App() {
           setCurrentUser(data.user);
           if (getRolePanel(data.user?.role) === 'yarn' && (location.pathname === '/' || location.pathname === '/dashboard')) {
             setActiveTab('material_detail_cone');
+          } else if (getRolePanel(data.user?.role) === 'account' && (location.pathname === '/' || location.pathname === '/dashboard')) {
+            setActiveTab('weight_capture');
           }
         } else {
           const isExpired = response.status === 401 || data.expired || data.code === 'TOKEN_EXPIRED';
@@ -2718,7 +2738,7 @@ export default function App() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   panel: 'Authentication',
-                  tab: getRolePanel(user?.role) === 'yarn' ? 'material_detail_cone' : 'dashboard',
+                  tab: getRolePanel(user?.role) === 'yarn' ? 'material_detail_cone' : getRolePanel(user?.role) === 'account' ? 'weight_capture' : 'dashboard',
                   action: 'LOGIN',
                   entityType: 'AUTH',
                   entityId: user.username,
@@ -2730,6 +2750,8 @@ export default function App() {
             }
             if (getRolePanel(user?.role) === 'yarn') {
               setActiveTab('material_detail_cone');
+            } else if (getRolePanel(user?.role) === 'account') {
+              setActiveTab('weight_capture');
             }
           }}
         />
@@ -3023,7 +3045,7 @@ export default function App() {
             {/* ═══════════════════════════════════════════════════════════════ */}
             {/* SEPARATE SIDEBAR SECTION: YARN MATERIAL MANAGEMENT           */}
             {/* ═══════════════════════════════════════════════════════════════ */}
-            {getRolePanel(currentUser?.role) !== 'yarn' && (
+            {!['yarn', 'account'].includes(getRolePanel(currentUser?.role)) && (
               <>
                 <li
                   className={`sidebar-item ${['cone_material_add', 'issue_cone', 'material_detail_cone', 'cone_material_return', 'yarn_issue_details'].includes(activeTab) ? 'active' : ''}`}
@@ -3338,6 +3360,52 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
                   <Disc size={18} />
                   <span className="sidebar-text">Yarn Item Code Master</span>
+                </li>
+              </>
+            )}
+
+            {/* ACCOUNT PANEL ITEMS */}
+            {currentUser?.role !== 'Admin' && getRolePanel(currentUser?.role) === 'account' && (
+              <>
+                <li className={`sidebar-item ${activeTab === 'weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('weight_capture')} title="Material Add">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>
+                  <span className="sidebar-text">Material Add</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'manually_weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('manually_weight_capture')} title="Manually Material Add">
+                  <Layers size={18} />
+                  <span className="sidebar-text">Manually Material Add</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('item_codes')} title="Item Code Generator">
+                  <Tag size={18} />
+                  <span className="sidebar-text">Item Code Generator</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp' ? 'active' : ''}`} onClick={() => handleTabClick('rgp')} title="Returnable Gate Pass">
+                  <Truck size={18} />
+                  <span className="sidebar-text">Returnable Gate Pass</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="RGP (Without BOM)">
+                  <Zap size={18} />
+                  <span className="sidebar-text">RGP (Without BOM)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                  <Tag size={18} />
+                  <span className="sidebar-text">RGP Dyeing</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO (Open PO & Lot PO)">
+                  <FileText size={18} />
+                  <span className="sidebar-text">Generate PO</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 're_download' ? 'active' : ''}`} onClick={() => handleTabClick('re_download')} title="Re-Download (PO & RGP)">
+                  <Download size={18} />
+                  <span className="sidebar-text">Re-Download (PO &amp; RGP)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'movement_report' ? 'active' : ''}`} onClick={() => handleTabClick('movement_report')} title="Movement Report">
+                  <FileSpreadsheet size={18} />
+                  <span className="sidebar-text">Movement Report</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'reports_history' ? 'active' : ''}`} onClick={() => handleTabClick('reports_history')} title="Report and History">
+                  <BarChart3 size={18} />
+                  <span className="sidebar-text">Report and History</span>
                 </li>
               </>
             )}
@@ -3816,7 +3884,8 @@ export default function App() {
                 if (window.history.length > 1) {
                   navigate(-1);
                 } else {
-                  setActiveTab(currentUser?.role === 'Yarn' ? 'material_detail_cone' : 'dashboard');
+                  const panel = getRolePanel(currentUser?.role);
+                  setActiveTab(panel === 'yarn' ? 'material_detail_cone' : panel === 'account' ? 'weight_capture' : 'dashboard');
                 }
               }}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
@@ -4084,6 +4153,7 @@ export default function App() {
                   prefilledPoData={prefilledPoData}
                   setPrefilledPoData={setPrefilledPoData}
                   materials={materials}
+                  issueLogs={issueLogs}
                   currentUser={currentUser}
                   allowAgainstLotPo={allowAgainstLotPo}
                   approvalRequests={approvalRequests}
@@ -4091,7 +4161,7 @@ export default function App() {
               )}
 
               {activeTab === 'item_codes' && (
-                <ItemCodeGeneratorView />
+                <ItemCodeGeneratorView currentUser={currentUser} />
               )}
 
               {activeTab === 'cone_item_codes' && (
