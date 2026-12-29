@@ -118,14 +118,21 @@ export default function BomAllotmentView({
     const issuedKeys = new Set();
     const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
     const normToken = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const normCat = (v) => {
+      const s = normToken(v);
+      if (!s) return '';
+      return s.endsWith('s') && s.length > 3 ? s.slice(0, -1) : s;
+    };
 
-    const addIssuedPair = (lotVal, matIdVal, codeVal, nameVal) => {
+    const addIssuedPair = (lotVal, matIdVal, codeVal, nameVal, catVal = '') => {
       const lotKey = normLot(lotVal);
       if (!lotKey) return;
       [matIdVal, codeVal, nameVal].forEach(tok => {
         const clean = normToken(tok);
         if (clean) issuedKeys.add(`${lotKey}||${clean}`);
       });
+      const catClean = normCat(catVal);
+      if (catClean) issuedKeys.add(`${lotKey}||cat:${catClean}`);
     };
 
     (Array.isArray(issueLogs) ? issueLogs : []).forEach(log => {
@@ -141,7 +148,8 @@ export default function BomAllotmentView({
           log.lotId || log.lot_no || log.lotNo,
           m.materialId || m.id,
           m.itemCode || m.stCode || m.materialCode,
-          m.name || m.materialName || m.bomItemName
+          m.name || m.materialName || m.bomItemName,
+          m.category || log.category || m.bomItemName
         );
       });
     });
@@ -209,8 +217,17 @@ export default function BomAllotmentView({
           item.name
         ].map(normToken).filter(Boolean);
 
+        const candidateCatTokens = [
+          item.name,
+          matchedMat?.category
+        ].map(v => {
+          const s = String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+          return s.endsWith('s') && s.length > 3 ? s.slice(0, -1) : s;
+        }).filter(Boolean).map(c => `cat:${c}`);
+
         const isAlreadyIssued = designLotKeys.some(lk =>
-          candidateMatTokens.some(mt => issuedLotMaterialKeys.has(`${lk}||${mt}`))
+          candidateMatTokens.some(mt => issuedLotMaterialKeys.has(`${lk}||${mt}`)) ||
+          candidateCatTokens.some(ct => issuedLotMaterialKeys.has(`${lk}||${ct}`))
         );
         if (isAlreadyIssued) return;
 
