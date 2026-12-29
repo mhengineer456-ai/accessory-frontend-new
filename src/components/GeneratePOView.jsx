@@ -7,7 +7,7 @@ import {
   FileText, PlusCircle, Trash2, Download, RefreshCw,
   CheckCircle, AlertTriangle, Play, Settings, X, Search,
   Briefcase, Truck, Award, UserCheck, Shield, ChevronDown, History,
-  ChevronLeft, ChevronRight, Layers, Check, Edit2, Save, Eye
+  ChevronLeft, ChevronRight, Layers, Check, Edit2, Save, Eye, Clock
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
@@ -2306,6 +2306,45 @@ export default function GeneratePOView({
   const [historyLogs, setHistoryLogs] = useState([]);
   const [livePOs, setLivePOs] = useState(Array.isArray(pos) ? pos : []);
   const [loadingLivePOs, setLoadingLivePOs] = useState(false);
+  const [pendingReceivingSearch, setPendingReceivingSearch] = useState('');
+  const [pendingAlertModal, setPendingAlertModal] = useState(null);
+
+  const pendingReceivingPOs = useMemo(() => {
+    const targetList = livePOs.length > 0 ? livePOs : (pos || []);
+    return targetList.filter(po => {
+      if (!po) return false;
+      const st = String(po.status || '').trim().toLowerCase();
+      if (['completed', 'received done', 'cancelled', 'rejected'].includes(st)) return false;
+      const ordered = Number(po.totalOrdered || 0);
+      const received = Number(po.totalReceived || 0);
+      if (received <= 0) return true;
+      if (ordered > 0 && received < ordered) return true;
+      return false;
+    });
+  }, [livePOs, pos]);
+
+  const findPendingReceivingMatches = useCallback(({ itemCode = '', materialName = '', lotNo = '' }) => {
+    const codeKey = String(itemCode || '').trim().toUpperCase();
+    const nameKey = String(materialName || '').trim().toLowerCase();
+    const lotKey = String(lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    if (!codeKey && !nameKey && !lotKey) return [];
+
+    return pendingReceivingPOs.filter(po => {
+      let items = [];
+      try { items = typeof po.items === 'string' ? JSON.parse(po.items) : (po.items || []); } catch (_) { }
+      const poLot = String(po.lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+      const lotMatchInPo = lotKey && (
+        poLot === lotKey ||
+        (Array.isArray(items) && items.some(it => String(it?.lotNo || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase() === lotKey))
+      );
+      const matMatchInPo = (codeKey || nameKey) && Array.isArray(items) && items.some(it => {
+        const itCode = String(it?.itemCode || it?.stCode || it?.stId || '').trim().toUpperCase();
+        const itName = String(it?.mappedItemName || it?.name || it?.description || '').trim().toLowerCase();
+        return (codeKey && itCode === codeKey) || (nameKey && (itName === nameKey || itName.includes(nameKey)));
+      });
+      return lotMatchInPo || matMatchInPo;
+    });
+  }, [pendingReceivingPOs]);
   const [backendMaterialsList, setBackendMaterialsList] = useState([]);
   const [extraVendors, setExtraVendors] = useState([]);
 
@@ -3650,6 +3689,20 @@ export default function GeneratePOView({
         setMaterialCheckInput(firstResult.materialName || '');
         setLotEligibility(firstResult);
       }
+      const checkedLots = activeRows.map(r => String(r.lotNo || '').trim()).filter(Boolean);
+      const pendingHits = [];
+      checkedLots.forEach(lNo => {
+        findPendingReceivingMatches({ lotNo: lNo }).forEach(p => {
+          if (!pendingHits.some(x => x.poNumber === p.poNumber)) pendingHits.push(p);
+        });
+      });
+      if (pendingHits.length > 0) {
+        setPendingAlertModal({
+          title: `Pending Order Receiving Found for Lot #${checkedLots.join(', ')}`,
+          subtitle: 'This Lot already has Purchase Order(s) awaiting material receiving:',
+          matches: pendingHits
+        });
+      }
     } finally {
       setCheckingLotElig(false);
     }
@@ -4021,17 +4074,17 @@ export default function GeneratePOView({
       const mappedMatNameLower = String(mappedMat?.name || '').trim().toLowerCase();
       const mappedIc = (mappedMat || matchingBom?.materialId)
         ? (
-            (mappedCodeUpper && (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === mappedCodeUpper)) ||
-            (mappedMatIdUpper && (openPoDbItemCodes || []).find(ic =>
-              String(ic?.mt_code || '').trim().toUpperCase() === mappedMatIdUpper ||
-              String(ic?.item_code || '').trim().toUpperCase() === mappedMatIdUpper
-            )) ||
-            (mappedMatNameLower && (openPoDbItemCodes || []).find(ic =>
-              String(ic?.item_name || '').trim().toLowerCase() === mappedMatNameLower &&
-              (!mappedMatCatLower || String(ic?.category || '').trim().toLowerCase() === mappedMatCatLower)
-            )) ||
-            null
-          )
+          (mappedCodeUpper && (openPoDbItemCodes || []).find(ic => String(ic?.item_code || '').trim().toUpperCase() === mappedCodeUpper)) ||
+          (mappedMatIdUpper && (openPoDbItemCodes || []).find(ic =>
+            String(ic?.mt_code || '').trim().toUpperCase() === mappedMatIdUpper ||
+            String(ic?.item_code || '').trim().toUpperCase() === mappedMatIdUpper
+          )) ||
+          (mappedMatNameLower && (openPoDbItemCodes || []).find(ic =>
+            String(ic?.item_name || '').trim().toLowerCase() === mappedMatNameLower &&
+            (!mappedMatCatLower || String(ic?.category || '').trim().toLowerCase() === mappedMatCatLower)
+          )) ||
+          null
+        )
         : null;
 
       const guessedCat = openPoCategories.find(c => {
@@ -5319,6 +5372,23 @@ export default function GeneratePOView({
       next[idx] = { ...next[idx], ...patch };
       return next;
     });
+    if (patch && (patch.itemCode || patch.description || patch.lotNo)) {
+      const matches = findPendingReceivingMatches({
+        itemCode: patch.itemCode || '',
+        materialName: patch.description || '',
+        lotNo: patch.lotNo || ''
+      });
+      if (matches.length > 0) {
+        const label = patch.itemCode
+          ? `${patch.itemCode}${patch.description ? ` (${patch.description})` : ''}`
+          : (patch.description || `Lot #${patch.lotNo}`);
+        setPendingAlertModal({
+          title: `Pending Order Receiving for ${label}`,
+          subtitle: 'An open Purchase Order already exists for this material/lot and has not been fully received yet:',
+          matches
+        });
+      }
+    }
   };
 
   const addRow = () => setRows(prev => [...prev, blankRow()]);
@@ -6379,6 +6449,24 @@ export default function GeneratePOView({
             }}
           >
             <History size={16} /> 📊 PO Transactions
+          </button>
+          <button
+            type="button"
+            className={`btn ${poViewMode === 'pending_receiving' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => {
+              setPoViewMode('pending_receiving');
+              fetchLivePOs();
+            }}
+            style={{
+              padding: '8px 18px', borderRadius: '8px', fontSize: '13px', fontWeight: 'bold', height: 'auto', minHeight: 'unset',
+              background: poViewMode === 'pending_receiving' ? 'linear-gradient(135deg, #b45309 0%, #d97706 100%)' : '#fffbeb',
+              color: poViewMode === 'pending_receiving' ? '#fff' : '#b45309',
+              border: poViewMode === 'pending_receiving' ? 'none' : '1.5px solid #fcd34d',
+              display: 'flex', alignItems: 'center', gap: '6px'
+            }}
+            title="POs created where Material Add entry has not been received yet"
+          >
+            <Clock size={15} /> Pending Receiving ({pendingReceivingPOs.length})
           </button>
           <button
             type="button"
@@ -9781,9 +9869,198 @@ export default function GeneratePOView({
             </div>
           </div>
         </div>
-      ) : (poViewMode === 'history' || poViewMode === 'report') ? (
-        <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1.5px solid #bfdbfe', boxShadow: '0 10px 28px -5px rgba(15, 23, 42, 0.06)', backgroundColor: '#ffffff' }}>
+      ) : poViewMode === 'pending_receiving' ? (() => {
+        const q = pendingReceivingSearch.trim().toLowerCase();
+        const filteredPending = pendingReceivingPOs.filter(po => {
+          if (!q) return true;
+          const itemsStr = typeof po.items === 'string' ? po.items : JSON.stringify(po.items || []);
+          const invStr = Array.isArray(po.invoiceNos) ? po.invoiceNos.join(' ') : '';
+          return (
+            String(po.poNumber || '').toLowerCase().includes(q) ||
+            String(po.vendorName || '').toLowerCase().includes(q) ||
+            String(po.lotNo || '').toLowerCase().includes(q) ||
+            String(po.designName || '').toLowerCase().includes(q) ||
+            invStr.toLowerCase().includes(q) ||
+            itemsStr.toLowerCase().includes(q)
+          );
+        });
+        const totalPendingOrderQty = filteredPending.reduce((s, po) => {
+          const ordered = Number(po.totalOrdered || 0);
+          const received = Number(po.totalReceived || 0);
+          return s + Math.max(0, ordered - received);
+        }, 0);
 
+        return (
+          <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1.5px solid #fde68a', boxShadow: '0 10px 28px -5px rgba(180, 83, 9, 0.08)', backgroundColor: '#ffffff' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '14px', flexWrap: 'wrap', paddingBottom: '16px', borderBottom: '2px solid #fef3c7' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '6px', height: '40px', borderRadius: '4px', background: 'linear-gradient(180deg, #d97706 0%, #f59e0b 100%)' }} />
+                <div>
+                  <h3 style={{ fontSize: '1.3rem', fontWeight: '900', margin: 0, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Clock size={20} style={{ color: '#d97706' }} />
+                    <span>Pending Order Receiving</span>
+                    <span style={{ padding: '2px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: '800', background: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d' }}>
+                      {filteredPending.length} Pending
+                    </span>
+                  </h3>
+                  <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '3px 0 0 0', fontWeight: '500' }}>
+                    Tracked by PO # &amp; Bill #. Partial receipts show Received &amp; Remaining Pending Qty until full order is received.
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', minWidth: '250px' }}>
+                  <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Search PO #, Bill No, Vendor, Lot, Item..."
+                    value={pendingReceivingSearch}
+                    onChange={(e) => setPendingReceivingSearch(e.target.value)}
+                    style={{ paddingLeft: '34px', height: '38px', borderRadius: '9px' }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchLivePOs}
+                  disabled={loadingLivePOs}
+                  style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#b45309', border: '1px solid #fcd34d', backgroundColor: '#fffbeb', cursor: 'pointer' }}
+                >
+                  <RefreshCw size={14} /> {loadingLivePOs ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+              <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', borderLeft: '4px solid #d97706' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#b45309', textTransform: 'uppercase' }}>Pending Receiving POs</div>
+                <div style={{ fontSize: '22px', fontWeight: '900', color: '#b45309', marginTop: '3px' }}>{filteredPending.length}</div>
+              </div>
+              <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderLeft: '4px solid #1e3a8a' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase' }}>Remaining Pending Qty</div>
+                <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '3px' }}>{totalPendingOrderQty.toLocaleString('en-IN')}</div>
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#ffffff' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                <thead>
+                  <tr style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: '#ffffff', textAlign: 'left', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '12px 14px' }}>PO NO / BILL NO</th>
+                    <th style={{ padding: '12px' }}>ORDER / EXPECTED</th>
+                    <th style={{ padding: '12px' }}>VENDOR / PARTY</th>
+                    <th style={{ padding: '12px' }}>TYPE</th>
+                    <th style={{ padding: '12px' }}>ITEMS</th>
+                    <th style={{ padding: '12px', textAlign: 'center' }}>ORDERED / REC / PENDING</th>
+                    <th style={{ padding: '12px', textAlign: 'center' }}>STATUS</th>
+                    <th style={{ padding: '12px 14px', textAlign: 'center' }}>ACTIONS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPending.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
+                        <div style={{ fontWeight: '800', fontSize: '14px', color: '#059669', marginBottom: '4px' }}>
+                          ✓ All POs have been received in Material Add!
+                        </div>
+                        <div style={{ fontSize: '12px' }}>No pending receiving purchase orders found.</div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPending.map((po, idx) => {
+                      let poItems = [];
+                      try { poItems = typeof po.items === 'string' ? JSON.parse(po.items) : (po.items || []); } catch (_) { }
+                      const orderedQty = Number(po.totalOrdered || (Array.isArray(poItems) ? poItems.reduce((s, it) => s + (parseFloat(it.qty || it.quantity || 0) || 0), 0) : 0));
+                      const receivedQty = Number(po.totalReceived || 0);
+                      const remainingQty = Math.max(0, orderedQty - receivedQty);
+                      const isPartial = receivedQty > 0 && remainingQty > 0;
+                      const billList = Array.isArray(po.invoiceNos) ? po.invoiceNos : [];
+                      const rawPoStr = String(po.poNumber || '').trim().toUpperCase();
+                      const isShadeType = rawPoStr.startsWith('SHADE-PO/') || po.poViewMode === 'shade_po' || (Array.isArray(poItems) && poItems.some(r => String(r?.shade || '').trim()));
+                      const isLotType = !isShadeType && (rawPoStr.startsWith('LOT-PO/') || po.poViewMode === 'lot_po' || po.poMode === 'lot' || (po.lotNo && String(po.lotNo).trim()));
+                      const poTypeLabel = isShadeType ? 'Shade PO' : (isLotType ? 'Lot PO' : 'Open PO');
+                      const lotLabel = po.lotNo || poItems?.[0]?.lotNo || '';
+
+                      return (
+                        <tr key={po.id || po.poNumber} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
+                          <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: '12px', fontWeight: '800', fontFamily: 'monospace' }}>
+                              {po.poNumber}
+                            </span>
+                            {billList.length > 0 && (
+                              <div style={{ fontSize: '10.5px', color: '#0369a1', fontWeight: '700', marginTop: '4px' }}>
+                                Bill: {billList.join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: '600', color: '#0f172a' }}>{po.date || 'N/A'}</div>
+                            {po.deliveryDate && <div style={{ fontSize: '11px', color: '#b45309', fontWeight: '700' }}>Exp: {po.deliveryDate}</div>}
+                          </td>
+                          <td style={{ padding: '12px', fontWeight: '700', color: '#0f172a' }}>
+                            {po.vendorName || 'N/A'}
+                          </td>
+                          <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: '6px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '11.5px', fontWeight: '700' }}>
+                              {poTypeLabel}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px', color: '#334155' }}>
+                            {Array.isArray(poItems) && poItems.length > 1 ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '7px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '11.5px', fontWeight: '700', color: '#1e3a8a' }}>
+                                📦 {poItems.length} Items{lotLabel ? ` • Lot ${lotLabel}` : ''}
+                              </span>
+                            ) : Array.isArray(poItems) && poItems.length === 1 ? (
+                              <div style={{ fontSize: '12px', fontWeight: '600' }}>
+                                {poItems[0].name || poItems[0].description || poItems[0].item || 'N/A'}
+                              </div>
+                            ) : (
+                              <span>{po.designName || 'N/A'}</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontSize: '11px', color: '#475569', fontWeight: '600' }}>
+                              Ord: <strong>{orderedQty.toLocaleString('en-IN')}</strong> • Rec: <strong style={{ color: '#059669' }}>{receivedQty.toLocaleString('en-IN')}</strong>
+                            </div>
+                            <div style={{ fontWeight: '900', fontSize: '13px', color: '#b45309', marginTop: '2px' }}>
+                              Pending: {remainingQty.toLocaleString('en-IN')}
+                            </div>
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 11px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', background: isPartial ? '#e0f2fe' : '#fef3c7', color: isPartial ? '#0369a1' : '#b45309', border: isPartial ? '1px solid #7dd3fc' : '1px solid #fcd34d' }}>
+                              • {isPartial ? 'Half Received (Pending)' : 'Pending Receiving'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => setViewPoModalRecord(po)}
+                                style={{ padding: '5px 12px', borderRadius: '7px', fontSize: '11.5px', fontWeight: '700', height: '30px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: 'none', background: '#2563eb', color: '#ffffff', cursor: 'pointer' }}
+                              >
+                                <Eye size={13} /> View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadPOFromHistory(po)}
+                                style={{ padding: '5px 12px', borderRadius: '7px', fontSize: '11.5px', fontWeight: '700', height: '30px', display: 'inline-flex', alignItems: 'center', gap: '5px', border: 'none', background: '#450a0a', color: '#ffffff', cursor: 'pointer' }}
+                              >
+                                <Download size={13} /> PDF
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })() : (poViewMode === 'history' || poViewMode === 'report') ? (
+        <div className="panel" style={{ padding: '24px', borderRadius: '16px', border: '1.5px solid #bfdbfe', boxShadow: '0 10px 28px -5px rgba(15, 23, 42, 0.06)', backgroundColor: '#ffffff' }}>
           {/* Top Header & Export Action Bar */}
           <div style={{
             display: 'flex',
@@ -9813,7 +10090,7 @@ export default function GeneratePOView({
                 className="btn btn-secondary btn-sm"
                 onClick={handleExportPOReportPDF}
                 style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#dc2626', border: '1px solid #fca5a5', backgroundColor: '#fef2f2', cursor: 'pointer' }}
-                title="Export Filtered PO Report to PDF with solid black cell borders"
+                title="Export Filtered PO Report to PDF"
               >
                 <Download size={14} />
                 <span>Export PDF</span>
@@ -9838,37 +10115,32 @@ export default function GeneratePOView({
                 style={{ height: '38px', borderRadius: '9px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: '#1e3a8a', border: '1px solid #bfdbfe', backgroundColor: '#eff6ff', cursor: 'pointer' }}
                 title="Refresh Live PO Records"
               >
-                <RefreshCw size={14} className={loadingLivePOs ? 'spin' : ''} />
+                <RefreshCw size={14} />
                 <span>{loadingLivePOs ? 'Refreshing...' : 'Refresh'}</span>
               </button>
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
+          {/* Summary KPI Cards (Filtered POs, Sent, Pending, Completed) */}
           {(() => {
             const totalCount = filteredHistoryPOs.length;
-            const totalSum = filteredHistoryPOs.reduce((s, p) => s + (parseFloat(p.total) || 0), 0);
             const pendingCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('pending')).length;
             const completedCount = filteredHistoryPOs.filter(p => (p.status || '').toLowerCase().includes('completed') || (p.status || '').toLowerCase().includes('received')).length;
             const sentCount = filteredHistoryPOs.filter(p => !p.status || (p.status || '').toLowerCase().includes('sent')).length;
-
             return (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '12px', marginBottom: '18px' }}>
                 <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderLeft: '4px solid #1e3a8a' }}>
                   <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Filtered POs</div>
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '3px' }}>{totalCount}</div>
                 </div>
-
                 <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f8fbff', border: '1px solid #bfdbfe', borderLeft: '4px solid #2563eb' }}>
                   <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sent to Vendor</div>
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#1d4ed8', marginTop: '3px' }}>{sentCount}</div>
                 </div>
-
                 <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', borderLeft: '4px solid #d97706' }}>
                   <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pending Approval</div>
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#b45309', marginTop: '3px' }}>{pendingCount}</div>
                 </div>
-
                 <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderLeft: '4px solid #16a34a' }}>
                   <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Completed</div>
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#15803d', marginTop: '3px' }}>{completedCount}</div>
@@ -9877,101 +10149,43 @@ export default function GeneratePOView({
             );
           })()}
 
-          {/* Filters Bar */}
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', background: '#f1f5f9', padding: '11px 14px', borderRadius: '12px', border: '1px solid #cbd5e1' }}>
+          {/* Filter & Search Bar */}
+          <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center', padding: '12px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
             <select
-              className="FilterSelect"
+              className="form-input"
               value={poDateSort}
               onChange={e => setPoDateSort(e.target.value)}
-              title="Sort Order (New / Old)"
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '700', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
+              style={{ width: 'auto', minWidth: '175px', height: '38px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)' }}
             >
               <option value="newest">⚡ Newest First (New → Old)</option>
-              <option value="oldest">⏳ Oldest First (Old → New)</option>
+              <option value="oldest">🕰️ Oldest First (Old → New)</option>
             </select>
 
             <select
-              className="FilterSelect"
+              className="form-input"
               value={poDateFilter}
               onChange={e => setPoDateFilter(e.target.value)}
-              title="Date Period Filter"
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', cursor: 'pointer' }}
+              style={{ width: 'auto', minWidth: '150px', height: '38px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)' }}
             >
               <option value="all">📅 All Dates</option>
-              <option value="today">📅 Today</option>
-              <option value="yesterday">📅 Yesterday</option>
-              <option value="last7">📅 Last 7 Days</option>
-              <option value="thisMonth">📅 This Month</option>
-              <option value="custom">📅 Custom Date Range...</option>
+              <option value="today">Today</option>
+              <option value="week">Last 7 Days</option>
+              <option value="month">This Month</option>
+              <option value="custom">Custom Range</option>
             </select>
-
-            {poDateFilter === 'custom' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={poCustomStartDate}
-                  onChange={e => setPoCustomStartDate(e.target.value)}
-                  style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
-                  title="From Date"
-                />
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>to</span>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={poCustomEndDate}
-                  onChange={e => setPoCustomEndDate(e.target.value)}
-                  style={{ height: '38px', fontSize: '12px', padding: '0 8px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}
-                  title="To Date"
-                />
-              </div>
-            )}
 
             <select
-              className="FilterSelect"
+              className="form-input"
               value={poStatusFilter}
               onChange={e => setPoStatusFilter(e.target.value)}
-              style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)' }}
+              style={{ width: 'auto', minWidth: '145px', height: '38px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)' }}
             >
               <option value="all">All Statuses</option>
-              <option value="pending approval">⏳ Pending Approval</option>
-              <option value="completed">✔ Completed</option>
-              <option value="partially received">📦 Partial Inward</option>
-              <option value="sent to vendor">Sent to Vendor</option>
+              <option value="Sent to Vendor">Sent to Vendor</option>
+              <option value="Pending Approval">Pending Approval</option>
+              <option value="Partially Received">Partially Received</option>
+              <option value="Completed">Completed</option>
             </select>
-
-            {(() => {
-              const targetList = livePOs.length > 0 ? livePOs : (pos || []);
-              const matSet = new Set(backendMaterialsList);
-              targetList.forEach(po => {
-                if (po.items) {
-                  try {
-                    const itms = typeof po.items === 'string' ? JSON.parse(po.items) : po.items;
-                    if (Array.isArray(itms)) {
-                      itms.forEach(i => {
-                        const n = (i.name || i.description || i.item || '').trim();
-                        if (n) matSet.add(n);
-                      });
-                    }
-                  } catch (_) { }
-                }
-              });
-              const uniqueMats = Array.from(matSet).filter(Boolean).sort();
-
-              return (
-                <select
-                  className="FilterSelect"
-                  value={poMaterialFilter}
-                  onChange={e => setPoMaterialFilter(e.target.value)}
-                  style={{ height: '38px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12.5px', padding: '0 10px', fontWeight: '600', backgroundColor: 'var(--bg-primary)', color: 'var(--text-main)', maxWidth: '180px' }}
-                >
-                  <option value="all">🧵 All Materials</option>
-                  {uniqueMats.map(mat => (
-                    <option key={mat} value={mat}>{mat}</option>
-                  ))}
-                </select>
-              );
-            })()}
 
             <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
               <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
@@ -10614,148 +10828,148 @@ export default function GeneratePOView({
           ...(!approvedBy.trim() ? ['Approved / Authorized By is required.'] : [])
         ];
         return (
-        <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050 }}>
-          <div className="panel animate-scale" style={{ maxWidth: '540px', width: '95%', maxHeight: '92vh', overflowY: 'auto', margin: '20px', padding: '24px', borderRadius: '14px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #e2e8f0' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CheckCircle size={20} style={{ color: '#1e3a8a' }} />
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>Confirm &amp; Save Purchase Order</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSupervisorDialog(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', marginBottom: '14px', fontSize: '12.5px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <div><span style={{ color: '#64748b', fontWeight: '600' }}>PO Number:</span> <strong style={{ color: '#0f172a' }}>{poNumber || 'Auto'}</strong></div>
-              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Supplier:</span> <strong style={{ color: supplierName.trim() ? '#0f172a' : '#dc2626' }}>{supplierName || 'Not Selected'}</strong></div>
-              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Total Items:</span> <strong style={{ color: '#0f172a' }}>{rows.length}</strong></div>
-              <div><span style={{ color: '#64748b', fontWeight: '600' }}>Grand Total:</span> <strong style={{ color: '#1e3a8a' }}>₹{fmtMoney(totals.grandTotal)}</strong></div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Vendor / Supplier *
-                </label>
-                <select
-                  className="form-input"
-                  value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val !== '__manual__') setSupplierName(val);
-                  }}
-                  style={{ width: '100%', borderColor: !supplierName.trim() ? '#f87171' : undefined }}
+          <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10050 }}>
+            <div className="panel animate-scale" style={{ maxWidth: '540px', width: '95%', maxHeight: '92vh', overflowY: 'auto', margin: '20px', padding: '24px', borderRadius: '14px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <CheckCircle size={20} style={{ color: '#1e3a8a' }} />
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>Confirm &amp; Save Purchase Order</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSupervisorDialog(false)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
                 >
-                  <option value="">-- Choose Vendor / Supplier --</option>
-                  {allVendors.map(v => (
-                    <option key={v.id || v.name} value={v.name}>{v.name}</option>
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', marginBottom: '14px', fontSize: '12.5px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div><span style={{ color: '#64748b', fontWeight: '600' }}>PO Number:</span> <strong style={{ color: '#0f172a' }}>{poNumber || 'Auto'}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600' }}>Supplier:</span> <strong style={{ color: supplierName.trim() ? '#0f172a' : '#dc2626' }}>{supplierName || 'Not Selected'}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600' }}>Total Items:</span> <strong style={{ color: '#0f172a' }}>{rows.length}</strong></div>
+                <div><span style={{ color: '#64748b', fontWeight: '600' }}>Grand Total:</span> <strong style={{ color: '#1e3a8a' }}>₹{fmtMoney(totals.grandTotal)}</strong></div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    Vendor / Supplier *
+                  </label>
+                  <select
+                    className="form-input"
+                    value={allVendors.some(v => v.name === supplierName) ? supplierName : (supplierName ? '__manual__' : '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val !== '__manual__') setSupplierName(val);
+                    }}
+                    style={{ width: '100%', borderColor: !supplierName.trim() ? '#f87171' : undefined }}
+                  >
+                    <option value="">-- Choose Vendor / Supplier --</option>
+                    {allVendors.map(v => (
+                      <option key={v.id || v.name} value={v.name}>{v.name}</option>
+                    ))}
+                    {supplierName && !allVendors.some(v => v.name === supplierName) && (
+                      <option value="__manual__">{supplierName}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    Requisition Raised By *
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={requisitionRaisedBy}
+                    onChange={(e) => setRequisitionRaisedBy(e.target.value)}
+                    placeholder="Enter Requisition Raised By..."
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    Prepared By *
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={preparedBy}
+                    onChange={(e) => setPreparedBy(e.target.value)}
+                    placeholder="Enter Prepared By..."
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    Approved / Authorized By *
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={approvedBy}
+                    onChange={(e) => setApprovedBy(e.target.value)}
+                    placeholder="Enter Approved By..."
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
+                    Supervisor Name
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={supervisorName}
+                    onChange={(e) => setSupervisorName(e.target.value)}
+                    placeholder="Enter Supervisor Name (optional)"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+              </div>
+
+              {modalErrors.length > 0 && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', marginBottom: '14px', fontSize: '12px', color: '#b91c1c', fontWeight: '600' }}>
+                  {modalErrors.map((err, i) => (
+                    <div key={i}>• {err}</div>
                   ))}
-                  {supplierName && !allVendors.some(v => v.name === supplierName) && (
-                    <option value="__manual__">{supplierName}</option>
-                  )}
-                </select>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Requisition Raised By *
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={requisitionRaisedBy}
-                  onChange={(e) => setRequisitionRaisedBy(e.target.value)}
-                  placeholder="Enter Requisition Raised By..."
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Prepared By *
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={preparedBy}
-                  onChange={(e) => setPreparedBy(e.target.value)}
-                  placeholder="Enter Prepared By..."
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Approved / Authorized By *
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={approvedBy}
-                  onChange={(e) => setApprovedBy(e.target.value)}
-                  placeholder="Enter Approved By..."
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '800', color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Supervisor Name
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={supervisorName}
-                  onChange={(e) => setSupervisorName(e.target.value)}
-                  placeholder="Enter Supervisor Name (optional)"
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
+                </div>
+              )}
 
-            {modalErrors.length > 0 && (
-              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', marginBottom: '14px', fontSize: '12px', color: '#b91c1c', fontWeight: '600' }}>
-                {modalErrors.map((err, i) => (
-                  <div key={i}>• {err}</div>
-                ))}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowSupervisorDialog(false)}
+                  disabled={isSubmitting}
+                  style={{ borderRadius: '8px', padding: '9px 16px', fontWeight: '700' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleConfirmSubmit}
+                  disabled={isSubmitting}
+                  style={{
+                    borderRadius: '8px',
+                    padding: '9px 18px',
+                    fontWeight: '800',
+                    background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: isSubmitting ? 'wait' : 'pointer'
+                  }}
+                >
+                  <CheckCircle size={16} />
+                  {isSubmitting ? 'Saving PO...' : 'Confirm & Save PO'}
+                </button>
               </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowSupervisorDialog(false)}
-                disabled={isSubmitting}
-                style={{ borderRadius: '8px', padding: '9px 16px', fontWeight: '700' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleConfirmSubmit}
-                disabled={isSubmitting}
-                style={{
-                  borderRadius: '8px',
-                  padding: '9px 18px',
-                  fontWeight: '800',
-                  background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)',
-                  color: '#ffffff',
-                  border: 'none',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  cursor: isSubmitting ? 'wait' : 'pointer'
-                }}
-              >
-                <CheckCircle size={16} />
-                {isSubmitting ? 'Saving PO...' : 'Confirm & Save PO'}
-              </button>
             </div>
           </div>
-        </div>
         );
       })()}
 
@@ -10889,6 +11103,81 @@ export default function GeneratePOView({
           </div>
         );
       })()}
+      {/* Pending Order Receiving Alert Popup (Open PO / Lot PO duplicate pending warning) */}
+      {pendingAlertModal && (
+        <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10060 }}>
+          <div className="panel animate-scale" style={{ maxWidth: '640px', width: '95%', maxHeight: '85vh', overflowY: 'auto', margin: '20px', padding: '24px', borderRadius: '14px', border: '2px solid #f59e0b', background: '#ffffff', boxShadow: '0 20px 50px rgba(15, 23, 42, 0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid #fde68a' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <AlertTriangle size={22} style={{ color: '#d97706' }} />
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#92400e' }}>{pendingAlertModal.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingAlertModal(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: '13px', color: '#475569', margin: '0 0 14px 0', fontWeight: '500' }}>
+              {pendingAlertModal.subtitle}
+            </p>
+            <div style={{ overflowX: 'auto', border: '1px solid #fde68a', borderRadius: '10px', marginBottom: '16px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                <thead>
+                  <tr style={{ background: '#fef3c7', color: '#92400e', textAlign: 'left', fontWeight: '800', fontSize: '11px', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '8px 10px' }}>PO #</th>
+                    <th style={{ padding: '8px 10px' }}>Vendor</th>
+                    <th style={{ padding: '8px 10px' }}>Bill No</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Ordered</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Received</th>
+                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Pending</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingAlertModal.matches.map((m, i) => {
+                    const ord = Number(m.totalOrdered || 0);
+                    const rec = Number(m.totalReceived || 0);
+                    const pend = Math.max(0, ord - rec);
+                    return (
+                      <tr key={i} style={{ borderTop: '1px solid #fef3c7' }}>
+                        <td style={{ padding: '8px 10px', fontWeight: '800', fontFamily: 'monospace', color: '#1e3a8a' }}>{m.poNumber}</td>
+                        <td style={{ padding: '8px 10px', fontWeight: '700' }}>{m.vendorName || 'N/A'}</td>
+                        <td style={{ padding: '8px 10px', color: '#0369a1', fontWeight: '600' }}>{Array.isArray(m.invoiceNos) && m.invoiceNos.length > 0 ? m.invoiceNos.join(', ') : '—'}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700' }}>{ord.toLocaleString('en-IN')}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#059669' }}>{rec.toLocaleString('en-IN')}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '800', color: '#b45309' }}>{pend.toLocaleString('en-IN')}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setPendingAlertModal(null);
+                  setPoViewMode('pending_receiving');
+                }}
+                style={{ borderRadius: '8px', padding: '8px 14px', fontWeight: '700', color: '#b45309', border: '1px solid #fcd34d', background: '#fffbeb' }}
+              >
+                View Pending Receiving
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setPendingAlertModal(null)}
+                style={{ borderRadius: '8px', padding: '8px 16px', fontWeight: '800', background: '#1e3a8a', color: '#ffffff', border: 'none' }}
+              >
+                OK, Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import {
   Package,
   Layers,
@@ -61,7 +63,9 @@ export default function BomAllotmentView({
   });
   const [elasticIssueLogs, setElasticIssueLogs] = useState([]);
   const [extraIssueLogs, setExtraIssueLogs] = useState([]);
+  const [allPOs, setAllPOs] = useState([]);
   const [lotIssueModalId, setLotIssueModalId] = useState(null);
+  const [itemPoModalData, setItemPoModalData] = useState(null);
   const [viewMode, setViewMode] = useState('materials'); // 'materials' | 'special_lot'
   const [specialLotName, setSpecialLotName] = useState('Special Lot #01');
   const [specialLotPieces, setSpecialLotPieces] = useState('500');
@@ -102,6 +106,10 @@ export default function BomAllotmentView({
     fetch(`${base}/api/extra-material-issues`)
       .then(r => r.json())
       .then(d => setExtraIssueLogs(Array.isArray(d) ? d : []))
+      .catch(() => { });
+    fetch(`${base}/api/pos`)
+      .then(r => r.json())
+      .then(d => setAllPOs(Array.isArray(d) ? d : []))
       .catch(() => { });
   }, []);
 
@@ -657,6 +665,127 @@ export default function BomAllotmentView({
     document.body.removeChild(link);
   };
 
+  // Download Full Item & Lot-wise Allotment PDF Report (Ready to Print)
+  const handleDownloadFullPdfReport = () => {
+    try {
+      const list = filteredMaterials || [];
+      if (list.length === 0) {
+        alert('No BOM allotment items match the current filters.');
+        return;
+      }
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth();
+      const nowStr = new Date().toLocaleString('en-IN');
+
+      // Top Navy Banner
+      doc.setFillColor(15, 23, 42);
+      doc.rect(32, 24, pageW - 64, 42, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('BOM STOCK ALLOTMENT - ITEM & LOT-WISE FULL REPORT', 44, 44);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(203, 213, 225);
+      doc.text(
+        `Generated: ${nowStr}   |   Category: ${selectedCategory}   |   Status: ${filterStatus.toUpperCase()}   |   Items: ${list.length}`,
+        44,
+        58
+      );
+
+      // Build flat rows: one row per Item + Lot
+      const tableBody = [];
+      let totalDemandAll = 0;
+      let totalAllottedAll = 0;
+      let totalShortageAll = 0;
+
+      list.forEach((m, idx) => {
+        totalDemandAll += Number(m.totalRequired) || 0;
+        totalAllottedAll += Number(m.totalAllotted) || 0;
+        totalShortageAll += Number(m.totalShortage) || 0;
+
+        const breakdown = Array.isArray(m.bomBreakdown) && m.bomBreakdown.length > 0 ? m.bomBreakdown : [null];
+        breakdown.forEach((b, bIdx) => {
+          tableBody.push([
+            bIdx === 0 ? String(idx + 1) : '',
+            bIdx === 0 ? (m.itemCode || '-') : '',
+            bIdx === 0 ? (m.name || '-') : '',
+            bIdx === 0 ? (m.category || '-') : '',
+            bIdx === 0 ? Number(m.physicalStock || 0).toLocaleString('en-IN') : '',
+            b ? `Lot #${b.designId} (${b.garmentType || 'Garment'})` : '—',
+            b ? `${b.componentName || ''}${b.detail ? ` (${b.detail}/pc)` : ''}` : '—',
+            b ? Number(b.requiredPieces || 0).toLocaleString('en-IN') : '0',
+            b ? Number(b.allotted || 0).toLocaleString('en-IN') : '0',
+            b ? (b.shortage > 0 ? `+${Number(b.shortage).toLocaleString('en-IN')}` : '0') : '0',
+            bIdx === 0 ? (m.hasShortage ? `SHORT (${Number(m.totalShortage).toLocaleString('en-IN')})` : 'COVERED') : ''
+          ]);
+        });
+      });
+
+      // Summary row
+      tableBody.push([
+        '',
+        'TOTAL',
+        `${list.length} Materials`,
+        '',
+        '',
+        'ALL LOTS',
+        '',
+        totalDemandAll.toLocaleString('en-IN'),
+        totalAllottedAll.toLocaleString('en-IN'),
+        totalShortageAll > 0 ? `+${totalShortageAll.toLocaleString('en-IN')}` : '0',
+        totalShortageAll > 0 ? 'SHORTAGE' : 'OK'
+      ]);
+
+      autoTable(doc, {
+        startY: 76,
+        margin: { left: 32, right: 32, bottom: 32 },
+        head: [[
+          '#', 'ST Code', 'Material Name', 'Category', 'In Stock',
+          'BOM Lot #', 'Component Spec', 'Planned Qty', 'Virtual Allot', 'PO Shortage', 'Item Status'
+        ]],
+        body: tableBody,
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 4, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.5 },
+        headStyles: { fillColor: [30, 58, 138], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 24 },
+          1: { fontStyle: 'bold', cellWidth: 56 },
+          2: { fontStyle: 'bold', cellWidth: 115 },
+          3: { cellWidth: 62 },
+          4: { halign: 'right', cellWidth: 54 },
+          5: { cellWidth: 105 },
+          6: { cellWidth: 98 },
+          7: { halign: 'right', cellWidth: 58 },
+          8: { halign: 'right', cellWidth: 58, textColor: [5, 150, 105], fontStyle: 'bold' },
+          9: { halign: 'right', cellWidth: 58, textColor: [220, 38, 38], fontStyle: 'bold' },
+          10: { halign: 'center', cellWidth: 72, fontStyle: 'bold' }
+        },
+        didParseCell: (data) => {
+          if (data.row.index === tableBody.length - 1) {
+            data.cell.styles.fillColor = [241, 245, 249];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        },
+        didDrawPage: (data) => {
+          doc.setFontSize(8);
+          doc.setTextColor(100, 116, 139);
+          doc.text(
+            `Page ${doc.internal.getNumberOfPages()}`,
+            pageW - 32,
+            doc.internal.pageSize.getHeight() - 16,
+            { align: 'right' }
+          );
+        }
+      });
+
+      doc.save(`BOM_Item_Lot_Allotment_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      console.error('Failed to generate BOM Allotment PDF:', err);
+      alert('Failed to generate PDF report: ' + (err?.message || err));
+    }
+  };
+
   // Styles based on Dark / Light Mode
   const theme = {
     bg: isDarkMode ? 'transparent' : '#f4f8ff',
@@ -852,6 +981,29 @@ export default function BomAllotmentView({
               <span>Refresh</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleDownloadFullPdfReport}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
+              color: '#ffffff',
+              fontSize: '12.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
+            }}
+            title="Download full Item & Lot-wise BOM Allotment PDF for printing"
+          >
+            <Download size={14} />
+            <span>Download Full PDF</span>
+          </button>
 
           <button
             type="button"
@@ -1986,30 +2138,102 @@ export default function BomAllotmentView({
                       </div>
                     </div>
 
-                    {/* Right Action: Create PO button */}
-                    {activeItem.hasShortage && (
-                      <button
-                        type="button"
-                        onClick={() => handleCreatePoForMaterial(activeItem)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '10px 18px',
-                          borderRadius: '10px',
-                          backgroundColor: '#ef4444',
-                          color: '#ffffff',
-                          border: 'none',
-                          fontSize: '13.5px',
-                          fontWeight: '800',
-                          cursor: 'pointer',
-                          boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
-                        }}
-                      >
-                        <ShoppingCart size={16} />
-                        <span>Create Purchase Order (PO)</span>
-                      </button>
-                    )}
+                    {/* Right Action: Already Ordered badge + Eye + Create PO button */}
+                    {(() => {
+                      const activeCode = String(activeItem.itemCode || '').trim().toUpperCase();
+                      const activeName = String(activeItem.name || '').trim().toLowerCase();
+                      const activeItemPos = [];
+                      (Array.isArray(allPOs) ? allPOs : []).forEach(po => {
+                        if (!po) return;
+                        const st = String(po.status || '').trim().toLowerCase();
+                        if (st === 'cancelled' || st === 'rejected') return;
+                        let items = [];
+                        try { items = typeof po.items === 'string' ? JSON.parse(po.items) : (po.items || []); } catch (_) { }
+                        if (!Array.isArray(items)) return;
+                        const matchedItems = items.filter(it => {
+                          const itCode = String(it?.itemCode || it?.stCode || it?.stId || '').trim().toUpperCase();
+                          const itName = String(it?.mappedItemName || it?.name || it?.description || '').trim().toLowerCase();
+                          return (activeCode && itCode === activeCode) || (activeName && (itName === activeName || itName.includes(activeName)));
+                        });
+                        if (matchedItems.length > 0) {
+                          const orderedQtyForItem = matchedItems.reduce((s, it) => s + (parseFloat(it.qty || it.quantity || 0) || 0), 0);
+                          activeItemPos.push({
+                            po,
+                            matchedItems,
+                            orderedQtyForItem,
+                            uom: matchedItems[0]?.uom || matchedItems[0]?.unit || activeItem.unit || 'Pcs'
+                          });
+                        }
+                      });
+                      const totalOrderedForItem = activeItemPos.reduce((s, entry) => s + entry.orderedQtyForItem, 0);
+
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+                          {activeItemPos.length > 0 && (
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '6px 12px',
+                              borderRadius: '9px',
+                              background: '#ecfdf5',
+                              border: '1.5px solid #6ee7b7',
+                              color: '#065f46',
+                              fontSize: '12px',
+                              fontWeight: '800'
+                            }}>
+                              <span>
+                                ✓ Already Ordered ({activeItemPos.length} PO{activeItemPos.length > 1 ? 's' : ''} • {totalOrderedForItem.toLocaleString('en-IN')} {activeItem.unit || 'Pcs'})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setItemPoModalData({ item: activeItem, pos: activeItemPos })}
+                                title="View PO Date, PO No, Qty & Details"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #10b981',
+                                  background: '#ffffff',
+                                  color: '#047857',
+                                  fontSize: '11px',
+                                  fontWeight: '800',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <Eye size={13} /> View
+                              </button>
+                            </div>
+                          )}
+
+                          {activeItem.hasShortage && (
+                            <button
+                              type="button"
+                              onClick={() => handleCreatePoForMaterial(activeItem)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                padding: '10px 18px',
+                                borderRadius: '10px',
+                                backgroundColor: '#ef4444',
+                                color: '#ffffff',
+                                border: 'none',
+                                fontSize: '13.5px',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                                boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)'
+                              }}
+                            >
+                              <ShoppingCart size={16} />
+                              <span>Create Purchase Order (PO)</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Physical Stock vs Total Requirement (Matches Reference Image) */}
@@ -2686,6 +2910,115 @@ export default function BomAllotmentView({
           </div>
         );
       })()}
+
+      {/* Existing PO Orders Modal for Selected ST ID / Material (Eye button above Create PO) */}
+      {itemPoModalData && (
+        <div
+          onClick={() => setItemPoModalData(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: isDarkMode ? '#0f172a' : '#ffffff',
+              borderRadius: '14px',
+              padding: '20px 24px',
+              maxWidth: '880px',
+              width: '100%',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px rgba(0, 0, 0, 0.3)',
+              border: `1.5px solid ${theme.border}`
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', paddingBottom: '12px', borderBottom: `1px solid ${theme.border}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <ShoppingCart size={19} style={{ color: '#059669' }} />
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: theme.textMain }}>
+                  Already Ordered POs — {itemPoModalData.item?.name}
+                </h3>
+                {itemPoModalData.item?.itemCode && (
+                  <span style={{ padding: '2px 10px', borderRadius: '999px', fontSize: '11.5px', fontWeight: '800', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', fontFamily: 'monospace' }}>
+                    {itemPoModalData.item.itemCode}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setItemPoModalData(null)}
+                style={{ background: isDarkMode ? '#1e293b' : '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', color: theme.textMain, display: 'inline-flex', alignItems: 'center' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ overflowX: 'auto', border: `1px solid ${theme.border}`, borderRadius: '10px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#0f172a', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '10px 12px' }}>PO No</th>
+                    <th style={{ padding: '10px 12px' }}>Date</th>
+                    <th style={{ padding: '10px 12px' }}>Vendor</th>
+                    <th style={{ padding: '10px 12px' }}>Lot / Description</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>Order Pcs</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>Received</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itemPoModalData.pos.map((entry, idx) => {
+                    const po = entry.po;
+                    const recQty = Number(po.totalReceived || 0);
+                    return (
+                      <tr key={po.id || po.poNumber || idx} style={{ borderBottom: `1px solid ${theme.cardBorder}`, background: idx % 2 === 1 ? (isDarkMode ? 'rgba(255,255,255,0.02)' : '#f8fafc') : 'transparent' }}>
+                        <td style={{ padding: '10px 12px', fontWeight: '800', fontFamily: 'monospace', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                          {po.poNumber}
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: theme.textMain }}>
+                          <div>{po.date || '—'}</div>
+                          {po.deliveryDate && <div style={{ fontSize: '11px', color: theme.textMuted }}>Exp: {po.deliveryDate}</div>}
+                        </td>
+                        <td style={{ padding: '10px 12px', fontWeight: '700', color: theme.textMain }}>
+                          {po.vendorName || 'N/A'}
+                        </td>
+                        <td style={{ padding: '10px 12px', color: theme.textMain }}>
+                          {entry.matchedItems.map((it, mIdx) => (
+                            <div key={mIdx} style={{ fontSize: '12px' }}>
+                              {it.description || it.name || itemPoModalData.item?.name}
+                              {it.lotNo ? ` (Lot #${it.lotNo})` : (po.lotNo ? ` (Lot #${po.lotNo})` : '')}
+                            </div>
+                          ))}
+                        </td>
+                        <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                          {entry.orderedQtyForItem.toLocaleString('en-IN')} {entry.uom}
+                        </td>
+                        <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '700', color: recQty > 0 ? '#059669' : '#b45309', whiteSpace: 'nowrap' }}>
+                          {recQty.toLocaleString('en-IN')}
+                        </td>
+                        <td style={{ padding: '10px 12px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: '800', background: recQty > 0 ? '#dcfce7' : '#fef3c7', color: recQty > 0 ? '#15803d' : '#b45309' }}>
+                            {po.status || (recQty > 0 ? 'Received' : 'Pending Receiving')}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
         </div>
         );
 }

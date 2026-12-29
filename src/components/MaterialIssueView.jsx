@@ -1423,11 +1423,19 @@ export default function MaterialIssueView({
     const targetLotId = String(selectedDesign.id || '').trim();
     const targetLotNo = String(selectedDesign.lotNo || selectedDesign.lotNumber || selectedDesign.id || '').trim().toLowerCase();
 
+    const normLotStr = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    const normCatStr = (v) => {
+      const s = String(v || '').trim().toLowerCase();
+      return s.endsWith('s') && s.length > 3 ? s.slice(0, -1) : s;
+    };
+
     const logs = issueLogs.filter(log => {
-      if (log.isReissue) return false;
-      const logLotId = String(log.lotId || '').trim();
-      const logLotNo = String(log.lotNo || log.lotNumber || '').trim().toLowerCase();
-      return (targetLotId && logLotId === targetLotId) || (targetLotNo && (logLotId.toLowerCase() === targetLotNo || logLotNo === targetLotNo));
+      if (log.isReissue || log.isReturn) return false;
+      const logLotId = normLotStr(log.lotId);
+      const logLotNo = normLotStr(log.lotNo || log.lotNumber);
+      const tId = normLotStr(targetLotId);
+      const tNo = normLotStr(targetLotNo);
+      return (tId && (logLotId === tId || logLotNo === tId)) || (tNo && (logLotId === tNo || logLotNo === tNo));
     });
 
     const issuedMap = new Map(); // bomItemName.toLowerCase() -> { totalQty, challans: [] }
@@ -1436,10 +1444,14 @@ export default function MaterialIssueView({
         log.materials.forEach(m => {
           let bName = m.bomItemName || m.bomComponentName || '';
           if (!bName && selectedDesign.bom) {
+            const mMatId = String(m.materialId || m.id || '').trim();
+            const mCatNorm = normCatStr(m.category);
+            const mn = (m.name || m.materialName || '').trim().toLowerCase();
             const matchedBom = selectedDesign.bom.find(b => {
-              const bn = (b.name || '').toLowerCase();
-              const mn = (m.name || m.materialName || '').toLowerCase();
-              return bn === mn || bn.includes(mn) || mn.includes(bn);
+              if (mMatId && b.materialId && String(b.materialId).trim() === mMatId) return true;
+              const bn = (b.name || '').trim().toLowerCase();
+              if (mCatNorm && normCatStr(bn) === mCatNorm) return true;
+              return bn && mn && (bn === mn || bn.includes(mn) || mn.includes(bn));
             });
             if (matchedBom) bName = matchedBom.name;
           }
@@ -2089,9 +2101,10 @@ export default function MaterialIssueView({
     const map = {};
 
     issueLogs.forEach(log => {
-      const lotKey = String(log.lotId || 'N/A');
+      const rawLot = String(log.lotId || log.lotNo || log.lotNumber || 'N/A').trim();
+      const lotKey = rawLot.replace(/^(lot\s*#?|#)/i, '').trim() || 'N/A';
       if (!map[lotKey]) {
-        const design = designs.find(d => String(d.id) === lotKey);
+        const design = designs.find(d => String(d.id).trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase() === lotKey.toLowerCase());
         map[lotKey] = {
           lotId: lotKey,
           design,
@@ -2173,7 +2186,8 @@ export default function MaterialIssueView({
   // Selected Lot Audit summary for form display
   const selectedLotAudit = useMemo(() => {
     if (!selectedDesignId) return null;
-    return lotAuditSummary.find(l => String(l.lotId) === String(selectedDesignId)) || null;
+    const normSel = String(selectedDesignId).trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+    return lotAuditSummary.find(l => String(l.lotId || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase() === normSel) || null;
   }, [selectedDesignId, lotAuditSummary]);
 
   // Previously issued materials for the currently entered or selected Lot Number
