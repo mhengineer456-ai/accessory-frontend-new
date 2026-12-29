@@ -9859,11 +9859,6 @@ export default function GeneratePOView({
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#0f172a', marginTop: '3px' }}>{totalCount}</div>
                 </div>
 
-                <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#eff6ff', border: '1px solid #bfdbfe', borderLeft: '4px solid #1d4ed8' }}>
-                  <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total Value</div>
-                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#1e3a8a', marginTop: '3px' }}>₹{fmtMoney(totalSum)}</div>
-                </div>
-
                 <div style={{ padding: '13px 16px', borderRadius: '12px', background: '#f8fbff', border: '1px solid #bfdbfe', borderLeft: '4px solid #2563eb' }}>
                   <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sent to Vendor</div>
                   <div style={{ fontSize: '22px', fontWeight: '900', color: '#1d4ed8', marginTop: '3px' }}>{sentCount}</div>
