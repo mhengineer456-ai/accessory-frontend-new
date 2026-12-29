@@ -17,7 +17,9 @@ import {
   Info,
   Plus,
   Trash2,
-  Sparkles
+  Sparkles,
+  Eye,
+  X
 } from 'lucide-react';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import { getBackendUrl } from '../utils/api';
@@ -59,6 +61,7 @@ export default function BomAllotmentView({
   });
   const [elasticIssueLogs, setElasticIssueLogs] = useState([]);
   const [extraIssueLogs, setExtraIssueLogs] = useState([]);
+  const [lotIssueModalId, setLotIssueModalId] = useState(null);
   const [viewMode, setViewMode] = useState('materials'); // 'materials' | 'special_lot'
   const [specialLotName, setSpecialLotName] = useState('Special Lot #01');
   const [specialLotPieces, setSpecialLotPieces] = useState('500');
@@ -1491,140 +1494,213 @@ export default function BomAllotmentView({
           {/* ───────────────────────────────────────────────────────────── */}
           <div style={{
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
+            flexDirection: 'column',
             gap: '12px',
             marginBottom: '20px',
             backgroundColor: theme.cardBg,
-            padding: '12px 16px',
-            borderRadius: '12px',
-            border: `1px solid ${theme.cardBorder}`
+            padding: '14px 18px',
+            borderRadius: '14px',
+            border: `1.5px solid ${theme.cardBorder}`,
+            boxShadow: isDarkMode ? '0 4px 14px rgba(0,0,0,0.2)' : '0 4px 16px rgba(15, 23, 42, 0.05)'
           }}>
-            {/* Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: theme.textMuted }} />
-              <input
-                type="text"
-                placeholder="Search Material Name, Code (e.g. ST00079), BOM Lot #, or Component..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px 9px 38px',
-                  borderRadius: '8px',
-                  border: `1px solid ${theme.border}`,
-                  backgroundColor: isDarkMode ? '#0a0f1d' : '#f8fafc',
-                  color: theme.textMain,
-                  fontSize: '13px',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* Category Pills */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '12px', fontWeight: '700', color: theme.textMuted, marginRight: '4px' }}>
-                Category:
-              </span>
-              {categories.map(cat => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
+            {/* Top Row: Spacious Search Input + Segmented Status Filter */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              {/* Search Input */}
+              <div style={{ position: 'relative', flex: '1 1 320px', minWidth: '260px' }}>
+                <Search size={16} style={{ position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)', color: '#2563eb' }} />
+                <input
+                  type="text"
+                  placeholder="Search Material Name, ST Code (e.g. ST00665), BOM Lot #, or Component..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    fontSize: '11.5px',
-                    fontWeight: '700',
-                    border: selectedCategory === cat ? '1.5px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
-                    background: selectedCategory === cat
-                      ? '#1e3a8a'
-                      : (isDarkMode ? '#1e293b' : '#f8fafc'),
-                    color: selectedCategory === cat ? '#ffffff' : theme.textMuted,
-                    cursor: 'pointer'
-                  }}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-
-            {/* Shortage Filter Toggle */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                type="button"
-                onClick={() => setFilterStatus('all')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  fontSize: '11.5px',
-                  fontWeight: '700',
-                  border: filterStatus === 'all' ? '1.5px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
-                  background: filterStatus === 'all'
-                    ? '#1e3a8a'
-                    : (isDarkMode ? '#1e293b' : '#f8fafc'),
-                  color: filterStatus === 'all' ? '#ffffff' : theme.textMuted,
-                  cursor: 'pointer'
-                }}
-              >
-                All ({baseFilteredMaterials.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterStatus('shortage')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  fontSize: '11.5px',
-                  fontWeight: '700',
-                  border: filterStatus === 'shortage' ? '1px solid #ef4444' : `1px solid ${theme.border}`,
-                  backgroundColor: filterStatus === 'shortage' ? '#ef4444' : isDarkMode ? '#1e293b' : '#f1f5f9',
-                  color: filterStatus === 'shortage' ? '#ffffff' : '#ef4444',
-                  cursor: 'pointer'
-                }}
-              >
-                ⚠️ Shortages Only ({baseFilteredMaterials.filter(m => m.hasShortage).length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterStatus('sufficient')}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  fontSize: '11.5px',
-                  fontWeight: '700',
-                  border: filterStatus === 'sufficient' ? '1px solid #10b981' : `1px solid ${theme.border}`,
-                  backgroundColor: filterStatus === 'sufficient' ? '#10b981' : isDarkMode ? '#1e293b' : '#f1f5f9',
-                  color: filterStatus === 'sufficient' ? '#ffffff' : '#10b981',
-                  cursor: 'pointer'
-                }}
-              >
-                ✓ Sufficient ({baseFilteredMaterials.filter(m => !m.hasShortage).length})
-              </button>
-              {(searchQuery || selectedCategory !== 'All' || filterStatus !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('All');
-                    setFilterStatus('all');
-                  }}
-                  style={{
-                    padding: '6px 11px',
-                    borderRadius: '6px',
-                    fontSize: '11.5px',
-                    fontWeight: '700',
-                    border: `1px solid ${theme.border}`,
-                    backgroundColor: theme.cardBg,
+                    width: '100%',
+                    height: '40px',
+                    padding: searchQuery ? '0 36px 0 40px' : '0 14px 0 40px',
+                    borderRadius: '10px',
+                    border: `1.5px solid ${searchQuery ? '#2563eb' : theme.border}`,
+                    backgroundColor: isDarkMode ? '#0a0f1d' : '#f8fafc',
                     color: theme.textMain,
-                    cursor: 'pointer'
+                    fontSize: '13px',
+                    fontWeight: '500',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    transition: 'border-color 0.15s ease'
                   }}
-                >
-                  Reset
-                </button>
-              )}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    title="Clear search"
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: isDarkMode ? '#1e293b' : '#e2e8f0',
+                      border: 'none',
+                      borderRadius: '50%',
+                      width: '20px',
+                      height: '20px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      color: theme.textMain
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+
+              {/* Segmented Status Filter + Reset */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '4px',
+                  borderRadius: '10px',
+                  backgroundColor: isDarkMode ? '#0a0f1d' : '#f1f5f9',
+                  border: `1px solid ${theme.cardBorder}`
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => setFilterStatus('all')}
+                    style={{
+                      padding: '6px 13px',
+                      borderRadius: '7px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: 'none',
+                      background: filterStatus === 'all' ? '#1e3a8a' : 'transparent',
+                      color: filterStatus === 'all' ? '#ffffff' : theme.textMuted,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    All ({baseFilteredMaterials.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterStatus('shortage')}
+                    style={{
+                      padding: '6px 13px',
+                      borderRadius: '7px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: 'none',
+                      backgroundColor: filterStatus === 'shortage' ? '#dc2626' : 'transparent',
+                      color: filterStatus === 'shortage' ? '#ffffff' : '#dc2626',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    ⚠ Shortages Only ({baseFilteredMaterials.filter(m => m.hasShortage).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterStatus('sufficient')}
+                    style={{
+                      padding: '6px 13px',
+                      borderRadius: '7px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: 'none',
+                      backgroundColor: filterStatus === 'sufficient' ? '#059669' : 'transparent',
+                      color: filterStatus === 'sufficient' ? '#ffffff' : '#059669',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    ✓ Sufficient ({baseFilteredMaterials.filter(m => !m.hasShortage).length})
+                  </button>
+                </div>
+
+                {(searchQuery || selectedCategory !== 'All' || filterStatus !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('All');
+                      setFilterStatus('all');
+                    }}
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: `1px solid ${theme.border}`,
+                      backgroundColor: isDarkMode ? '#1e293b' : '#ffffff',
+                      color: theme.textMain,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}
+                  >
+                    <RefreshCw size={12} /> Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Row: Category Filter Chips */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              flexWrap: 'wrap',
+              paddingTop: '10px',
+              borderTop: `1px dashed ${theme.cardBorder}`
+            }}>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '11px',
+                fontWeight: '800',
+                color: theme.textMuted,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                marginRight: '4px'
+              }}>
+                <Filter size={12} /> Category:
+              </span>
+              {categories.map(cat => {
+                const isActive = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    style={{
+                      padding: '5px 13px',
+                      borderRadius: '999px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: isActive ? '1.5px solid #1e3a8a' : `1px solid ${theme.cardBorder}`,
+                      background: isActive
+                        ? 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)'
+                        : (isDarkMode ? '#1e293b' : '#f8fafc'),
+                      color: isActive ? '#ffffff' : theme.textMain,
+                      boxShadow: isActive ? '0 2px 8px rgba(37, 99, 235, 0.25)' : 'none',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2027,7 +2103,7 @@ export default function BomAllotmentView({
                                 }}
                               >
                                 <td style={{ padding: '12px 16px', fontWeight: '800', color: theme.textMain }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                     <span style={{
                                       width: '10px',
                                       height: '10px',
@@ -2039,6 +2115,30 @@ export default function BomAllotmentView({
                                     <span style={{ fontSize: '11px', color: theme.textMuted, fontWeight: 'normal' }}>
                                       ({row.garmentType})
                                     </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setLotIssueModalId(String(row.designId));
+                                      }}
+                                      title={`View all issued materials for Lot #${row.designId}`}
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        padding: '3px 8px',
+                                        borderRadius: '6px',
+                                        border: '1px solid #bfdbfe',
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        fontSize: '11px',
+                                        fontWeight: '700',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      <Eye size={13} />
+                                      <span>Issued</span>
+                                    </button>
                                   </div>
                                 </td>
                                 <td style={{ padding: '12px 16px', color: theme.textMuted }}>
@@ -2335,6 +2435,257 @@ export default function BomAllotmentView({
           </div>
         </div>
       )}
+
+      {/* Lot Issued Materials Modal (Eye button on BOM-wise stock allotment) */}
+      {lotIssueModalId && (() => {
+        const normLot = (v) => String(v || '').trim().replace(/^(lot\s*#?|#)/i, '').trim().toLowerCase();
+        const targetLotKey = normLot(lotIssueModalId);
+        const rowsForLot = [];
+
+        const resolveMatInfo = (matId, code, name, rawCat, logCat) => {
+          const codeKey = String(code || '').trim().toUpperCase();
+          const nameKey = String(name || '').trim().toLowerCase();
+          const matMatch = (materials || []).find(mt =>
+            (matId && String(mt.id) === String(matId)) ||
+            (codeKey && (String(mt.itemCode || '').trim().toUpperCase() === codeKey || String(mt.stCode || '').trim().toUpperCase() === codeKey)) ||
+            (nameKey && String(mt.name || '').trim().toLowerCase() === nameKey)
+          );
+          const icMatch = (itemCodesList || []).find(ic =>
+            (codeKey && String(ic.item_code || '').trim().toUpperCase() === codeKey) ||
+            (nameKey && String(ic.item_name || '').trim().toLowerCase() === nameKey)
+          );
+          const resolvedCat = (
+            rawCat ||
+            matMatch?.category ||
+            icMatch?.category ||
+            logCat ||
+            'Accessory'
+          );
+          const resolvedCode = codeKey || String(matMatch?.itemCode || matMatch?.stCode || icMatch?.item_code || '').trim().toUpperCase();
+          const resolvedPhoto = getCleanImageUrl(matMatch?.imageUrl || matMatch?.photoUrl || icMatch?.photo_url || icMatch?.image_url || '');
+          return {
+            category: String(resolvedCat || 'ACCESSORY').trim().toUpperCase(),
+            itemCode: resolvedCode,
+            photoUrl: resolvedPhoto
+          };
+        };
+
+        (Array.isArray(issueLogs) ? issueLogs : []).forEach(log => {
+          if (!log || log.isReturn) return;
+          if (normLot(log.lotId || log.lot_no || log.lotNo) !== targetLotKey) return;
+          let mats = log.materials;
+          if (typeof mats === 'string') {
+            try { mats = JSON.parse(mats); } catch (_) { mats = []; }
+          }
+          if (!Array.isArray(mats)) return;
+          const isWoBom = String(log.id || '').toLowerCase().includes('w/o') || String(log.category || '').toLowerCase().includes('without');
+          mats.forEach(m => {
+            if (!m) return;
+            const info = resolveMatInfo(
+              m.materialId || m.id,
+              m.itemCode || m.stCode || m.materialCode,
+              m.name || m.materialName || m.bomItemName,
+              m.category || m.bomItemName,
+              log.category
+            );
+            rowsForLot.push({
+              challan: log.id || 'N/A',
+              date: log.date || '—',
+              type: isWoBom ? 'Without BOM' : 'With BOM',
+              category: info.category,
+              itemCode: info.itemCode,
+              photoUrl: info.photoUrl,
+              materialName: m.name || m.materialName || m.bomItemName || 'Material',
+              qty: Number(m.qty ?? m.quantity ?? m.issuedQty ?? 0) || 0,
+              unit: m.unit || m.uom || 'Pcs',
+              issuedBy: log.personName || '—',
+              receivedBy: log.receiverName || '—'
+            });
+          });
+        });
+
+        (Array.isArray(elasticIssueLogs) ? elasticIssueLogs : []).forEach(el => {
+          if (!el) return;
+          if (normLot(el.lotNo || el.lotId) !== targetLotKey) return;
+          const matName = el.elasticMaterialName || el.tapeMaterialName || el.boneMaterialName || el.otherMaterialName || el.materialName || 'Elastic/Tape';
+          const info = resolveMatInfo(
+            el.materialId || el.selectedElasticMaterialId,
+            el.itemCode || el.materialCode,
+            matName,
+            el.category,
+            'ELASTIC'
+          );
+          rowsForLot.push({
+            challan: el.challanNo || el.workOrderNo || `EL-${el.id || ''}`,
+            date: el.date || el.issueDate || '—',
+            type: 'Elastic / Tape',
+            category: info.category,
+            itemCode: info.itemCode,
+            photoUrl: info.photoUrl,
+            materialName: matName,
+            qty: Number(el.issuedQty ?? el.qty ?? el.quantity ?? el.rolls ?? 0) || 0,
+            unit: el.unit || (el.rolls ? 'Roll' : 'Pcs'),
+            issuedBy: el.issuedBy || el.personName || '—',
+            receivedBy: el.receiverName || '—'
+          });
+        });
+
+        (Array.isArray(extraIssueLogs) ? extraIssueLogs : []).forEach(ex => {
+          if (!ex) return;
+          if (normLot(ex.lot_no || ex.lotNo || ex.lotId || ex.lot_id) !== targetLotKey) return;
+          const matName = ex.material_name || ex.materialName || 'Extra Material';
+          const info = resolveMatInfo(
+            ex.material_id || ex.materialId,
+            ex.item_code || ex.itemCode,
+            matName,
+            ex.material_category || ex.materialCategory,
+            ex.category
+          );
+          rowsForLot.push({
+            challan: ex.challan_no || ex.challanNo || `EX-${ex.id || ''}`,
+            date: ex.date || ex.created_at || '—',
+            type: 'Extra Issue',
+            category: info.category,
+            itemCode: info.itemCode,
+            photoUrl: info.photoUrl,
+            materialName: matName,
+            qty: Number(ex.qty ?? ex.quantity ?? ex.issued_qty ?? ex.issuedQty ?? ex.pcs ?? ex.total_pcs ?? ex.requested_qty ?? 0) || 0,
+            unit: ex.unit || 'Pcs',
+            issuedBy: ex.issued_by || ex.issuedBy || '—',
+            receivedBy: ex.receiver_name || ex.receiverName || '—'
+          });
+        });
+
+        return (
+          <div
+            onClick={() => setLotIssueModalId(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.55)',
+              backdropFilter: 'blur(3px)',
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px'
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: isDarkMode ? '#0f172a' : '#ffffff',
+                borderRadius: '14px',
+                padding: '20px 24px',
+                maxWidth: '880px',
+                width: '100%',
+                maxHeight: '85vh',
+                overflowY: 'auto',
+                boxShadow: '0 25px 50px rgba(0, 0, 0, 0.3)',
+                border: `1.5px solid ${theme.border}`
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', paddingBottom: '12px', borderBottom: `1px solid ${theme.border}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <Eye size={19} style={{ color: '#2563eb' }} />
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: theme.textMain }}>
+                    Issued Materials Against Lot #{lotIssueModalId}
+                  </h3>
+                  <span style={{ padding: '2px 10px', borderRadius: '999px', fontSize: '11.5px', fontWeight: '800', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                    {rowsForLot.length} Item{rowsForLot.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLotIssueModalId(null)}
+                  style={{ background: isDarkMode ? '#1e293b' : '#f1f5f9', border: 'none', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', color: theme.textMain, display: 'inline-flex', alignItems: 'center' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {rowsForLot.length === 0 ? (
+                <div style={{ padding: '32px', textAlign: 'center', color: theme.textMuted, background: isDarkMode ? '#1e293b' : '#f8fafc', borderRadius: '10px', border: `1px dashed ${theme.border}` }}>
+                  <div style={{ fontWeight: '700', fontSize: '14px', color: theme.textMain, marginBottom: '4px' }}>
+                    No materials issued yet for Lot #{lotIssueModalId}
+                  </div>
+                  <div style={{ fontSize: '12px' }}>
+                    With-BOM, Without-BOM, Elastic/Tape, and Extra material issues for this lot will appear here.
+                  </div>
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto', border: `1px solid ${theme.border}`, borderRadius: '10px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ background: '#0f172a', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>
+                        <th style={{ padding: '10px 12px' }}>Challan #</th>
+                        <th style={{ padding: '10px 12px' }}>Date</th>
+                        <th style={{ padding: '10px 12px' }}>Type</th>
+                        <th style={{ padding: '10px 12px' }}>Category &amp; Material</th>
+                        <th style={{ padding: '10px 12px', textAlign: 'right' }}>Issued Qty</th>
+                        <th style={{ padding: '10px 12px' }}>Issued / Received</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rowsForLot.map((item, idx) => (
+                        <tr key={idx} style={{ borderBottom: `1px solid ${theme.cardBorder}`, background: idx % 2 === 1 ? (isDarkMode ? 'rgba(255,255,255,0.02)' : '#f8fafc') : 'transparent' }}>
+                          <td style={{ padding: '10px 12px', fontWeight: '800', fontFamily: 'monospace', color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                            {item.challan}
+                          </td>
+                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: theme.textMain }}>
+                            {item.date}
+                          </td>
+                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '10.5px', fontWeight: '700', background: item.type === 'Without BOM' ? '#fef3c7' : '#eff6ff', color: item.type === 'Without BOM' ? '#b45309' : '#1d4ed8' }}>
+                              {item.type}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              {item.photoUrl ? (
+                                <img
+                                  src={item.photoUrl}
+                                  alt={item.materialName}
+                                  style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #cbd5e1', flexShrink: 0, background: '#fff' }}
+                                />
+                              ) : (
+                                <div style={{ width: '32px', height: '32px', borderRadius: '6px', border: '1px dashed #cbd5e1', background: isDarkMode ? '#1e293b' : '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', color: theme.textMuted, flexShrink: 0 }}>
+                                  No Img
+                                </div>
+                              )}
+                              <div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '2px' }}>
+                                  <span style={{ padding: '2px 7px', borderRadius: '5px', background: isDarkMode ? '#1e293b' : '#f1f5f9', border: '1px solid #cbd5e1', color: theme.textMain, fontSize: '10px', fontWeight: '800', letterSpacing: '0.03em' }}>
+                                    {item.category}
+                                  </span>
+                                  {item.itemCode && (
+                                    <span style={{ padding: '1px 6px', borderRadius: '4px', background: '#eff6ff', color: '#1d4ed8', fontFamily: 'monospace', fontSize: '10.5px', fontWeight: '800' }}>
+                                      {item.itemCode}
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontWeight: '700', color: theme.textMain, fontSize: '12.5px' }}>
+                                  {item.materialName}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: '800', color: '#15803d', whiteSpace: 'nowrap' }}>
+                            {item.qty.toLocaleString('en-IN')} {item.unit}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontSize: '11.5px', color: theme.textMuted }}>
+                            {item.issuedBy} → <strong style={{ color: theme.textMain }}>{item.receivedBy}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
         </div>
         );
 }
