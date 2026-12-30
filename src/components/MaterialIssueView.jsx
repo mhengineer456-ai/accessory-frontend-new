@@ -2,7 +2,7 @@ import { getBackendUrl } from '../utils/api';
 import { getCleanImageUrl } from '../utils/designHelpers';
 import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardList, AlertTriangle, AlertCircle, CheckCircle, ArrowRight, Layers, HelpCircle, Printer, Trash2, Plus, RotateCcw, X, PrinterCheck, Shield, Send, ChevronDown, Search, FileText, Eye, Info, CheckCircle2, History, TrendingUp, BarChart3, Scan, Barcode, ShoppingCart, Check, User, Users, Download, Building, Package, Sparkles, Zap } from 'lucide-react';
+import { ClipboardList, AlertTriangle, AlertCircle, CheckCircle, ArrowRight, Layers, HelpCircle, Printer, Trash2, Plus, RotateCcw, X, PrinterCheck, Shield, Send, ChevronDown, Search, FileText, Eye, EyeOff, Boxes, Info, CheckCircle2, History, TrendingUp, BarChart3, Scan, Barcode, ShoppingCart, Check, User, Users, Download, Building, Package, Sparkles, Zap } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import BarcodeMaterialIssueView from './BarcodeMaterialIssueView';
@@ -1206,12 +1206,47 @@ export default function MaterialIssueView({
   const [selectedLotAuditDetail, setSelectedLotAuditDetail] = useState(null);
   const [printLotAudit, setPrintLotAudit] = useState(null);
   const [dbExtraIssues, setDbExtraIssues] = useState([]);
+  const [dbElasticIssues, setDbElasticIssues] = useState([]);
+  const [dbAllIssueLogs, setDbAllIssueLogs] = useState([]);
+  const [showAlreadyIssued, setShowAlreadyIssued] = useState(false);
+  const [dismissedAlreadyIssuedLots, setDismissedAlreadyIssuedLots] = useState([]);
 
   useEffect(() => {
+    let cancelled = false;
     fetch(`${getBackendUrl()}/api/extra-material-issues`)
       .then(res => res.ok ? res.json() : [])
-      .then(data => setDbExtraIssues(Array.isArray(data) ? data : []))
+      .then(data => { if (!cancelled) setDbExtraIssues(Array.isArray(data) ? data : []); })
       .catch(() => { });
+
+    fetch(`${getBackendUrl()}/api/issue-logs`)
+      .then(res => res.ok ? res.json() : [])
+      .then(data => { if (!cancelled) setDbAllIssueLogs(Array.isArray(data) ? data : []); })
+      .catch(() => { });
+
+    fetch(`${getBackendUrl()}/api/elastic-issues`)
+      .then(res => res.ok ? res.json() : [])
+      .then(records => {
+        if (cancelled || !Array.isArray(records)) return;
+        const normalized = records.map(r => {
+          let p = {};
+          try {
+            if (r.payload) p = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
+          } catch (_) { }
+          const cleanOtherItems = (Array.isArray(r.otherItems) && r.otherItems.length > 0)
+            ? r.otherItems
+            : ((Array.isArray(p.otherItems) && p.otherItems.length > 0) ? p.otherItems : (r.other_items || []));
+          return {
+            ...p,
+            ...r,
+            slipNo: String(r.slipNo || r.slip_no || '').trim(),
+            otherItems: cleanOtherItems
+          };
+        });
+        setDbElasticIssues(normalized);
+      })
+      .catch(() => { });
+
+    return () => { cancelled = true; };
   }, []);
   const [isSnapshotBreakdownOpen, setIsSnapshotBreakdownOpen] = useState(false);
   // Print Preview (issue confirmation) modal
@@ -2213,111 +2248,80 @@ export default function MaterialIssueView({
     const normTarget = clean.replace(/^lot\s*#?/, '').replace(/^#/, '').trim();
     if (!normTarget) return null;
 
-    const allKnownLogs = [...(issueLogs || [])];
+    const matchesLot = (val) => {
+      if (!val) return false;
+      const rawL = String(val).trim().toLowerCase();
+      if (!rawL) return false;
+      const normL = rawL.replace(/^lot\s*#?/, '').replace(/^#/, '').trim();
+      return normL === normTarget || rawL === clean;
+    };
+
+    // Combine prop issueLogs and live fetched dbAllIssueLogs, deduplicating by id/slipNo
+    const allKnownLogs = [];
+    const seenLogIds = new Set();
+    [...(issueLogs || []), ...(dbAllIssueLogs || [])].forEach(l => {
+      if (!l) return;
+      const idKey = String(l.id || l.slipNo || '').trim().toUpperCase();
+      if (idKey) {
+        if (seenLogIds.has(idKey)) return;
+        seenLogIds.add(idKey);
+      }
+      allKnownLogs.push(l);
+    });
 
     const matchingLogs = allKnownLogs.filter(l => {
       if (l.isReturn) return false;
-      const rawL = String(l.lotId || l.lotNumber || l.lot || l.designId || '').trim().toLowerCase();
-      if (!rawL) return false;
-      const normL = rawL.replace(/^lot\s*#?/, '').replace(/^#/, '').trim();
-      return normL === normTarget || rawL === clean;
+      return matchesLot(l.lotId || l.lotNumber || l.lot || l.lotNo || l.designId);
     });
 
-    const matchingExtraIssues = (dbExtraIssues || []).filter(ex => {
-      const rawL = String(ex.lotId || ex.lotNumber || ex.lot || '').trim().toLowerCase();
-      if (!rawL) return false;
-      const normL = rawL.replace(/^lot\s*#?/, '').replace(/^#/, '').trim();
-      return normL === normTarget || rawL === clean;
+    const matchingExtraIssues = (dbExtraIssues || []).filter(ex =>
+      matchesLot(ex.lotId || ex.lotNumber || ex.lot || ex.lotNo)
+    );
+
+    const matchingElasticIssues = (dbElasticIssues || []).filter(h => {
+      const hSlip = String(h.slipNo || h.id || '').trim().toUpperCase();
+      if (hSlip && seenLogIds.has(hSlip)) return false;
+      return matchesLot(h.lotNo || h.lotId || h.lotNumber || h.lot);
     });
 
-    if (matchingLogs.length === 0 && matchingExtraIssues.length === 0) return null;
+    if (matchingLogs.length === 0 && matchingExtraIssues.length === 0 && matchingElasticIssues.length === 0) return null;
 
     const matMap = {};
     let totalLineItems = 0;
     const challanIds = new Set();
 
-    const findCatalogInfo = (name, matId) => {
+    const findCatalogInfo = (name, matId, itemCode) => {
       if (!materials || !Array.isArray(materials)) return { code: '', cat: '' };
-      const matched = materials.find(mat =>
-        (matId && String(mat.id) === String(matId)) ||
-        (mat.name && String(mat.name).trim().toLowerCase() === String(name).trim().toLowerCase())
-      );
+      const cleanCode = String(itemCode || '').trim().toUpperCase();
+      const matched =
+        (matId && materials.find(mat => String(mat.id) === String(matId))) ||
+        (cleanCode && materials.find(mat =>
+          String(mat.itemCode || '').trim().toUpperCase() === cleanCode ||
+          String(mat.stCode || '').trim().toUpperCase() === cleanCode ||
+          String(mat.materialCode || '').trim().toUpperCase() === cleanCode
+        )) ||
+        materials.find(mat => mat.name && String(mat.name).trim().toLowerCase() === String(name).trim().toLowerCase());
       if (!matched) return { code: '', cat: '' };
       const rawCode = matched.itemCode || matched.stCode || matched.materialCode || '';
       const code = String(rawCode).toUpperCase().startsWith('MT') ? '' : rawCode;
       return { code, cat: matched.category || matched.componentType || '' };
     };
 
-    matchingLogs.forEach(l => {
-      if (l.id) challanIds.add(l.id);
-      const mats = (Array.isArray(l.materials) && l.materials.length > 0)
-        ? l.materials
-        : (Array.isArray(l.items) && l.items.length > 0 ? l.items : []);
+    const addIssuedItem = (item) => {
+      const name = String(item.name || 'Material Item').trim();
+      const qty = Number(item.qty) || 0;
+      if (!name || qty <= 0) return;
 
-      if (mats.length === 0 && (l.materialName || l.material)) {
-        mats.push({
-          name: l.materialName || l.material,
-          qty: l.quantity || l.qty || l.pieces || 0,
-          unit: l.unit || 'Pcs',
-          itemCode: l.itemCode || '',
-          category: l.category || ''
-        });
-      }
-
-      mats.forEach(m => {
-        if (!m) return;
-        const name = String(m.name || m.materialName || m.bomItemName || 'Material Item').trim();
-        const qty = Number(m.qty !== undefined ? m.qty : (m.totalQty !== undefined ? m.totalQty : 0)) || 0;
-        const rawUnit = String(m.unit || 'Pcs').trim();
-        const uUpper = rawUnit.toUpperCase();
-        const isPc = uUpper === 'PCS' || uUpper === 'PC' || uUpper === 'PIECE' || uUpper === 'PIECES';
-        const normUnit = isPc ? 'Pcs' : rawUnit;
-
-        const catalog = findCatalogInfo(name, m.materialId);
-        const cat = String(m.category || m.componentType || m.bomItemName || catalog.cat || '').trim();
-        const code = String(m.itemCode || catalog.code || '').trim();
-        const key = `${name.toLowerCase()}___${normUnit.toLowerCase()}`;
-
-        if (!matMap[key]) {
-          matMap[key] = {
-            key,
-            name,
-            unit: normUnit,
-            category: cat,
-            itemCode: code,
-            totalQty: 0,
-            challans: []
-          };
-        }
-
-        matMap[key].totalQty += qty;
-        totalLineItems += 1;
-        matMap[key].challans.push({
-          id: l.id || 'Challan',
-          date: l.date || '',
-          qty,
-          unit: normUnit,
-          issuer: l.personName || 'Store',
-          receiver: l.receiverName || 'Cutting',
-          receiverDept: l.receiverDept || ''
-        });
-      });
-    });
-
-    matchingExtraIssues.forEach(ex => {
-      const chId = ex.slipNo || ex.id || 'Extra-Issue';
-      challanIds.add(chId);
-      const name = String(ex.materialName || ex.bomItemName || 'Material Item').trim();
-      const qty = Number(ex.extraQty !== undefined ? ex.extraQty : (ex.qty !== undefined ? ex.qty : ex.quantity)) || 0;
-      const rawUnit = String(ex.unit || 'Pcs').trim();
+      const rawUnit = String(item.unit || 'Pcs').trim();
       const uUpper = rawUnit.toUpperCase();
       const isPc = uUpper === 'PCS' || uUpper === 'PC' || uUpper === 'PIECE' || uUpper === 'PIECES';
       const normUnit = isPc ? 'Pcs' : rawUnit;
 
-      const catalog = findCatalogInfo(name, ex.materialId);
-      const cat = String(ex.category || ex.componentType || ex.bomItemName || catalog.cat || 'EXTRA').trim();
-      const code = String(ex.itemCode || catalog.code || '').trim();
-      const key = `${name.toLowerCase()}___${normUnit.toLowerCase()}`;
+      const catalog = findCatalogInfo(name, item.materialId, item.itemCode);
+      const cat = String(item.category || catalog.cat || '').trim();
+      const code = String(item.itemCode || catalog.code || '').trim();
+      const keyScope = code ? code.toLowerCase() : (cat ? cat.toLowerCase() : '');
+      const key = `${name.toLowerCase()}___${normUnit.toLowerCase()}___${keyScope}`;
 
       if (!matMap[key]) {
         matMap[key] = {
@@ -2333,15 +2337,170 @@ export default function MaterialIssueView({
 
       matMap[key].totalQty += qty;
       totalLineItems += 1;
+      if (item.challanId) challanIds.add(item.challanId);
       matMap[key].challans.push({
-        id: chId,
-        date: ex.date || ex.created_at || '',
+        id: item.challanId || 'Challan',
+        date: item.date || '',
         qty,
         unit: normUnit,
+        issuer: item.issuer || 'Store',
+        receiver: item.receiver || 'Cutting',
+        receiverDept: item.receiverDept || ''
+      });
+    };
+
+    matchingLogs.forEach(l => {
+      const chId = l.id || l.slipNo || 'Challan';
+      const mats = (Array.isArray(l.materials) && l.materials.length > 0)
+        ? l.materials
+        : (Array.isArray(l.items) && l.items.length > 0 ? l.items : []);
+
+      if (mats.length === 0 && (l.materialName || l.material)) {
+        mats.push({
+          name: l.materialName || l.material,
+          qty: l.quantity || l.qty || l.pieces || l.volume || 0,
+          unit: l.unit || 'Pcs',
+          itemCode: l.itemCode || '',
+          category: l.category || ''
+        });
+      }
+
+      mats.forEach(m => {
+        if (!m) return;
+        addIssuedItem({
+          name: m.name || m.materialName || m.bomItemName || 'Material Item',
+          qty: m.qty !== undefined ? m.qty : (m.totalQty !== undefined ? m.totalQty : (m.volume || 0)),
+          unit: m.unit || 'Pcs',
+          materialId: m.materialId,
+          itemCode: m.itemCode || m.stCode || '',
+          category: m.category || m.componentType || m.bomItemName || '',
+          challanId: chId,
+          date: l.date || '',
+          issuer: l.personName || l.issuerName || 'Store',
+          receiver: l.receiverName || 'Cutting',
+          receiverDept: l.receiverDept || ''
+        });
+      });
+    });
+
+    matchingExtraIssues.forEach(ex => {
+      const chId = ex.slipNo || ex.id || 'Extra-Issue';
+      addIssuedItem({
+        name: ex.materialName || ex.bomItemName || 'Material Item',
+        qty: ex.extraQty !== undefined ? ex.extraQty : (ex.qty !== undefined ? ex.qty : ex.quantity),
+        unit: ex.unit || 'Pcs',
+        materialId: ex.materialId,
+        itemCode: ex.itemCode || '',
+        category: ex.category || ex.componentType || ex.bomItemName || 'EXTRA',
+        challanId: chId,
+        date: ex.date || ex.created_at || '',
         issuer: ex.personName || ex.issuerName || 'Store',
         receiver: ex.receiverName || 'Cutting',
         receiverDept: ex.receiverDept || ''
       });
+    });
+
+    matchingElasticIssues.forEach(h => {
+      const chId = h.slipNo || h.id || 'Elastic-Issue';
+      const chDate = h.date || h.issueDate || '';
+      const issuer = h.issuerName || h.personName || 'Store';
+      const receiver = h.receiverName || 'Cutting';
+      const receiverDept = h.receiverDept || '';
+
+      if (Array.isArray(h.deductedItems) && h.deductedItems.length > 0) {
+        h.deductedItems.forEach(di => {
+          addIssuedItem({
+            name: di.materialName || di.bomItemName,
+            qty: di.totalRequired || di.qty,
+            unit: di.unit || 'Pcs',
+            materialId: di.materialId,
+            itemCode: di.itemCode || '',
+            category: di.bomItemName || di.category || 'ELASTIC',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        });
+      } else if (Array.isArray(h.otherItems) && h.otherItems.length > 0) {
+        h.otherItems.forEach(oi => {
+          addIssuedItem({
+            name: oi.materialName || oi.componentType,
+            qty: oi.totalQty || oi.qty,
+            unit: oi.unit || 'Pcs',
+            materialId: oi.materialId,
+            itemCode: oi.itemCode || '',
+            category: oi.componentType || oi.category || 'OTHER',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        });
+      } else {
+        const mode = h.materialMode || 'elastic';
+        if (mode === 'elastic' || mode === 'both' || mode === 'all') {
+          const isMtr = String(h.unitType || '').toLowerCase() === 'mtr';
+          addIssuedItem({
+            name: h.elasticMaterialName || 'Elastic Waistband Roll',
+            qty: isMtr && Number(h.totalElasticMtr) > 0 ? Number(h.totalElasticMtr) : (Number(h.rolls) || 1),
+            unit: isMtr ? 'Mtr' : 'Roll',
+            itemCode: h.elasticItemCode || '',
+            category: 'ELASTIC',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        }
+        if (mode === 'tape' || mode === 'both' || mode === 'all') {
+          const isMtr = Number(h.totalTapeMtr) > 0;
+          addIssuedItem({
+            name: h.tapeMaterialName || 'Tape Roll',
+            qty: isMtr ? Number(h.totalTapeMtr) : (Number(h.tapeRollCount || h.rolls) || 1),
+            unit: isMtr ? 'Mtr' : 'Roll',
+            itemCode: h.tapeItemCode || '',
+            category: 'TAPE',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        }
+        if (mode === 'bone' || mode === 'all') {
+          const isKg = Number(h.boneWeightKg) > 0;
+          addIssuedItem({
+            name: h.boneMaterialName || 'Bone Pocketing Roll',
+            qty: isKg ? Number(h.boneWeightKg) : (Number(h.boneRolls || h.boneRollCount || h.rolls) || 1),
+            unit: isKg ? 'Kg' : 'Roll',
+            itemCode: h.boneItemCode || '',
+            category: 'BONE',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        }
+        if (mode === 'other') {
+          addIssuedItem({
+            name: h.otherMaterialName || 'Other Accessory',
+            qty: Number(h.otherRollCount || h.rolls || 1),
+            unit: h.otherUnit || 'Pcs',
+            itemCode: h.otherItemCode || '',
+            category: 'OTHER',
+            challanId: chId,
+            date: chDate,
+            issuer,
+            receiver,
+            receiverDept
+          });
+        }
+      }
     });
 
     const materialsList = Object.values(matMap);
@@ -2349,14 +2508,28 @@ export default function MaterialIssueView({
       return null;
     }
 
+    const categoryTotals = {};
+    let totalIssuedQty = 0;
+    materialsList.forEach(m => {
+      const qty = Number(m.totalQty) || 0;
+      totalIssuedQty += qty;
+      const catKey = (m.category || 'GENERAL').toUpperCase();
+      if (!categoryTotals[catKey]) {
+        categoryTotals[catKey] = { categoryKey: catKey, totalQty: 0 };
+      }
+      categoryTotals[catKey].totalQty += qty;
+    });
+
     return {
       lotNo: rawInput,
       normLot: normTarget,
       totalChallans: challanIds.size,
       totalLineItems,
+      totalIssuedQty,
+      categoryTotals,
       materials: materialsList
     };
-  }, [selectedDesignId, searchQuery, issueLogs, dbExtraIssues, designs, materials]);
+  }, [selectedDesignId, searchQuery, issueLogs, dbAllIssueLogs, dbExtraIssues, dbElasticIssues, designs, materials]);
 
   // Filtered lot audit summary for report view
   const filteredLotAudits = useMemo(() => {
@@ -3319,13 +3492,49 @@ export default function MaterialIssueView({
               }}>
                 {/* Search & Select Approved Lot */}
                 <div className="form-group" style={{ margin: 0, position: 'relative', zIndex: 60 }}>
-                  <label className="form-label" style={{ fontWeight: '700', fontSize: '12.5px', marginBottom: '5px', color: '#1e3a8a', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <label className="form-label" style={{ fontWeight: '700', fontSize: '12.5px', marginBottom: '5px', color: '#1e3a8a', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
                     <span>Search &amp; Select Approved Lot</span>
-                    {selectedDesign && (
-                      <span style={{ fontSize: '11px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 8px', borderRadius: '999px' }}>
-                        Lot #{selectedDesign.id} Selected
-                      </span>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      {selectedDesign && previouslyIssuedForCurrentLot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const isDismissed = dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo);
+                            if (isDismissed) {
+                              setDismissedAlreadyIssuedLots(prev => prev.filter(l => l !== previouslyIssuedForCurrentLot.lotNo));
+                              setShowAlreadyIssued(true);
+                            } else {
+                              setShowAlreadyIssued(prev => !prev);
+                            }
+                          }}
+                          title={showAlreadyIssued ? 'Hide already issued materials' : 'Show already issued materials for this lot'}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '2px 9px',
+                            borderRadius: '999px',
+                            border: '1.5px solid #2563eb',
+                            background: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#eff6ff' : '#2563eb',
+                            color: (showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? '#1e40af' : '#ffffff',
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {(showAlreadyIssued && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo)) ? <EyeOff size={12} /> : <Eye size={12} />}
+                          <span>
+                            {previouslyIssuedForCurrentLot.materials.length} Already Issued ({previouslyIssuedForCurrentLot.totalChallans} Challan{previouslyIssuedForCurrentLot.totalChallans > 1 ? 's' : ''})
+                          </span>
+                        </button>
+                      )}
+                      {selectedDesign && (
+                        <span style={{ fontSize: '11px', fontWeight: '700', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '1px 8px', borderRadius: '999px' }}>
+                          Lot #{selectedDesign.id} Selected
+                        </span>
+                      )}
+                    </div>
                   </label>
                   <div style={{ position: 'relative' }}>
                     <input
@@ -3737,6 +3946,197 @@ export default function MaterialIssueView({
               )}
             </form>
           </div>
+
+          {/* ── ALREADY ISSUED MATERIALS STANDALONE CARD WITH EYE HIDE/SHOW TOGGLE & CLOSE ── */}
+          {previouslyIssuedForCurrentLot && !dismissedAlreadyIssuedLots.includes(previouslyIssuedForCurrentLot.lotNo) && (
+            <div style={{
+              background: '#ffffff',
+              borderRadius: '10px',
+              border: '1.5px solid #bfdbfe',
+              padding: showAlreadyIssued ? '14px 18px' : '10px 18px',
+              marginBottom: '20px',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+              transition: 'all 0.2s ease'
+            }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: showAlreadyIssued ? '12px' : '0',
+                borderBottom: showAlreadyIssued ? '1px solid #bfdbfe' : 'none',
+                paddingBottom: showAlreadyIssued ? '10px' : '0'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <Boxes size={18} style={{ color: '#2563eb' }} />
+                  <span style={{ fontSize: '13.5px', fontWeight: '800', color: '#9a3412' }}>
+                    Already Issued Materials for Lot #{previouslyIssuedForCurrentLot.lotNo}
+                  </span>
+                  <span style={{ fontSize: '10.5px', fontWeight: '800', background: '#fee2e2', color: '#dc2626', border: '1px solid #fca5a5', padding: '1px 8px', borderRadius: '12px' }}>
+                    {previouslyIssuedForCurrentLot.materials.length} Item{previouslyIssuedForCurrentLot.materials.length > 1 ? 's' : ''} Issued
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '11.5px', color: '#9a3412' }}>
+                    ({previouslyIssuedForCurrentLot.totalChallans} challan{previouslyIssuedForCurrentLot.totalChallans > 1 ? 's' : ''}):
+                  </span>
+                  {/* Eye Hide / Show Toggle Button */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAlreadyIssued(prev => !prev)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: '1.5px solid #2563eb',
+                      background: showAlreadyIssued ? '#eff6ff' : '#2563eb',
+                      color: showAlreadyIssued ? '#1e40af' : '#ffffff',
+                      fontSize: '11.5px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title={showAlreadyIssued ? 'Hide already issued items' : 'Show already issued items'}
+                  >
+                    {showAlreadyIssued ? <EyeOff size={14} /> : <Eye size={14} />}
+                    <span>{showAlreadyIssued ? 'Hide' : `Show (${previouslyIssuedForCurrentLot.materials.length} Items)`}</span>
+                  </button>
+                  {/* Close / Dismiss Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissedAlreadyIssuedLots(prev => [...prev, previouslyIssuedForCurrentLot.lotNo]);
+                      setShowAlreadyIssued(false);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: '1.5px solid #bfdbfe',
+                      background: '#eff6ff',
+                      color: '#9a3412',
+                      fontSize: '11.5px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Close and do not show this banner"
+                  >
+                    <X size={14} />
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Items Table - Proper Structured Form in Detail */}
+              {showAlreadyIssued && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {/* Category Summary Pills */}
+                  {previouslyIssuedForCurrentLot.categoryTotals && Object.keys(previouslyIssuedForCurrentLot.categoryTotals).length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', padding: '4px 0' }}>
+                      <span style={{ fontSize: '11px', fontWeight: '800', color: '#9a3412', textTransform: 'uppercase' }}>
+                        Category Summary:
+                      </span>
+                      {Object.values(previouslyIssuedForCurrentLot.categoryTotals).map((cg, cgIdx) => (
+                        <span
+                          key={cgIdx}
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            background: '#dbeafe',
+                            color: '#9a3412',
+                            border: '1px solid #bfdbfe',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <strong>{cg.categoryKey}:</strong> {cg.totalQty.toLocaleString('en-IN')} Pcs
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Structured Table */}
+                  <div style={{ overflowX: 'auto', border: '1px solid #bfdbfe', borderRadius: '8px', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11.5px' }}>
+                      <thead>
+                        <tr style={{ background: '#eff6ff', borderBottom: '1.5px solid #bfdbfe', color: '#9a3412', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                          <th style={{ padding: '6px 8px', width: '90px' }}>Date</th>
+                          <th style={{ padding: '6px 8px', width: '105px' }}>Challan #</th>
+                          <th style={{ padding: '6px 8px', width: '100px' }}>Category</th>
+                          <th style={{ padding: '6px 10px', minWidth: '180px' }}>Material Name &amp; Code</th>
+                          <th style={{ padding: '6px 8px', width: '95px', textAlign: 'right' }}>Issue Qty</th>
+                          <th style={{ padding: '6px 8px', width: '115px' }}>Received By</th>
+                          <th style={{ padding: '6px 8px', width: '100px' }}>Issued By</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {previouslyIssuedForCurrentLot.materials.map((m, mIdx) => {
+                          return m.challans.map((ch, chIdx) => (
+                            <tr
+                              key={`${m.key || mIdx}-${chIdx}`}
+                              style={{
+                                background: (mIdx + chIdx) % 2 === 0 ? '#ffffff' : '#fffdfa',
+                                borderBottom: '1px solid #bfdbfe'
+                              }}
+                            >
+                              <td style={{ padding: '6px 8px', color: '#334155', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                {ch.date ? String(ch.date).split(' ')[0] : '—'}
+                                {ch.date && String(ch.date).split(' ')[1] && (
+                                  <div style={{ fontSize: '9px', color: '#94a3b8' }}>{String(ch.date).split(' ').slice(1).join(' ')}</div>
+                                )}
+                              </td>
+                              <td style={{ padding: '6px 8px', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                <span style={{ fontFamily: 'monospace', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', padding: '1px 5px', borderRadius: '4px', fontSize: '10.5px' }}>
+                                  {ch.id}
+                                </span>
+                              </td>
+                              <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                <span style={{ fontSize: '9.5px', fontWeight: '800', background: '#dbeafe', color: '#9a3412', border: '1px solid #bfdbfe', padding: '1.5px 5px', borderRadius: '3px', textTransform: 'uppercase' }}>
+                                  🏷️ {m.category || 'GENERAL'}
+                                </span>
+                              </td>
+                              <td style={{ padding: '6px 10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                  <strong style={{ color: '#0f172a' }}>{m.name}</strong>
+                                  {m.itemCode && (
+                                    <span style={{ fontSize: '8.5px', fontFamily: 'monospace', color: '#64748b', background: '#f1f5f9', padding: '0 4px', borderRadius: '2px' }}>
+                                      [{m.itemCode}]
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                <span style={{ fontWeight: '900', color: '#1e40af', fontSize: '12px' }}>
+                                  {(Number(ch.qty) || 0).toLocaleString('en-IN')} <span style={{ fontSize: '9.5px' }}>{ch.unit}</span>
+                                </span>
+                              </td>
+                              <td style={{ padding: '6px 8px', color: '#0f172a', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                <div>{ch.receiver || 'Cutting'}</div>
+                                {ch.receiverDept && <div style={{ fontSize: '9px', color: '#64748b' }}>{ch.receiverDept}</div>}
+                              </td>
+                              <td style={{ padding: '6px 8px', color: '#475569', fontWeight: '700', whiteSpace: 'nowrap' }}>
+                                {ch.issuer || 'Store'}
+                              </td>
+                            </tr>
+                          ));
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* ── MAIN FULL-WIDTH SECTION: CALCULATED MATERIAL REQUIREMENTS ──────── */}
           <div className="panel" style={{ minHeight: '320px', minWidth: 0, padding: 0, marginBottom: '24px', borderRadius: '12px', border: '1.5px solid #bfdbfe', background: '#ffffff', boxShadow: '0 4px 16px rgba(30, 58, 138, 0.06)', overflow: 'hidden' }}>

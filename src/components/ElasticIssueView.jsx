@@ -1705,6 +1705,74 @@ export default function ElasticIssueView({
     }
   }, [otherItems, materialMode]);
 
+  // ── Other Accessories: Block if already full lot issued or exceeds Cutting Qty + 1% variance ──
+  const otherAccessoriesLotLimitCheck = useMemo(() => {
+    const emptyResult = { hasBlockedRow: false, cuttingQty: 0, maxAllowedQty: 0, rows: [], firstError: '' };
+    if (materialMode !== 'other') return emptyResult;
+
+    const enteredLotNo = String(lotDetails?.lotNo || searchLotInput || '').trim();
+    const cleanLot = enteredLotNo.toLowerCase();
+    const isDirectOrNoLot = !enteredLotNo || cleanLot === 'w/o lot' || cleanLot === 'without lot' || cleanLot === 'direct-item';
+    if (isDirectOrNoLot) return emptyResult;
+
+    const cuttingQty = Number(lotDetails?.quantity || activeLotCutting?.totalPieces || issuePcs || 0);
+    if (!cuttingQty || cuttingQty <= 0) return emptyResult;
+
+    const maxAllowedQty = Math.ceil(cuttingQty * 1.01); // 1% variance (e.g. 1000 -> 1010)
+    const priorMats = previouslyIssuedForCurrentLot?.materials || [];
+
+    const rows = otherItems.map((it) => {
+      const rowCode = String(it.itemCode || '').trim().toUpperCase();
+      const rowName = String(it.materialName || '').trim().toLowerCase();
+      const newQty = Number(it.totalQty) || 0;
+
+      if (!rowCode && !rowName) {
+        return { id: it.id, isBlocked: false, alreadyIssuedQty: 0, newQty, projectedTotal: newQty, reason: '' };
+      }
+
+      const matchedPrior = priorMats.filter((pm) => {
+        const pmCode = String(pm.itemCode || '').trim().toUpperCase();
+        const pmName = String(pm.name || '').trim().toLowerCase();
+        if (rowCode && pmCode) return rowCode === pmCode;
+        return rowName && pmName && pmName === rowName;
+      });
+
+      const alreadyIssuedQty = matchedPrior.reduce((sum, pm) => sum + (Number(pm.totalQty) || 0), 0);
+      const projectedTotal = alreadyIssuedQty + newQty;
+      const isFullLotAlreadyIssued = alreadyIssuedQty >= cuttingQty;
+      const exceedsVarianceLimit = projectedTotal > maxAllowedQty;
+      const isBlocked = isFullLotAlreadyIssued || exceedsVarianceLimit;
+
+      let reason = '';
+      if (isFullLotAlreadyIssued) {
+        reason = `Already Full Lot Issued: ${it.materialName || it.componentType || 'Item'} already has ${alreadyIssuedQty.toLocaleString('en-IN')} ${it.unit || 'Pcs'} issued against Cutting Qty ${cuttingQty.toLocaleString('en-IN')} Pcs.`;
+      } else if (exceedsVarianceLimit) {
+        reason = `Exceeds 1% Variance Limit: ${it.materialName || it.componentType || 'Item'} total (${projectedTotal.toLocaleString('en-IN')}) exceeds max allowed ${maxAllowedQty.toLocaleString('en-IN')} Pcs (Cutting ${cuttingQty.toLocaleString('en-IN')} + 1% variance; Already Issued: ${alreadyIssuedQty.toLocaleString('en-IN')}).`;
+      }
+
+      return {
+        id: it.id,
+        name: it.materialName || it.componentType || 'Accessory',
+        alreadyIssuedQty,
+        newQty,
+        projectedTotal,
+        isFullLotAlreadyIssued,
+        exceedsVarianceLimit,
+        isBlocked,
+        reason
+      };
+    });
+
+    const blockedRow = rows.find((r) => r.isBlocked);
+    return {
+      hasBlockedRow: Boolean(blockedRow),
+      cuttingQty,
+      maxAllowedQty,
+      rows,
+      firstError: blockedRow ? blockedRow.reason : ''
+    };
+  }, [materialMode, lotDetails, searchLotInput, activeLotCutting, issuePcs, otherItems, previouslyIssuedForCurrentLot]);
+
   // Helper to get normalized select dropdown value
   const getSelectedCategoryValue = () => {
     if (!selectedOtherCategory || selectedOtherCategory === 'ALL') return 'ALL';
@@ -3643,6 +3711,11 @@ export default function ElasticIssueView({
 
     if (!issuerName || !receiverName) {
       showToast('Please provide both Issuer and Receiver names.', 'error');
+      return;
+    }
+
+    if (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow) {
+      showToast(otherAccessoriesLotLimitCheck.firstError || 'Already Full Lot Issued (1% variance limit reached).', 'error');
       return;
     }
 
@@ -9224,6 +9297,34 @@ export default function ElasticIssueView({
                               {otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0)} Units
                             </div>
                           </div>
+
+                          {/* Full Lot / 1% Variance Block Alert */}
+                          {otherAccessoriesLotLimitCheck.hasBlockedRow && (
+                            <div style={{
+                              marginTop: '10px',
+                              padding: '12px 14px',
+                              borderRadius: '10px',
+                              background: '#fef2f2',
+                              border: '1.5px solid #fca5a5',
+                              color: '#991b1b',
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '10px'
+                            }}>
+                              <AlertTriangle size={18} style={{ color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
+                              <div style={{ fontSize: '12px', lineHeight: '1.45' }}>
+                                <div style={{ fontWeight: '900', fontSize: '13px', color: '#dc2626', marginBottom: '3px' }}>
+                                  Already Full Lot Issued — Issue Blocked
+                                </div>
+                                <div style={{ fontWeight: '700' }}>
+                                  {otherAccessoriesLotLimitCheck.firstError}
+                                </div>
+                                <div style={{ marginTop: '4px', fontSize: '11px', color: '#7f1d1d', fontWeight: '700' }}>
+                                  Cutting Qty: {otherAccessoriesLotLimitCheck.cuttingQty.toLocaleString('en-IN')} Pcs &bull; Max Allowed (+1% Variance): {otherAccessoriesLotLimitCheck.maxAllowedQty.toLocaleString('en-IN')} Pcs
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -9295,24 +9396,28 @@ export default function ElasticIssueView({
                     <button
                       type="button"
                       onClick={generateElasticIssueBill}
-                      disabled={generating || (!withoutLotActive && bomStatus !== 'approved')}
-                      title={(!withoutLotActive && bomStatus !== 'approved') ? 'BOM must be created and approved by Admin before generating issue bill' : 'Generate official Original Material Issue Bill / PO'}
+                      disabled={generating || (!withoutLotActive && bomStatus !== 'approved') || (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)}
+                      title={(materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)
+                        ? otherAccessoriesLotLimitCheck.firstError
+                        : ((!withoutLotActive && bomStatus !== 'approved') ? 'BOM must be created and approved by Admin before generating issue bill' : 'Generate official Original Material Issue Bill / PO')}
                       style={{
                         padding: '12px 32px',
                         borderRadius: '12px',
                         border: 'none',
-                        background: (withoutLotActive || bomStatus === 'approved')
-                          ? (withoutLotActive ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)')
-                          : '#94a3b8',
+                        background: (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)
+                          ? '#94a3b8'
+                          : (withoutLotActive || bomStatus === 'approved')
+                            ? (withoutLotActive ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)')
+                            : '#94a3b8',
                         color: '#ffffff',
                         fontSize: '15px',
                         fontWeight: '800',
-                        cursor: (generating || (!withoutLotActive && bomStatus !== 'approved')) ? 'not-allowed' : 'pointer',
-                        boxShadow: (withoutLotActive || bomStatus === 'approved') ? (withoutLotActive ? '0 6px 18px rgba(234, 88, 12, 0.4)' : '0 6px 18px rgba(29, 78, 216, 0.4)') : 'none',
+                        cursor: (generating || (!withoutLotActive && bomStatus !== 'approved') || (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)) ? 'not-allowed' : 'pointer',
+                        boxShadow: (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow) ? 'none' : (withoutLotActive || bomStatus === 'approved') ? (withoutLotActive ? '0 6px 18px rgba(234, 88, 12, 0.4)' : '0 6px 18px rgba(29, 78, 216, 0.4)') : 'none',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '10px',
-                        opacity: (withoutLotActive || bomStatus === 'approved') ? 1 : 0.7
+                        opacity: ((materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow) || (!withoutLotActive && bomStatus !== 'approved')) ? 0.7 : 1
                       }}
                     >
                       {generating ? (
