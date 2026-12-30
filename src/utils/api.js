@@ -27,15 +27,15 @@ export const getBackendUrl = () => {
   }
 
   // 2. If Vite environment variable is set for production (Vercel, Netlify, Custom Hosting)
-  if (import.meta.env.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL.replace(/\/$/, '');
-  }
-  if (import.meta.env.VITE_BACKEND_URL) {
-    return import.meta.env.VITE_BACKEND_URL.replace(/\/$/, '');
+  // Guard: never use a localhost/127.0.0.1 URL when running on a deployed public domain
+  const envUrl = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_URL || '').trim().replace(/\/$/, '');
+  const isEnvLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envUrl);
+  if (envUrl && !isEnvLocal) {
+    return envUrl;
   }
 
-  // 3. Fallback to live Render backend
-  return 'https://acessories-backend.onrender.com';
+  // 3. Fallback to live Railway backend
+  return 'https://acessories-backend-production.up.railway.app';
 };
 
 /**

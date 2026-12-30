@@ -1,20 +1,75 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getBackendUrl } from '../utils/api';
 import {
-  FileText, CheckSquare, Layers,
-  ArrowRight, TrendingUp, PieChart, Layers3, Search, Printer,
-  ClipboardList, RotateCcw, Scale, Package, Award
+  Layers, TrendingUp, PieChart as PieChartIcon, Search, Printer,
+  Scale, Package, Award, AlertTriangle, CheckCircle2, Activity,
+  BarChart3, ArrowUpRight, Clock, ShieldCheck, Download, RefreshCw,
+  CheckSquare, Sparkles
 } from 'lucide-react';
 
+function parseFlexDateMs(dateStr) {
+  if (!dateStr) return 0;
+  const raw = String(dateStr).trim();
+  const dmyMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]) - 1;
+    const year = Number(dmyMatch[3]);
+    const hour = Number(dmyMatch[4] || 0);
+    const min = Number(dmyMatch[5] || 0);
+    const sec = Number(dmyMatch[6] || 0);
+    const dt = new Date(year, month, day, hour, min, sec);
+    return isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+  const parsed = new Date(raw).getTime();
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function applyDateFilter(dateStr, filter) {
+  if (filter === 'all') return true;
+  const ms = parseFlexDateMs(dateStr);
+  if (!ms) return true;
+  const d = new Date(ms);
+  const now = new Date();
+  if (filter === 'today') return d.toDateString() === now.toDateString();
+  if (filter === 'week') {
+    const weekAgo = new Date();
+    weekAgo.setDate(now.getDate() - 7);
+    return d >= weekAgo;
+  }
+  if (filter === 'month') {
+    const monthAgo = new Date();
+    monthAgo.setDate(now.getDate() - 30);
+    return d >= monthAgo;
+  }
+  return true;
+}
+
+function sortByDate(arr, dateField, order) {
+  return [...arr].sort((a, b) => {
+    const da = parseFlexDateMs(a[dateField]);
+    const db = parseFlexDateMs(b[dateField]);
+    if (db !== da) return order === 'latest' ? db - da : da - db;
+    const idA = Number(String(a.id || '').replace(/\D+/g, '')) || 0;
+    const idB = Number(String(b.id || '').replace(/\D+/g, '')) || 0;
+    return order === 'latest' ? idB - idA : idA - idB;
+  });
+}
+
+function formatDayKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function DashboardView({
-  stats,
-  transactions,
+  stats = {},
+  transactions = [],
   designs = [],
   materials = [],
   issueLogs = [],
-  onNavigate,
-  currencySymbol,
-  role
+  onNavigate
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState('Product Design');
@@ -29,116 +84,108 @@ export default function DashboardView({
   const [wcDateFilter, setWcDateFilter] = useState('all');
   const [wcSort, setWcSort] = useState('latest');
   const [wcPage, setWcPage] = useState(10);
+
   const [fetchedIssueLogs, setFetchedIssueLogs] = useState([]);
   const [issueViewTab, setIssueViewTab] = useState('today'); // 'today' | 'recent'
   const [issuePage, setIssuePage] = useState(5);
 
+  // Interactive chart & dashboard states
+  const [trendRange, setTrendRange] = useState(7); // 7 | 14 | 30
+  const [trendSeries, setTrendSeries] = useState('both'); // 'both' | 'issued' | 'added'
+  const [hoveredTrendIdx, setHoveredTrendIdx] = useState(null);
+  const [hoveredSliceIdx, setHoveredSliceIdx] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   useEffect(() => {
-    fetch(`${getBackendUrl()}/api/weight-capture`)
-      .then(res => res.ok ? res.json() : { success: false, data: [] })
-      .then(data => {
-        if (data.success && Array.isArray(data.data)) {
-          setWeightTransactions(data.data);
+    let active = true;
+    const loadDashboardFeeds = async () => {
+      try {
+        const wcRes = await fetch(`${getBackendUrl()}/api/weight-capture`);
+        const wcData = wcRes.ok ? await wcRes.json() : { success: false, data: [] };
+        if (active && wcData.success && Array.isArray(wcData.data)) {
+          setWeightTransactions(wcData.data);
         }
-      })
-      .catch(err => console.error('Dashboard weight capture fetch error:', err));
+      } catch (err) {
+        console.error('Dashboard weight capture fetch error:', err);
+      }
 
-    if (!issueLogs || issueLogs.length === 0) {
-      fetch(`${getBackendUrl()}/api/issues?limit=150`)
-        .then(res => res.ok ? res.json() : [])
-        .then(data => {
-          if (Array.isArray(data)) setFetchedIssueLogs(data);
-        })
-        .catch(() => { });
-    }
-  }, [issueLogs]);
+      if (!issueLogs || issueLogs.length === 0 || refreshTick > 0) {
+        try {
+          const issRes = await fetch(`${getBackendUrl()}/api/issues?limit=150`);
+          const issData = issRes.ok ? await issRes.json() : [];
+          if (active && Array.isArray(issData)) {
+            setFetchedIssueLogs(issData);
+          }
+        } catch {
+          // ignore silent refresh error
+        }
+      }
+      if (active) setIsRefreshing(false);
+    };
 
-  const parseFlexDateMs = (dateStr) => {
-    if (!dateStr) return 0;
-    const raw = String(dateStr).trim();
-    // Match DD/MM/YYYY or DD-MM-YYYY with optional HH:mm(:ss)
-    const dmyMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-    if (dmyMatch) {
-      const day = Number(dmyMatch[1]);
-      const month = Number(dmyMatch[2]) - 1;
-      const year = Number(dmyMatch[3]);
-      const hour = Number(dmyMatch[4] || 0);
-      const min = Number(dmyMatch[5] || 0);
-      const sec = Number(dmyMatch[6] || 0);
-      const dt = new Date(year, month, day, hour, min, sec);
-      return isNaN(dt.getTime()) ? 0 : dt.getTime();
-    }
-    const parsed = new Date(raw).getTime();
-    return isNaN(parsed) ? 0 : parsed;
-  };
+    loadDashboardFeeds();
+    return () => {
+      active = false;
+    };
+  }, [issueLogs, refreshTick]);
 
-  const applyDateFilter = (dateStr, filter) => {
-    if (filter === 'all') return true;
-    const ms = parseFlexDateMs(dateStr);
-    if (!ms) return true;
-    const d = new Date(ms);
-    const now = new Date();
-    if (filter === 'today') return d.toDateString() === now.toDateString();
-    if (filter === 'week') {
-      const weekAgo = new Date(); weekAgo.setDate(now.getDate() - 7);
-      return d >= weekAgo;
-    }
-    if (filter === 'month') {
-      const monthAgo = new Date(); monthAgo.setDate(now.getDate() - 30);
-      return d >= monthAgo;
-    }
-    return true;
-  };
-
-  const sortByDate = (arr, dateField, order) => {
-    return [...arr].sort((a, b) => {
-      const da = parseFlexDateMs(a[dateField]);
-      const db = parseFlexDateMs(b[dateField]);
-      if (db !== da) return order === 'latest' ? db - da : da - db;
-      const idA = Number(String(a.id || '').replace(/\D+/g, '')) || 0;
-      const idB = Number(String(b.id || '').replace(/\D+/g, '')) || 0;
-      return order === 'latest' ? idB - idA : idA - idB;
-    });
+  const handleManualRefresh = () => {
+    setIsRefreshing(true);
+    setRefreshTick(t => t + 1);
   };
 
   const txTypes = [...new Set(transactions.map(t => t.type))].filter(Boolean);
+  const txStatuses = [...new Set(transactions.map(t => t.status))].filter(Boolean);
+  const wcStatuses = [...new Set(weightTransactions.map(w => w.status || 'Captured'))].filter(Boolean);
 
-  const filteredTransactions = sortByDate(
-    transactions.filter(t => {
-      const query = searchQuery.toLowerCase().trim();
-      const matchesSearch = !query || (
-        String(t.id || '').toLowerCase().includes(query) ||
-        String(t.itemName || '').toLowerCase().includes(query) ||
-        String(t.type || '').toLowerCase().includes(query) ||
-        String(t.status || '').toLowerCase().includes(query)
-      );
-      const matchesType = txTypeFilter === 'all' || String(t.type || '').toLowerCase() === txTypeFilter.toLowerCase();
-      const matchesStatus = txStatusFilter === 'all' || String(t.status || '').toLowerCase() === txStatusFilter.toLowerCase();
-      const matchesDate = applyDateFilter(t.date, txDateFilter);
-      return matchesSearch && matchesType && matchesStatus && matchesDate;
-    }),
-    'date',
-    txSort
+  const filteredTransactions = useMemo(
+    () =>
+      sortByDate(
+        transactions.filter(t => {
+          const query = searchQuery.toLowerCase().trim();
+          const matchesSearch =
+            !query ||
+            String(t.id || '').toLowerCase().includes(query) ||
+            String(t.itemName || '').toLowerCase().includes(query) ||
+            String(t.type || '').toLowerCase().includes(query) ||
+            String(t.status || '').toLowerCase().includes(query);
+          const matchesType =
+            txTypeFilter === 'all' || String(t.type || '').toLowerCase() === txTypeFilter.toLowerCase();
+          const matchesStatus =
+            txStatusFilter === 'all' || String(t.status || '').toLowerCase() === txStatusFilter.toLowerCase();
+          const matchesDate = applyDateFilter(t.date, txDateFilter);
+          return matchesSearch && matchesType && matchesStatus && matchesDate;
+        }),
+        'date',
+        txSort
+      ),
+    [transactions, searchQuery, txTypeFilter, txStatusFilter, txDateFilter, txSort]
   );
 
-  const filteredWcTransactions = sortByDate(
-    weightTransactions.filter(w => {
-      const q = wcSearchQuery.toLowerCase().trim();
-      const matchesSearch = !q || (
-        (w.itemCode || '').toLowerCase().includes(q) ||
-        (w.materialName || '').toLowerCase().includes(q) ||
-        (w.materialCode || '').toLowerCase().includes(q) ||
-        (w.lotNo || '').toLowerCase().includes(q) ||
-        (w.supplier || '').toLowerCase().includes(q) ||
-        (w.status || '').toLowerCase().includes(q) ||
-        (w.storeLocation || '').toLowerCase().includes(q)
-      );
-      const matchesStatus = wcStatusFilter === 'all' || (w.status || 'Captured').toLowerCase() === wcStatusFilter.toLowerCase();
-      const matchesDate = applyDateFilter(w.capturedAt, wcDateFilter);
-      return matchesSearch && matchesStatus && matchesDate;
-    }),
-    'capturedAt',
-    wcSort
+  const filteredWcTransactions = useMemo(
+    () =>
+      sortByDate(
+        weightTransactions.filter(w => {
+          const q = wcSearchQuery.toLowerCase().trim();
+          const matchesSearch =
+            !q ||
+            (w.itemCode || '').toLowerCase().includes(q) ||
+            (w.materialName || '').toLowerCase().includes(q) ||
+            (w.materialCode || '').toLowerCase().includes(q) ||
+            (w.lotNo || '').toLowerCase().includes(q) ||
+            (w.supplier || '').toLowerCase().includes(q) ||
+            (w.status || '').toLowerCase().includes(q) ||
+            (w.storeLocation || '').toLowerCase().includes(q);
+          const matchesStatus =
+            wcStatusFilter === 'all' || (w.status || 'Captured').toLowerCase() === wcStatusFilter.toLowerCase();
+          const matchesDate = applyDateFilter(w.capturedAt, wcDateFilter);
+          return matchesSearch && matchesStatus && matchesDate;
+        }),
+        'capturedAt',
+        wcSort
+      ),
+    [weightTransactions, wcSearchQuery, wcStatusFilter, wcDateFilter, wcSort]
   );
 
   const handlePrint = () => {
@@ -146,10 +193,30 @@ export default function DashboardView({
     window.print();
   };
 
-  // Material Issue Analytics: Today's Issued Items, Top Issued Items & Top Lots
+  const handleExportTransactionsCsv = () => {
+    const headers = ['ID', 'Item Name', 'Type', 'Date', 'Status'];
+    const rows = filteredTransactions.map(t => [
+      `"${String(t.id ?? '').replace(/"/g, '""')}"`,
+      `"${String(t.itemName ?? '').replace(/"/g, '""')}"`,
+      `"${String(t.type === 'Product Design' ? 'BOM / Design' : t.type ?? '').replace(/"/g, '""')}"`,
+      `"${String(t.date ?? '').replace(/"/g, '""')}"`,
+      `"${String(t.status ?? '').replace(/"/g, '""')}"`
+    ]);
+    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dashboard-transactions-${formatDayKey(new Date())}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Material Issue Analytics
   const materialIssueAnalytics = useMemo(() => {
-    const activeLogs = (issueLogs && issueLogs.length > 0 ? issueLogs : fetchedIssueLogs)
-      .filter(l => l && !l.isReturn);
+    const activeLogs = (issueLogs && issueLogs.length > 0 ? issueLogs : fetchedIssueLogs).filter(
+      l => l && !l.isReturn
+    );
 
     const matById = new Map();
     const matByCode = new Map();
@@ -170,6 +237,7 @@ export default function DashboardView({
     const recentItems = [];
     const itemStatsMap = {};
     const lotStatsMap = {};
+    const dailyIssuedMap = {};
 
     activeLogs.forEach(log => {
       const rawDate = log.savedAt || log.created_at || log.date || log.timestamp || '';
@@ -177,9 +245,15 @@ export default function DashboardView({
       const isToday = ms > 0 && new Date(ms).toDateString() === todayStr;
       if (isToday) todaySlips += 1;
 
+      const dayKey = ms > 0 ? formatDayKey(new Date(ms)) : null;
+
       let mats = log.materials;
       if (typeof mats === 'string') {
-        try { mats = JSON.parse(mats); } catch (_) { mats = []; }
+        try {
+          mats = JSON.parse(mats);
+        } catch {
+          mats = [];
+        }
       }
       if (!Array.isArray(mats)) return;
 
@@ -194,6 +268,10 @@ export default function DashboardView({
         const qty = Number(m.qty ?? m.quantity ?? m.issuedQty ?? m.issueQty ?? 0) || 0;
         const unit = m.unit || 'pcs';
         if (qty <= 0) return;
+
+        if (dayKey) {
+          dailyIssuedMap[dayKey] = (dailyIssuedMap[dayKey] || 0) + qty;
+        }
 
         const matchedMat =
           matById.get(String(m.materialId || m.id || '')) ||
@@ -264,287 +342,1140 @@ export default function DashboardView({
       todayItems,
       recentItems: recentItems.slice(0, 20),
       topItems,
-      topLots
+      topLots,
+      dailyIssuedMap
     };
   }, [issueLogs, fetchedIssueLogs, designs, materials]);
 
-  const txStatuses = [...new Set(transactions.map(t => t.status))].filter(Boolean);
-  const wcStatuses = [...new Set(weightTransactions.map(w => w.status || 'Captured'))].filter(Boolean);
+  // Daily Intake + Material Issue Trend
+  const trendData = useMemo(() => {
+    const dailyAddedMap = {};
+    weightTransactions.forEach(w => {
+      const ms = parseFlexDateMs(w.capturedAt);
+      if (!ms) return;
+      const key = formatDayKey(new Date(ms));
+      const pieces = Number(w.pieces ?? 0) || 0;
+      dailyAddedMap[key] = (dailyAddedMap[key] || 0) + (pieces > 0 ? pieces : 1);
+    });
 
-  const selectStyle = { height: '32px', fontSize: '12px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)', background: 'var(--bg-secondary)', color: 'var(--text-main)', padding: '0 8px', cursor: 'pointer' };
-
-  // Calculate distribution for the Category Pie Chart representation dynamically
-  const categoryCounts = {};
-  designs.forEach(d => {
-    if (d.category) {
-      categoryCounts[d.category] = (categoryCounts[d.category] || 0) + 1;
+    const days = [];
+    const now = new Date();
+    for (let i = trendRange - 1; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = formatDayKey(d);
+      days.push({
+        key,
+        label: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        shortLabel: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'numeric' }),
+        issued: Math.round((materialIssueAnalytics.dailyIssuedMap[key] || 0) * 100) / 100,
+        added: Math.round((dailyAddedMap[key] || 0) * 100) / 100
+      });
     }
-  });
+    return days;
+  }, [trendRange, materialIssueAnalytics.dailyIssuedMap, weightTransactions]);
 
-  const totalDesigns = designs.length || 1;
-  const colors = ['#3b82f6', '#10b981', '#f59e0b', '#06b6d4', '#8b5cf6', '#ec4899', '#f43f5e', '#14b8a6', '#f97316', '#a855f7'];
+  // Design Category Distribution (Vibrant multi-color palette)
+  const categoryData = useMemo(() => {
+    const categoryCounts = {};
+    (designs || []).forEach(d => {
+      if (d.category) {
+        categoryCounts[d.category] = (categoryCounts[d.category] || 0) + 1;
+      }
+    });
+    const total = designs.length || 1;
+    const palette = ['#0f2557', '#1d4ed8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#f43f5e'];
+    const list = Object.keys(categoryCounts)
+      .sort((a, b) => categoryCounts[b] - categoryCounts[a])
+      .map((name, idx) => ({
+        name,
+        count: categoryCounts[name],
+        value: Math.round((categoryCounts[name] / total) * 100),
+        color: palette[idx % palette.length]
+      }));
 
-  const categories = Object.keys(categoryCounts).map((name, idx) => ({
-    name,
-    value: Math.round((categoryCounts[name] / totalDesigns) * 100),
-    color: colors[idx % colors.length]
-  }));
+    if (list.length === 0) {
+      list.push({ name: 'No Designs', count: 0, value: 100, color: '#0f2557' });
+    }
+    return list;
+  }, [designs]);
 
-  // fallback if no categories exist
-  if (categories.length === 0) {
-    categories.push({ name: 'No Designs', value: 100, color: '#6b7280' });
-  }
+  // Inventory Stock Health & Low Stock Watchlist
+  const inventoryHealth = useMemo(() => {
+    let healthy = 0;
+    let low = 0;
+    let outOfStock = 0;
+    const categoryStock = {};
+    const criticalItems = [];
 
-  // SVG parameters for donut chart
-  let cumulativePercent = 0;
-  const getCoordinatesForPercent = (percent) => {
-    const x = Math.cos(2 * Math.PI * percent);
-    const y = Math.sin(2 * Math.PI * percent);
-    return [x, y];
+    (materials || []).forEach(m => {
+      const stock = Number(m.stock || 0);
+      const threshold = Number(m.threshold || 0);
+      if (stock <= 0) {
+        outOfStock += 1;
+        criticalItems.push({ ...m, stock, threshold, severity: 'out' });
+      } else if (stock <= threshold) {
+        low += 1;
+        criticalItems.push({ ...m, stock, threshold, severity: 'low' });
+      } else {
+        healthy += 1;
+      }
+
+      const cat = String(m.category || 'General').trim();
+      categoryStock[cat] = (categoryStock[cat] || 0) + stock;
+    });
+
+    criticalItems.sort((a, b) => a.stock - b.stock);
+
+    const totalSkus = materials.length || 1;
+    const topStockCategories = Object.entries(categoryStock)
+      .map(([name, qty]) => ({ name, qty: Math.round(qty * 100) / 100 }))
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 4);
+
+    return {
+      totalSkus: materials.length,
+      healthy,
+      low,
+      outOfStock,
+      healthyPct: Math.round((healthy / totalSkus) * 100),
+      lowPct: Math.round((low / totalSkus) * 100),
+      outPct: Math.round((outOfStock / totalSkus) * 100),
+      topStockCategories,
+      criticalItems: criticalItems.slice(0, 5)
+    };
+  }, [materials]);
+
+  const designStatusStats = useMemo(() => {
+    const total = designs.length || 1;
+    const approved = (designs || []).filter(d => /approved|completed|active/i.test(d.status || '')).length;
+    const inVerification = (designs || []).filter(d => /verification|pending|review/i.test(d.status || '')).length;
+    const draft = Math.max(0, (designs || []).length - approved - inVerification);
+    return {
+      approved,
+      inVerification,
+      draft,
+      approvedPct: Math.round((approved / total) * 100),
+      verificationPct: Math.round((inVerification / total) * 100),
+      draftPct: Math.round((draft / total) * 100)
+    };
+  }, [designs]);
+
+  const selectStyle = {
+    height: '32px',
+    fontSize: '12px',
+    border: '1px solid #cbd9f5',
+    borderRadius: '8px',
+    background: 'var(--bg-secondary)',
+    color: 'var(--text-main)',
+    padding: '0 10px',
+    cursor: 'pointer'
   };
 
+  // Trend Chart SVG Geometry
+  const chartW = 640;
+  const chartH = 225;
+  const padL = 42;
+  const padR = 16;
+  const padT = 18;
+  const padB = 30;
+  const innerW = chartW - padL - padR;
+  const innerH = chartH - padT - padB;
+  const maxTrendVal = Math.max(
+    10,
+    ...trendData.map(d => {
+      if (trendSeries === 'issued') return d.issued;
+      if (trendSeries === 'added') return d.added;
+      return Math.max(d.issued, d.added);
+    })
+  );
+
+  const trendPoints = trendData.map((d, i) => {
+    const x = trendData.length > 1 ? padL + (i / (trendData.length - 1)) * innerW : padL + innerW / 2;
+    const yIssued = padT + innerH - (d.issued / maxTrendVal) * innerH;
+    const yAdded = padT + innerH - (d.added / maxTrendVal) * innerH;
+    return { ...d, x, yIssued, yAdded };
+  });
+
+  const buildSmoothPath = (pts, key) => {
+    if (pts.length === 0) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0][key].toFixed(1)}`;
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0][key].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const cx = ((p0.x + p1.x) / 2).toFixed(1);
+      d += ` C ${cx} ${p0[key].toFixed(1)}, ${cx} ${p1[key].toFixed(1)}, ${p1.x.toFixed(1)} ${p1[key].toFixed(1)}`;
+    }
+    return d;
+  };
+
+  const buildAreaPath = (pts, key) => {
+    if (pts.length === 0) return '';
+    const line = buildSmoothPath(pts, key);
+    const last = pts[pts.length - 1];
+    const first = pts[0];
+    return `${line} L ${last.x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${first.x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
+  };
+
+  const issuedLinePath = buildSmoothPath(trendPoints, 'yIssued');
+  const issuedAreaPath = buildAreaPath(trendPoints, 'yIssued');
+  const addedLinePath = buildSmoothPath(trendPoints, 'yAdded');
+  const addedAreaPath = buildAreaPath(trendPoints, 'yAdded');
+
+  // Donut Chart Geometry
+  const donutSlices = useMemo(() => {
+    const getCoordinatesForPercent = (percent) => [
+      Math.cos(2 * Math.PI * percent),
+      Math.sin(2 * Math.PI * percent)
+    ];
+
+    return categoryData.reduce(
+      (acc, cat) => {
+        const percent = cat.value / 100;
+        const startPercent = acc.total;
+        const endPercent = startPercent + percent;
+        const [startX, startY] = getCoordinatesForPercent(startPercent);
+        const [endX, endY] = getCoordinatesForPercent(endPercent);
+        const largeArcFlag = percent > 0.5 ? 1 : 0;
+        const pathData =
+          percent >= 0.999
+            ? 'M 1 0 A 1 1 0 1 1 -1 0 A 1 1 0 1 1 1 0 Z'
+            : [`M ${startX} ${startY}`, `A 1 1 0 ${largeArcFlag} 1 ${endX} ${endY}`, 'L 0 0', 'Z'].join(' ');
+        acc.slices.push({ ...cat, pathData });
+        acc.total = endPercent;
+        return acc;
+      },
+      { slices: [], total: 0 }
+    ).slices;
+  }, [categoryData]);
+
+  const activeSlice = hoveredSliceIdx != null ? donutSlices[hoveredSliceIdx] : null;
+  const pendingVerificationCount = stats.pendingVerification ?? designStatusStats.inVerification;
+  const lowStockCount = stats.criticalAlerts ?? inventoryHealth.low + inventoryHealth.outOfStock;
+
   return (
-    <div className="animate-fade dash-anim-root">
+    <div className="animate-fade dash-navy-root">
       <style>{`
-        @keyframes dashFadeUp {
-          0% { opacity: 0; transform: translateY(14px); }
-          100% { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes dashArrowFlow {
-          0%, 100% { transform: translateX(0); opacity: 0.65; }
-          50% { transform: translateX(4px); opacity: 1; }
-        }
-        @keyframes dashDonutReveal {
-          0% { opacity: 0; transform: rotate(-120deg) scale(0.86); }
-          100% { opacity: 1; transform: rotate(-90deg) scale(1); }
-        }
-        @keyframes dashPulseNumber {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.03); }
-        }
-        .dash-anim-root .panel {
-          animation: dashFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-          transition: box-shadow 0.25s ease, transform 0.25s ease;
-        }
-        .dash-anim-root .split-view .panel:nth-child(1) { animation-delay: 0.08s; }
-        .dash-anim-root .split-view .panel:nth-child(2) { animation-delay: 0.16s; }
-        .dash-anim-root .flowchart-step {
-          animation: dashFadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
-          transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
-        }
-        .dash-anim-root .flowchart-step:nth-of-type(1) { animation-delay: 0.05s; }
-        .dash-anim-root .flowchart-step:nth-of-type(3) { animation-delay: 0.12s; }
-        .dash-anim-root .flowchart-step:nth-of-type(5) { animation-delay: 0.19s; }
-        .dash-anim-root .flowchart-step:nth-of-type(7) { animation-delay: 0.26s; }
-        .dash-anim-root .flowchart-step:nth-of-type(9) { animation-delay: 0.33s; }
-        .dash-anim-root .flowchart-step:hover {
-          transform: translateY(-4px) scale(1.02);
-          box-shadow: 0 10px 24px rgba(2, 132, 199, 0.16);
-        }
-        .dash-anim-root .flowchart-step svg {
-          transition: transform 0.22s ease;
-        }
-        .dash-anim-root .flowchart-step:hover svg {
-          transform: scale(1.14) translateY(-1px);
-        }
-        .dash-anim-root .flowchart-arrow {
-          animation: dashArrowFlow 1.8s ease-in-out infinite;
-        }
-        .dash-3d-flow-step {
-          position: relative;
-          flex: 1 1 145px;
-          min-width: 140px;
-          padding: 16px 12px 14px;
-          border-radius: 14px;
-          background: linear-gradient(145deg, #ffffff 0%, #eef6ff 100%);
-          border: 1.5px solid #88BDF2;
-          border-bottom: 4.5px solid #151b3b;
-          box-shadow: 0 10px 22px rgba(21, 27, 59, 0.09), inset 0 1px 0 #ffffff;
+        .dash-navy-root {
           display: flex;
           flex-direction: column;
-          align-items: center;
-          text-align: center;
-          cursor: pointer;
-          animation: dashFadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
-          transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+          gap: 20px;
         }
-        .dash-3d-flow-step:hover {
-          transform: translateY(-5px) scale(1.02);
-          border-color: #151b3b;
-          box-shadow: 0 16px 28px rgba(21, 27, 59, 0.16), inset 0 1px 0 #ffffff;
+        @keyframes dashSlideUp {
+          0% { opacity: 0; transform: translateY(12px); }
+          100% { opacity: 1; transform: translateY(0); }
         }
-        .dash-3d-step-num {
-          position: absolute;
-          top: 8px;
-          left: 10px;
-          padding: 2px 6px;
-          border-radius: 6px;
-          background: #e2e8f0;
-          color: #151b3b;
-          font-size: 10px;
-          font-weight: 800;
+        @keyframes dashLineDraw {
+          0% { stroke-dashoffset: 1600; }
+          100% { stroke-dashoffset: 0; }
         }
-        .dash-3d-icon-box {
-          width: 42px;
-          height: 42px;
-          border-radius: 12px;
-          background: linear-gradient(145deg, #2d3972 0%, #151b3b 100%);
-          box-shadow: 0 6px 14px rgba(21, 27, 59, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        @keyframes dashFlowDash {
+          0% { stroke-dashoffset: 36; }
+          100% { stroke-dashoffset: 0; }
+        }
+        @keyframes dashBarShimmer {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(220%); }
+        }
+        @keyframes dashLivePulse {
+          0%, 100% { transform: scale(1); opacity: 0.95; }
+          50% { transform: scale(1.45); opacity: 0.35; }
+        }
+        @keyframes dashDonutOrbit {
+          0% { transform: rotate(-90deg); }
+          100% { transform: rotate(270deg); }
+        }
+        @keyframes dashSpinSlow {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        .dash-spin {
+          animation: dashSpinSlow 0.8s linear infinite;
+        }
+        .dash-navy-banner {
+          background: linear-gradient(125deg, #071330 0%, #0f2557 52%, #1b3b82 100%);
+          border-radius: 16px;
+          padding: 20px 24px;
+          color: #ffffff;
           display: flex;
           align-items: center;
-          justify-content: center;
-          transition: transform 0.22s ease;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 16px;
+          box-shadow: 0 12px 28px rgba(11, 29, 81, 0.28);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          animation: dashSlideUp 0.35s ease both;
         }
-        .dash-3d-flow-step:hover .dash-3d-icon-box {
-          transform: scale(1.1) rotate(-3deg);
-        }
-        .dash-3d-flow-arrow {
-          width: 28px;
-          height: 28px;
-          border-radius: 999px;
-          background: linear-gradient(145deg, #ffffff, #e2e8f0);
-          border: 1px solid #cbd5e1;
-          box-shadow: 0 3px 8px rgba(21, 27, 59, 0.10);
+        .dash-quick-actions {
           display: flex;
           align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          animation: dashArrowFlow 1.8s ease-in-out infinite;
+          gap: 8px;
+          flex-wrap: wrap;
         }
-        @keyframes dash3dDonutSpin {
-          0% { transform: rotateX(22deg) rotate(-90deg); }
-          100% { transform: rotateX(22deg) rotate(270deg); }
-        }
-        @keyframes dash3dRimSpin {
-          0% { transform: translateY(10px) rotateX(22deg) rotate(-90deg); }
-          100% { transform: translateY(10px) rotateX(22deg) rotate(270deg); }
-        }
-        .dash-3d-donut-top {
-          animation: dash3dDonutSpin 24s linear infinite;
-          transform-origin: center center;
-        }
-        .dash-3d-donut-rim {
-          animation: dash3dRimSpin 24s linear infinite;
-          transform-origin: center center;
-        }
-        .dash-3d-donut-stage:hover .dash-3d-donut-top,
-        .dash-3d-donut-stage:hover .dash-3d-donut-rim {
-          animation-play-state: paused;
-        }
-        .dash-3d-legend-item {
-          display: flex;
+        .dash-quick-btn {
+          display: inline-flex;
           align-items: center;
-          gap: 7px;
-          padding: 6px 9px;
+          gap: 6px;
+          padding: 7px 13px;
           border-radius: 9px;
-          background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
-          border: 1px solid #cbd5e1;
-          border-bottom: 2.5px solid #94a3b8;
-          font-size: 11.5px;
-          color: #151b3b;
-          transition: transform 0.15s ease;
+          border: 1px solid rgba(255, 255, 255, 0.24);
+          background: rgba(255, 255, 255, 0.12);
+          color: #ffffff;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+          backdrop-filter: blur(6px);
         }
-        .dash-3d-legend-item:hover {
+        .dash-quick-btn:hover {
+          background: #ffffff;
+          color: #0b1d51;
+          border-color: #ffffff;
           transform: translateY(-1px);
         }
-        body.dark-theme .dash-3d-panel {
-          background: linear-gradient(180deg, #0a191f 0%, #061014 100%) !important;
-          border: 1px solid rgba(45, 212, 191, 0.22) !important;
-          border-bottom: 3px solid rgba(20, 225, 210, 0.45) !important;
-          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(45, 212, 191, 0.14) !important;
+        .dash-live-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          padding: 5px 12px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.14);
+          border: 1px solid rgba(255, 255, 255, 0.25);
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.04em;
         }
-        body.dark-theme .dash-3d-lot-tile {
-          background: linear-gradient(145deg, #0d2028 0%, #071318 100%) !important;
-          border: 1px solid rgba(45, 212, 191, 0.22) !important;
-          border-bottom: 3px solid #14b8a6 !important;
-          box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(45, 212, 191, 0.12) !important;
+        .dash-live-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 999px;
+          background: #34d399;
+          box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.35);
+          animation: dashLivePulse 1.8s ease-in-out infinite;
         }
-        body.dark-theme .dash-3d-lot-tile:hover {
-          box-shadow: 0 12px 24px rgba(20, 225, 210, 0.18), inset 0 1px 0 rgba(45, 212, 191, 0.22) !important;
+        .dash-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 16px;
         }
-        body.dark-theme .dash-3d-legend-item {
-          background: linear-gradient(145deg, #0c1d24 0%, #071318 100%) !important;
-          border: 1px solid rgba(45, 212, 191, 0.22) !important;
-          border-bottom: 2px solid rgba(45, 212, 191, 0.35) !important;
-          color: #f1f5f9 !important;
+        @media (max-width: 1120px) {
+          .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
-        body.dark-theme .dash-3d-donut-hub {
-          background: radial-gradient(circle at 35% 30%, #0f262e 0%, #061217 100%) !important;
-          border-color: rgba(45, 212, 191, 0.38) !important;
-          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), inset 0 1px 2px rgba(45, 212, 191, 0.25) !important;
+        @media (max-width: 580px) {
+          .dash-kpi-grid { grid-template-columns: 1fr; }
         }
-        body.dark-theme .dash-3d-donut-hub span:first-child {
-          color: #f8fafc !important;
+        .dash-kpi-card {
+          position: relative;
+          background: #ffffff;
+          border: 1px solid #d5e1f7;
+          border-top: 4px solid var(--kpi-accent, #0f2557);
+          border-radius: 14px;
+          padding: 18px 20px;
+          box-shadow: 0 6px 20px rgba(11, 29, 81, 0.07);
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 12px;
+          cursor: pointer;
+          transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+          animation: dashSlideUp 0.4s ease both;
+          overflow: hidden;
         }
-        body.dark-theme .dash-3d-donut-hub span:last-child {
-          color: #5eead4 !important;
+        .dash-kpi-card:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 14px 28px rgba(11, 29, 81, 0.14);
+          border-color: #93b4f0;
         }
-        body.dark-theme .dash-3d-donut-cutout {
-          fill: #081419 !important;
+        .dash-kpi-top {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 12px;
         }
-        body.dark-theme .dash-3d-track {
-          background-color: #0d2229 !important;
-          box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45) !important;
+        .dash-kpi-label {
+          font-size: 11.5px;
+          font-weight: 700;
+          color: #475569;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
         }
-        .dash-anim-root .custom-table tbody tr {
-          transition: background-color 0.18s ease, transform 0.18s ease;
+        .dash-kpi-value {
+          font-size: 29px;
+          font-weight: 800;
+          color: #0b1d51;
+          line-height: 1.15;
+          font-family: var(--font-family-title);
+          margin-top: 4px;
         }
-        .dash-anim-root .custom-table tbody tr:hover {
-          background-color: rgba(59, 130, 246, 0.05);
+        .dash-kpi-icon {
+          width: 44px;
+          height: 44px;
+          border-radius: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #ffffff;
+          flex-shrink: 0;
+          box-shadow: 0 6px 14px rgba(11, 29, 81, 0.2);
         }
-        .dash-anim-root .dash-donut-svg {
-          animation: dashDonutReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+        .dash-kpi-footer {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 12px;
+          font-weight: 600;
+          color: #0f2557;
+          padding-top: 10px;
+          border-top: 1px solid #eef3fc;
         }
-        .dash-anim-root .dash-donut-slice {
-          transition: transform 0.22s ease, opacity 0.22s ease;
+        .dash-charts-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+          gap: 20px;
+        }
+        @media (max-width: 1024px) {
+          .dash-charts-grid { grid-template-columns: 1fr; }
+        }
+        .dash-navy-card {
+          background: #ffffff;
+          border: 1px solid #d5e1f7;
+          border-radius: 16px;
+          padding: 20px;
+          box-shadow: 0 8px 24px rgba(11, 29, 81, 0.06);
+          animation: dashSlideUp 0.45s ease both;
+        }
+        .dash-card-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          flex-wrap: wrap;
+          margin-bottom: 16px;
+        }
+        .dash-card-title {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          font-size: 15.5px;
+          font-weight: 800;
+          color: #0b1d51;
+          margin: 0;
+          font-family: var(--font-family-title);
+        }
+        .dash-card-subtitle {
+          font-size: 12px;
+          color: #64748b;
+          margin-top: 2px;
+        }
+        .dash-seg-toggle {
+          display: inline-flex;
+          padding: 3px;
+          border-radius: 10px;
+          background: #eef3fc;
+          border: 1px solid #cbd9f5;
+          gap: 3px;
+        }
+        .dash-seg-btn {
+          border: none;
+          background: transparent;
+          color: #0f2557;
+          font-size: 11.5px;
+          font-weight: 700;
+          padding: 5px 10px;
+          border-radius: 7px;
+          cursor: pointer;
+          transition: background 0.18s ease, color 0.18s ease;
+        }
+        .dash-seg-btn.active {
+          background: linear-gradient(135deg, #0b1d51 0%, #1b3b82 100%);
+          color: #ffffff;
+          box-shadow: 0 2px 8px rgba(11, 29, 81, 0.3);
+        }
+        .dash-line-draw {
+          stroke-dasharray: 1600;
+          animation: dashLineDraw 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .dash-line-flow {
+          stroke-dasharray: 8 10;
+          animation: dashFlowDash 1.4s linear infinite;
+        }
+        .dash-donut-spin {
+          animation: dashDonutOrbit 26s linear infinite;
+          transform-origin: center center;
+        }
+        .dash-donut-stage:hover .dash-donut-spin {
+          animation-play-state: paused;
+        }
+        .dash-donut-slice {
+          transition: transform 0.2s ease, opacity 0.2s ease;
           transform-origin: 0 0;
           cursor: pointer;
         }
-        .dash-anim-root .dash-donut-slice:hover {
-          transform: scale(1.05);
-          opacity: 0.92;
+        .dash-donut-slice:hover,
+        .dash-donut-slice.is-active {
+          transform: scale(1.055);
         }
-        .dash-anim-root .chart-legend-item {
-          transition: transform 0.18s ease, background-color 0.18s ease;
-          padding: 3px 6px;
-          border-radius: 6px;
+        .dash-legend-pill {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 7px 10px;
+          border-radius: 10px;
+          border: 1px solid #d5e1f7;
+          background: #f8faff;
+          font-size: 12px;
+          cursor: pointer;
+          transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
         }
-        .dash-anim-root .chart-legend-item:hover {
-          transform: translateX(3px);
-          background-color: rgba(59, 130, 246, 0.06);
+        .dash-legend-pill:hover,
+        .dash-legend-pill.is-active {
+          border-color: #1b3b82;
+          background: #eef3fc;
+          transform: translateY(-1px);
         }
+        .dash-running-track {
+          position: relative;
+          height: 9px;
+          border-radius: 999px;
+          background: #e2e8f0;
+          overflow: hidden;
+        }
+        .dash-running-fill {
+          position: relative;
+          height: 100%;
+          border-radius: 999px;
+          overflow: hidden;
+          transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .dash-running-fill::after {
+          content: '';
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 45%;
+          height: 100%;
+          background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.55) 50%, rgba(255,255,255,0) 100%);
+          animation: dashBarShimmer 2s ease-in-out infinite;
+        }
+        .dash-health-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 10px;
+        }
+        .dash-lot-tile {
+          padding: 12px 14px;
+          border-radius: 12px;
+          border: 1px solid #cbd9f5;
+          border-left: 4px solid #0f2557;
+          background: linear-gradient(145deg, #ffffff 0%, #f1f5fc 100%);
+          transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+        }
+        .dash-lot-tile:hover {
+          border-color: #1b3b82;
+          transform: translateY(-2px);
+          box-shadow: 0 8px 18px rgba(11, 29, 81, 0.12);
+        }
+        .dash-watchlist-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 9px 12px;
+          border-radius: 10px;
+          background: #f8faff;
+          border: 1px solid #d5e1f7;
+          font-size: 12px;
+        }
+        /* Dark theme compatibility */
+        body.dark-theme .dash-navy-banner {
+          background: linear-gradient(125deg, #061026 0%, #0b1d51 55%, #162e6e 100%);
+          border-color: rgba(45, 212, 191, 0.25);
+        }
+        body.dark-theme .dash-kpi-card,
+        body.dark-theme .dash-navy-card {
+          background: linear-gradient(180deg, rgba(10, 25, 31, 0.94) 0%, rgba(6, 15, 19, 0.98) 100%);
+          border-color: rgba(45, 212, 191, 0.22);
+          box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+        }
+        body.dark-theme .dash-kpi-label,
+        body.dark-theme .dash-card-subtitle { color: #94a3b8; }
+        body.dark-theme .dash-kpi-value,
+        body.dark-theme .dash-card-title { color: #f8fafc; }
+        body.dark-theme .dash-kpi-footer {
+          color: #5eead4;
+          border-top-color: rgba(45, 212, 191, 0.16);
+        }
+        body.dark-theme .dash-seg-toggle {
+          background: rgba(13, 31, 38, 0.9);
+          border-color: rgba(45, 212, 191, 0.22);
+        }
+        body.dark-theme .dash-seg-btn { color: #94a3b8; }
+        body.dark-theme .dash-seg-btn.active {
+          background: #14b8a6;
+          color: #041a1d;
+        }
+        body.dark-theme .dash-legend-pill,
+        body.dark-theme .dash-lot-tile,
+        body.dark-theme .dash-watchlist-row {
+          background: rgba(11, 29, 36, 0.85);
+          border-color: rgba(45, 212, 191, 0.2);
+        }
+        body.dark-theme .dash-running-track { background: #0d2229; }
+        body.dark-theme .dash-donut-hole { fill: #081419 !important; }
       `}</style>
 
+      {/* Royal Navy & White Executive Header with Quick Actions */}
+      <div className="dash-navy-banner print-hide">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '19px', fontWeight: '800', fontFamily: 'var(--font-family-title)', letterSpacing: '-0.01em' }}>
+              Royal Navy Operations Command
+            </span>
+            <span className="dash-live-badge">
+              <span className="dash-live-dot" />
+              LIVE ANALYTICS
+            </span>
+          </div>
+          <div style={{ fontSize: '12.5px', opacity: 0.85, marginTop: '4px' }}>
+            Real-time BOM pipeline, material movement, and inventory health
+          </div>
+        </div>
 
-      {/* Double Column: Recent Transactions & Analytics */}
+        <div className="dash-quick-actions">
+          <button type="button" className="dash-quick-btn" onClick={() => onNavigate?.('design')}>
+            <Sparkles size={13} />
+            Designs &amp; BOM
+          </button>
+          <button type="button" className="dash-quick-btn" onClick={() => onNavigate?.('material_verification')}>
+            <CheckSquare size={13} />
+            Verify Materials
+          </button>
+          <button type="button" className="dash-quick-btn" onClick={() => onNavigate?.('weight_capture')}>
+            <Scale size={13} />
+            Weight Capture
+          </button>
+          <button type="button" className="dash-quick-btn" onClick={() => onNavigate?.('history')}>
+            <Package size={13} />
+            Issue History
+          </button>
+          <button
+            type="button"
+            className="dash-quick-btn"
+            onClick={handleManualRefresh}
+            title="Refresh live feeds"
+          >
+            <RefreshCw size={13} className={isRefreshing ? 'dash-spin' : ''} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Top 4 KPI Cards (No Total Stock Units card) */}
+      <div className="dash-kpi-grid print-hide">
+        <div className="dash-kpi-card" style={{ '--kpi-accent': '#0f2557' }} onClick={() => onNavigate?.('design')}>
+          <div className="dash-kpi-top">
+            <div>
+              <div className="dash-kpi-label">Active Designs / Lots</div>
+              <div className="dash-kpi-value">{(stats.activeDesigns ?? designs.length).toLocaleString()}</div>
+            </div>
+            <div className="dash-kpi-icon" style={{ background: 'linear-gradient(135deg, #1b3b82 0%, #0b1d51 100%)' }}>
+              <Layers size={20} />
+            </div>
+          </div>
+          <div className="dash-kpi-footer">
+            <span>{designStatusStats.approved} approved • {designStatusStats.draft} draft</span>
+            <ArrowUpRight size={14} />
+          </div>
+        </div>
+
+        <div className="dash-kpi-card" style={{ '--kpi-accent': '#f59e0b' }} onClick={() => onNavigate?.('material_verification')}>
+          <div className="dash-kpi-top">
+            <div>
+              <div className="dash-kpi-label">Pending Verification</div>
+              <div className="dash-kpi-value">{pendingVerificationCount.toLocaleString()}</div>
+            </div>
+            <div className="dash-kpi-icon" style={{ background: 'linear-gradient(135deg, #fbbf24 0%, #d97706 100%)', boxShadow: '0 6px 14px rgba(245, 158, 11, 0.28)' }}>
+              <ShieldCheck size={20} />
+            </div>
+          </div>
+          <div className="dash-kpi-footer" style={{ color: '#b45309' }}>
+            <span>{designStatusStats.verificationPct}% of total designs in review</span>
+            <ArrowUpRight size={14} />
+          </div>
+        </div>
+
+        <div className="dash-kpi-card" style={{ '--kpi-accent': '#10b981' }} onClick={() => onNavigate?.('history')}>
+          <div className="dash-kpi-top">
+            <div>
+              <div className="dash-kpi-label">Today&apos;s Material Issues</div>
+              <div className="dash-kpi-value">{materialIssueAnalytics.todayTotalQty.toLocaleString()}</div>
+            </div>
+            <div className="dash-kpi-icon" style={{ background: 'linear-gradient(135deg, #34d399 0%, #059669 100%)', boxShadow: '0 6px 14px rgba(16, 185, 129, 0.28)' }}>
+              <Package size={20} />
+            </div>
+          </div>
+          <div className="dash-kpi-footer" style={{ color: '#059669' }}>
+            <span>{materialIssueAnalytics.todayItemCount} items across {materialIssueAnalytics.todaySlips} slips</span>
+            <ArrowUpRight size={14} />
+          </div>
+        </div>
+
+        <div
+          className="dash-kpi-card"
+          style={{ '--kpi-accent': lowStockCount > 0 ? '#e11d48' : '#06b6d4' }}
+          onClick={() => onNavigate?.('material_details')}
+        >
+          <div className="dash-kpi-top">
+            <div>
+              <div className="dash-kpi-label">Low Stock Alerts</div>
+              <div
+                className="dash-kpi-value"
+                style={{ color: lowStockCount > 0 ? '#e11d48' : '#059669' }}
+              >
+                {lowStockCount}
+              </div>
+            </div>
+            <div
+              className="dash-kpi-icon"
+              style={{
+                background:
+                  lowStockCount > 0
+                    ? 'linear-gradient(135deg, #fb7185 0%, #e11d48 100%)'
+                    : 'linear-gradient(135deg, #22d3ee 0%, #0284c7 100%)',
+                boxShadow:
+                  lowStockCount > 0
+                    ? '0 6px 14px rgba(244, 63, 94, 0.28)'
+                    : '0 6px 14px rgba(6, 182, 212, 0.28)'
+              }}
+            >
+              {lowStockCount > 0 ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
+            </div>
+          </div>
+          <div className="dash-kpi-footer" style={{ color: lowStockCount > 0 ? '#e11d48' : '#0284c7' }}>
+            <span>{inventoryHealth.healthyPct}% SKUs at healthy levels</span>
+            <ArrowUpRight size={14} />
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Animated Running Graphs Row */}
+      <div className="dash-charts-grid print-hide">
+        {/* Animated Running Area + Line Chart */}
+        <div className="dash-navy-card">
+          <div className="dash-card-header">
+            <div>
+              <h2 className="dash-card-title">
+                <span style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  background: 'linear-gradient(135deg, #1b3b82 0%, #0b1d51 100%)',
+                  color: '#ffffff',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <Activity size={15} />
+                </span>
+                Material Movement &amp; Intake Trend
+              </h2>
+              <div className="dash-card-subtitle">
+                Animated live stream of issued quantities vs. added pieces
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="dash-seg-toggle">
+                <button
+                  type="button"
+                  className={`dash-seg-btn ${trendSeries === 'both' ? 'active' : ''}`}
+                  onClick={() => setTrendSeries('both')}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={`dash-seg-btn ${trendSeries === 'issued' ? 'active' : ''}`}
+                  onClick={() => setTrendSeries('issued')}
+                >
+                  Issued
+                </button>
+                <button
+                  type="button"
+                  className={`dash-seg-btn ${trendSeries === 'added' ? 'active' : ''}`}
+                  onClick={() => setTrendSeries('added')}
+                >
+                  Added
+                </button>
+              </div>
+              <div className="dash-seg-toggle">
+                {[7, 14, 30].map(days => (
+                  <button
+                    key={days}
+                    type="button"
+                    className={`dash-seg-btn ${trendRange === days ? 'active' : ''}`}
+                    onClick={() => setTrendRange(days)}
+                  >
+                    {days}D
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ position: 'relative', width: '100%', overflowX: 'auto' }}>
+            <svg key={`trend-${trendRange}-${trendSeries}`} viewBox={`0 0 ${chartW} ${chartH}`} style={{ width: '100%', height: 'auto', minWidth: '420px', display: 'block' }}>
+              <defs>
+                <linearGradient id="navyIssuedArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0f2557" stopOpacity="0.34" />
+                  <stop offset="65%" stopColor="#1d4ed8" stopOpacity="0.12" />
+                  <stop offset="100%" stopColor="#eef3fc" stopOpacity="0.01" />
+                </linearGradient>
+                <linearGradient id="navyAddedArea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.01" />
+                </linearGradient>
+                <linearGradient id="navyLineStroke" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#0b1d51" />
+                  <stop offset="50%" stopColor="#1d4ed8" />
+                  <stop offset="100%" stopColor="#06b6d4" />
+                </linearGradient>
+              </defs>
+
+              {/* Grid Lines */}
+              {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+                const y = padT + innerH - t * innerH;
+                const val = Math.round(t * maxTrendVal);
+                return (
+                  <g key={i}>
+                    <line
+                      x1={padL}
+                      y1={y}
+                      x2={chartW - padR}
+                      y2={y}
+                      stroke="#d5e1f7"
+                      strokeDasharray={t === 0 ? 'none' : '3 3'}
+                    />
+                    <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="10" fontWeight="600" fill="#64748b">
+                      {val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Issued Series */}
+              {(trendSeries === 'both' || trendSeries === 'issued') && issuedAreaPath && (
+                <>
+                  <path d={issuedAreaPath} fill="url(#navyIssuedArea)" />
+                  <path
+                    className="dash-line-draw"
+                    d={issuedLinePath}
+                    fill="none"
+                    stroke="url(#navyLineStroke)"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    className="dash-line-flow"
+                    d={issuedLinePath}
+                    fill="none"
+                    stroke="#93c5fd"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    opacity="0.75"
+                  />
+                  <circle r="4.5" fill="#0f2557" stroke="#ffffff" strokeWidth="1.5">
+                    <animateMotion dur="3.6s" repeatCount="indefinite" path={issuedLinePath} />
+                  </circle>
+                </>
+              )}
+
+              {/* Added Series */}
+              {(trendSeries === 'both' || trendSeries === 'added') && addedAreaPath && (
+                <>
+                  <path d={addedAreaPath} fill="url(#navyAddedArea)" />
+                  <path
+                    className="dash-line-draw"
+                    d={addedLinePath}
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle r="4" fill="#10b981" stroke="#ffffff" strokeWidth="1.5">
+                    <animateMotion dur="4.2s" repeatCount="indefinite" path={addedLinePath} />
+                  </circle>
+                </>
+              )}
+
+              {/* Hover Guide Line */}
+              {hoveredTrendIdx != null && trendPoints[hoveredTrendIdx] && (
+                <line
+                  x1={trendPoints[hoveredTrendIdx].x}
+                  y1={padT}
+                  x2={trendPoints[hoveredTrendIdx].x}
+                  y2={padT + innerH}
+                  stroke="#0f2557"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
+                />
+              )}
+
+              {/* Data Points & X-Axis Labels */}
+              {trendPoints.map((pt, idx) => {
+                const labelStep = trendRange === 7 ? 1 : trendRange === 14 ? 2 : 5;
+                const showLabel = idx % labelStep === 0 || idx === trendPoints.length - 1;
+                const isHovered = hoveredTrendIdx === idx;
+                return (
+                  <g
+                    key={pt.key}
+                    onMouseEnter={() => setHoveredTrendIdx(idx)}
+                    onMouseLeave={() => setHoveredTrendIdx(null)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <rect
+                      x={pt.x - innerW / trendPoints.length / 2}
+                      y={padT}
+                      width={innerW / trendPoints.length}
+                      height={innerH + 18}
+                      fill="transparent"
+                    />
+                    {(trendSeries === 'both' || trendSeries === 'issued') && (
+                      <circle
+                        cx={pt.x}
+                        cy={pt.yIssued}
+                        r={isHovered ? 5.5 : 3.2}
+                        fill="#0f2557"
+                        stroke="#ffffff"
+                        strokeWidth="1.6"
+                      />
+                    )}
+                    {(trendSeries === 'both' || trendSeries === 'added') && (
+                      <circle
+                        cx={pt.x}
+                        cy={pt.yAdded}
+                        r={isHovered ? 5 : 2.8}
+                        fill="#10b981"
+                        stroke="#ffffff"
+                        strokeWidth="1.6"
+                      />
+                    )}
+                    {showLabel && (
+                      <text
+                        x={pt.x}
+                        y={chartH - 8}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight={isHovered ? '800' : '600'}
+                        fill={isHovered ? '#0b1d51' : '#64748b'}
+                      >
+                        {pt.shortLabel}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+
+            {hoveredTrendIdx != null && trendPoints[hoveredTrendIdx] && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '8px',
+                  right: '12px',
+                  background: 'var(--bg-card, #ffffff)',
+                  border: '1px solid #93b4f0',
+                  borderRadius: '10px',
+                  padding: '8px 12px',
+                  boxShadow: '0 8px 20px rgba(11, 29, 81, 0.16)',
+                  fontSize: '11.5px',
+                  pointerEvents: 'none',
+                  zIndex: 5
+                }}
+              >
+                <div style={{ fontWeight: '800', color: '#0b1d51', marginBottom: '4px' }}>
+                  {trendPoints[hoveredTrendIdx].label}
+                </div>
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <span style={{ color: '#0f2557', fontWeight: '700' }}>
+                    Issued: {trendPoints[hoveredTrendIdx].issued.toLocaleString()}
+                  </span>
+                  <span style={{ color: '#10b981', fontWeight: '700' }}>
+                    Added: {trendPoints[hoveredTrendIdx].added.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Animated Multi-Color Design Distribution + BOM Pipeline */}
+        <div className="dash-navy-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '12px' }}>
+          <div className="dash-card-header" style={{ marginBottom: '4px' }}>
+            <div>
+              <h2 className="dash-card-title">
+                <span style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  background: 'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)',
+                  color: '#ffffff',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <PieChartIcon size={15} />
+                </span>
+                Design Distribution &amp; Pipeline
+              </h2>
+              <div className="dash-card-subtitle">Styles by category &amp; approval stage</div>
+            </div>
+          </div>
+
+          <div className="dash-donut-stage" style={{ position: 'relative', height: '188px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg className="dash-donut-spin" width="178" height="178" viewBox="-1.08 -1.08 2.16 2.16">
+              {donutSlices.map((s, idx) => (
+                <path
+                  key={s.name}
+                  className={`dash-donut-slice ${hoveredSliceIdx === idx ? 'is-active' : ''}`}
+                  d={s.pathData}
+                  fill={s.color}
+                  stroke="#ffffff"
+                  strokeWidth="0.025"
+                  opacity={hoveredSliceIdx == null || hoveredSliceIdx === idx ? 1 : 0.48}
+                  onMouseEnter={() => setHoveredSliceIdx(idx)}
+                  onMouseLeave={() => setHoveredSliceIdx(null)}
+                />
+              ))}
+              <circle className="dash-donut-hole" cx="0" cy="0" r="0.6" fill="#ffffff" />
+            </svg>
+
+            <div
+              style={{
+                position: 'absolute',
+                width: '92px',
+                height: '92px',
+                borderRadius: '999px',
+                background: 'radial-gradient(circle at 35% 30%, #ffffff 0%, #eef3fc 100%)',
+                border: '2px solid #cbd9f5',
+                boxShadow: '0 6px 16px rgba(11, 29, 81, 0.14)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                textAlign: 'center',
+                pointerEvents: 'none'
+              }}
+            >
+              <span style={{ fontSize: '22px', fontWeight: '800', color: '#0b1d51', lineHeight: 1.05, fontFamily: 'var(--font-family-title)' }}>
+                {activeSlice ? `${activeSlice.value}%` : (stats.activeDesigns ?? designs.length)}
+              </span>
+              <span
+                style={{
+                  fontSize: '9.5px',
+                  color: '#0f2557',
+                  fontWeight: '800',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  marginTop: '3px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  maxWidth: '80px'
+                }}
+              >
+                {activeSlice ? activeSlice.name : 'Designs'}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+            {donutSlices.slice(0, 4).map((cat, idx) => (
+              <div
+                key={cat.name}
+                className={`dash-legend-pill ${hoveredSliceIdx === idx ? 'is-active' : ''}`}
+                onMouseEnter={() => setHoveredSliceIdx(idx)}
+                onMouseLeave={() => setHoveredSliceIdx(null)}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                  <span style={{ width: '9px', height: '9px', borderRadius: '999px', backgroundColor: cat.color, boxShadow: `0 0 6px ${cat.color}88`, flexShrink: 0 }} />
+                  <span style={{ fontWeight: '700', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {cat.name}
+                  </span>
+                </span>
+                <span style={{ fontWeight: '800', color: cat.color, flexShrink: 0 }}>{cat.value}%</span>
+              </div>
+            ))}
+          </div>
+
+          {/* BOM Design Pipeline Bar */}
+          <div style={{ paddingTop: '10px', borderTop: '1px solid #eef3fc' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: '700', color: '#0b1d51', marginBottom: '6px' }}>
+              <span>BOM Approval Pipeline</span>
+              <span style={{ color: '#059669' }}>{designStatusStats.approvedPct}% Approved</span>
+            </div>
+            <div style={{ height: '9px', borderRadius: '999px', overflow: 'hidden', display: 'flex', background: '#e2e8f0', gap: '2px' }}>
+              {designStatusStats.approvedPct > 0 && (
+                <div className="dash-running-fill" style={{ width: `${designStatusStats.approvedPct}%`, background: 'linear-gradient(90deg, #10b981, #34d399)' }} title={`Approved: ${designStatusStats.approved}`} />
+              )}
+              {designStatusStats.verificationPct > 0 && (
+                <div className="dash-running-fill" style={{ width: `${designStatusStats.verificationPct}%`, background: 'linear-gradient(90deg, #f59e0b, #fbbf24)' }} title={`In Verification: ${designStatusStats.inVerification}`} />
+              )}
+              {designStatusStats.draftPct > 0 && (
+                <div className="dash-running-fill" style={{ width: `${designStatusStats.draftPct}%`, background: 'linear-gradient(90deg, #0f2557, #3b82f6)' }} title={`Draft / Other: ${designStatusStats.draft}`} />
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Secondary Row: Recent Transactions + Inventory Health & Low Stock Watchlist */}
       <div className="split-view">
         {/* Left Column: Recent Transactions */}
-        <div className="panel transactions-panel" style={{ marginBottom: 0 }}>
-          <div style={{ display: 'block', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px', marginBottom: '24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <h2 className="panel-title" style={{ margin: 0 }}>Recent Transactions</h2>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm print-hide"
-                onClick={handlePrint}
-                style={{ height: '32px', padding: '0 12px', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Printer size={12} />
-                <span>Print</span>
-              </button>
+        <div className="panel transactions-panel" style={{ marginBottom: 0, borderColor: '#d5e1f7' }}>
+          <div style={{ display: 'block', borderBottom: '1px solid #d5e1f7', paddingBottom: '12px', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+              <h2 className="panel-title" style={{ margin: 0, color: '#0b1d51' }}>
+                <Clock size={17} style={{ color: '#0f2557' }} />
+                Recent Transactions
+              </h2>
+              <div style={{ display: 'flex', gap: '6px' }} className="print-hide">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleExportTransactionsCsv}
+                  style={{ height: '32px', padding: '0 11px', display: 'flex', alignItems: 'center', gap: '5px', borderColor: '#cbd9f5', color: '#0f2557' }}
+                >
+                  <Download size={13} />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handlePrint}
+                  style={{ height: '32px', padding: '0 11px', display: 'flex', alignItems: 'center', gap: '5px', borderColor: '#cbd9f5', color: '#0f2557' }}
+                >
+                  <Printer size={13} />
+                  <span>Print</span>
+                </button>
+              </div>
             </div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }} className="print-hide">
               <div style={{ position: 'relative', flex: '1 1 150px', minWidth: '130px' }}>
-                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+                <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#0f2557', display: 'flex', alignItems: 'center' }}>
                   <Search size={13} />
                 </span>
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="Search..."
+                  placeholder="Search ID, item, status..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ paddingLeft: '28px', height: '32px', fontSize: '12px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)', width: '100%' }}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  style={{ paddingLeft: '28px', height: '32px', fontSize: '12px', border: '1px solid #cbd9f5', borderRadius: '8px', width: '100%' }}
                 />
               </div>
               <select value={txTypeFilter} onChange={e => { setTxTypeFilter(e.target.value); setTxPage(5); }} style={selectStyle}>
@@ -565,14 +1496,21 @@ export default function DashboardView({
                 <option value="month">Last 30 Days</option>
               </select>
               <select value={txSort} onChange={e => { setTxSort(e.target.value); setTxPage(5); }} style={selectStyle}>
-                <option value="latest">⬇ Latest First</option>
-                <option value="oldest">⬆ Oldest First</option>
+                <option value="latest">Latest First</option>
+                <option value="oldest">Oldest First</option>
               </select>
               {(searchQuery || txTypeFilter !== 'Product Design' || txStatusFilter !== 'all' || txDateFilter !== 'all' || txSort !== 'latest') && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => { setSearchQuery(''); setTxTypeFilter('Product Design'); setTxStatusFilter('all'); setTxDateFilter('all'); setTxSort('latest'); setTxPage(5); }}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setTxTypeFilter('Product Design');
+                    setTxStatusFilter('all');
+                    setTxDateFilter('all');
+                    setTxSort('latest');
+                    setTxPage(5);
+                  }}
                   style={{ height: '32px', padding: '0 10px', fontSize: '12px' }}
                 >
                   Reset
@@ -602,7 +1540,7 @@ export default function DashboardView({
                 ) : (
                   filteredTransactions.slice(0, txPage).map((t, idx) => (
                     <tr key={`${t.type}-${t.id}-${idx}`}>
-                      <td style={{ fontWeight: 'bold' }}>{t.id}</td>
+                      <td style={{ fontWeight: '700', color: '#0f2557' }}>{t.id}</td>
                       <td>{t.itemName}</td>
                       <td>{t.type === 'Product Design' ? 'BOM / Design' : t.type}</td>
                       <td>{t.date}</td>
@@ -638,199 +1576,208 @@ export default function DashboardView({
           </div>
         </div>
 
-        {/* Right Column: Garment Categories Share (3D Extruded SVG Donut Chart) */}
-        <div className="panel" style={{ marginBottom: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          <div className="panel-header" style={{ marginBottom: '8px' }}>
-            <h2 className="panel-title">
-              <PieChart size={18} style={{ color: '#151b3b' }} />
-              Design Distribution
-            </h2>
+        {/* Right Column: Inventory Health, Low Stock Watchlist & Top Categories */}
+        <div className="dash-navy-card print-hide" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
+          <div>
+            <div className="dash-card-header" style={{ marginBottom: '12px' }}>
+              <div>
+                <h2 className="dash-card-title">
+                  <span style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '8px',
+                    background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                    color: '#ffffff',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}>
+                    <BarChart3 size={15} />
+                  </span>
+                  Inventory Health &amp; Alerts
+                </h2>
+                <div className="dash-card-subtitle">SKU stock status &amp; restock watchlist</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onNavigate?.('material_details')}
+                style={{ height: '30px', fontSize: '11.5px', padding: '0 10px', borderColor: '#cbd9f5', color: '#0f2557' }}
+              >
+                Manage Stock →
+              </button>
+            </div>
+
+            <div style={{ marginBottom: '12px' }}>
+              <div style={{ height: '12px', borderRadius: '999px', overflow: 'hidden', display: 'flex', background: '#e2e8f0', gap: '2px' }}>
+                {inventoryHealth.healthyPct > 0 && (
+                  <div className="dash-running-fill" style={{ width: `${inventoryHealth.healthyPct}%`, background: 'linear-gradient(90deg, #10b981, #34d399)' }} title={`Healthy: ${inventoryHealth.healthy}`} />
+                )}
+                {inventoryHealth.lowPct > 0 && (
+                  <div className="dash-running-fill" style={{ width: `${inventoryHealth.lowPct}%`, background: 'linear-gradient(90deg, #f59e0b, #fbbf24)' }} title={`Low Stock: ${inventoryHealth.low}`} />
+                )}
+                {inventoryHealth.outPct > 0 && (
+                  <div className="dash-running-fill" style={{ width: `${inventoryHealth.outPct}%`, background: 'linear-gradient(90deg, #f43f5e, #fb7185)' }} title={`Out of Stock: ${inventoryHealth.outOfStock}`} />
+                )}
+              </div>
+            </div>
+
+            <div className="dash-health-grid">
+              <div style={{ padding: '10px', borderRadius: '10px', background: 'linear-gradient(145deg, #ecfdf5 0%, #ffffff 100%)', border: '1px solid #a7f3d0' }}>
+                <div style={{ fontSize: '11px', color: '#059669', fontWeight: '700' }}>Healthy</div>
+                <div style={{ fontSize: '19px', fontWeight: '800', color: '#064e3b' }}>{inventoryHealth.healthy}</div>
+                <div style={{ fontSize: '11px', color: '#047857' }}>{inventoryHealth.healthyPct}% SKUs</div>
+              </div>
+              <div style={{ padding: '10px', borderRadius: '10px', background: 'linear-gradient(145deg, #fffbeb 0%, #ffffff 100%)', border: '1px solid #fde68a' }}>
+                <div style={{ fontSize: '11px', color: '#d97706', fontWeight: '700' }}>Low Stock</div>
+                <div style={{ fontSize: '19px', fontWeight: '800', color: '#78350f' }}>{inventoryHealth.low}</div>
+                <div style={{ fontSize: '11px', color: '#b45309' }}>{inventoryHealth.lowPct}% SKUs</div>
+              </div>
+              <div style={{ padding: '10px', borderRadius: '10px', background: 'linear-gradient(145deg, #fff1f2 0%, #ffffff 100%)', border: '1px solid #fecdd3' }}>
+                <div style={{ fontSize: '11px', color: '#e11d48', fontWeight: '700' }}>Out of Stock</div>
+                <div style={{ fontSize: '19px', fontWeight: '800', color: '#881337' }}>{inventoryHealth.outOfStock}</div>
+                <div style={{ fontSize: '11px', color: '#be123c' }}>{inventoryHealth.outPct}% SKUs</div>
+              </div>
+            </div>
           </div>
 
-          {(() => {
-            const slices = categories.map((cat) => {
-              const percent = cat.value / 100;
-              const [startX, startY] = getCoordinatesForPercent(cumulativePercent);
-              cumulativePercent += percent;
-              const [endX, endY] = getCoordinatesForPercent(cumulativePercent);
-              const largeArcFlag = percent > 0.5 ? 1 : 0;
-              const pathData = [
-                `M ${startX} ${startY}`,
-                `A 1 1 0 ${largeArcFlag} 1 ${endX} ${endY}`,
-                `L 0 0`,
-                `Z`
-              ].join(' ');
-              return { ...cat, pathData };
-            });
-
-            return (
-              <div className="dash-3d-donut-stage" style={{ position: 'relative', height: '225px', display: 'flex', alignItems: 'center', justifyContent: 'center', perspective: '520px' }}>
-                {/* 3D Extruded Depth Rim (Bottom Layer) */}
-                <svg
-                  className="dash-3d-donut-rim"
-                  width="210"
-                  height="210"
-                  viewBox="-1.04 -1.04 2.08 2.08"
-                  style={{
-                    position: 'absolute',
-                    filter: 'brightness(0.58) drop-shadow(0 12px 14px rgba(21, 27, 59, 0.28))',
-                    pointerEvents: 'none'
-                  }}
-                >
-                  {slices.map((s, idx) => (
-                    <path key={`rim-${idx}`} d={s.pathData} fill={s.color} stroke="#151b3b" strokeWidth="0.015" />
-                  ))}
-                  <circle cx="0" cy="0" r="0.58" fill="#cbd5e1" />
-                </svg>
-
-                {/* 3D Top Glossy Donut Layer */}
-                <svg
-                  className="dash-3d-donut-top"
-                  width="210"
-                  height="210"
-                  viewBox="-1.04 -1.04 2.08 2.08"
-                  style={{
-                    position: 'relative',
-                    filter: 'drop-shadow(0 4px 8px rgba(21, 27, 59, 0.14))'
-                  }}
-                >
-                  <defs>
-                    <radialGradient id="dash3dGloss" cx="35%" cy="30%" r="70%">
-                      <stop offset="0%" stopColor="rgba(255,255,255,0.42)" />
-                      <stop offset="55%" stopColor="rgba(255,255,255,0.05)" />
-                      <stop offset="100%" stopColor="rgba(15,23,42,0.18)" />
-                    </radialGradient>
-                  </defs>
-                  {slices.map((s, idx) => (
-                    <path
-                      key={idx}
-                      className="dash-donut-slice"
-                      d={s.pathData}
-                      fill={s.color}
-                      stroke="#ffffff"
-                      strokeWidth="0.02"
-                    />
-                  ))}
-                  <circle cx="0" cy="0" r="1" fill="url(#dash3dGloss)" style={{ pointerEvents: 'none' }} />
-                  <circle className="dash-3d-donut-cutout" cx="0" cy="0" r="0.58" fill="#ffffff" />
-                </svg>
-
-                {/* Floating 3D Center Badge */}
-                <div className="dash-3d-donut-hub" style={{
-                  position: 'absolute',
-                  width: '96px',
-                  height: '96px',
-                  borderRadius: '999px',
-                  background: 'radial-gradient(circle at 35% 30%, #ffffff 0%, #eef6ff 100%)',
-                  border: '2px solid #BDDDFC',
-                  boxShadow: '0 8px 18px rgba(21, 27, 59, 0.15), inset 0 2px 3px #ffffff',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  pointerEvents: 'none'
-                }}>
-                  <span style={{ fontSize: '24px', fontWeight: '900', color: '#151b3b', lineHeight: 1.05, fontFamily: 'var(--font-family-title)' }}>
-                    {stats.activeDesigns}
-                  </span>
-                  <span style={{ fontSize: '10px', color: '#475569', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '2px' }}>
-                    Designs
-                  </span>
-                </div>
+          {/* Low Stock Watchlist */}
+          {inventoryHealth.criticalItems.length > 0 && (
+            <div>
+              <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#0b1d51', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <AlertTriangle size={14} style={{ color: '#e11d48' }} />
+                Restock Watchlist
               </div>
-            );
-          })()}
-
-          <div className="chart-legend" style={{ marginTop: '10px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              {categories.map((cat, idx) => (
-                <div key={idx} className="dash-3d-legend-item">
-                  <div style={{ width: '10px', height: '10px', borderRadius: '999px', backgroundColor: cat.color, boxShadow: `0 0 0 2px #fff, 0 2px 5px ${cat.color}66`, flexShrink: 0 }} />
-                  <span style={{ fontWeight: '700', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cat.name} ({cat.value}%)</span>
-                </div>
-              ))}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                {inventoryHealth.criticalItems.map((m, idx) => (
+                  <div key={m.id || idx} className="dash-watchlist-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: '700', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {m.name}
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        {m.category || 'Material'} • Min: {m.threshold}
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontWeight: '800',
+                        fontSize: '11px',
+                        background: m.severity === 'out' ? '#fff1f2' : '#fffbeb',
+                        color: m.severity === 'out' ? '#e11d48' : '#d97706',
+                        border: `1px solid ${m.severity === 'out' ? '#fecdd3' : '#fde68a'}`
+                      }}
+                    >
+                      {m.stock <= 0 ? 'Out of Stock' : `${m.stock} left`}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
+
+          {/* Top Material Categories */}
+          <div>
+            <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#0b1d51', marginBottom: '10px' }}>
+              Top Material Categories by Stock
+            </div>
+            {inventoryHealth.topStockCategories.length === 0 ? (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No material stock data available.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {inventoryHealth.topStockCategories.map((cat, idx) => {
+                  const maxCatQty = inventoryHealth.topStockCategories[0]?.qty || 1;
+                  const pct = Math.max(8, Math.round((cat.qty / maxCatQty) * 100));
+                  const barGradients = [
+                    'linear-gradient(90deg, #0b1d51 0%, #2563eb 100%)',
+                    'linear-gradient(90deg, #059669 0%, #34d399 100%)',
+                    'linear-gradient(90deg, #7c3aed 0%, #a78bfa 100%)',
+                    'linear-gradient(90deg, #d97706 0%, #fbbf24 100%)'
+                  ];
+                  return (
+                    <div key={cat.name} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                        <span style={{ fontWeight: '700', color: 'var(--text-main)' }}>{cat.name}</span>
+                        <span style={{ fontWeight: '800', color: '#0f2557' }}>{cat.qty.toLocaleString()}</span>
+                      </div>
+                      <div className="dash-running-track">
+                        <div className="dash-running-fill" style={{ width: `${pct}%`, background: barGradients[idx % barGradients.length] }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Material Issue Overview: Today's Issues & Top Issued Items / Lots */}
-      <div className="panel" style={{ marginTop: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '14px', marginBottom: '18px' }}>
+      {/* Material Issue Live Overview */}
+      <div className="panel print-hide" style={{ marginBottom: 0, borderColor: '#d5e1f7' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #d5e1f7', paddingBottom: '14px', marginBottom: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{
-              width: '36px',
-              height: '36px',
+              width: '38px',
+              height: '38px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, #BDDDFC 0%, #88BDF2 100%)',
+              background: 'linear-gradient(135deg, #1b3b82 0%, #0b1d51 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#0f2942',
-              border: '1px solid #88BDF2'
+              color: '#ffffff',
+              boxShadow: '0 4px 12px rgba(11, 29, 81, 0.25)'
             }}>
               <Package size={18} />
             </div>
             <div>
-              <h2 className="panel-title" style={{ margin: 0 }}>Material Issue Live Overview</h2>
+              <h2 className="panel-title" style={{ margin: 0, color: '#0b1d51' }}>Material Issue Live Overview</h2>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 Today&apos;s issued items, top moving materials, and top lots by issue volume
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ padding: '5px 11px', borderRadius: '999px', backgroundColor: '#eef6ff', border: '1px solid #88BDF2', color: '#0f2942', fontSize: '12px', fontWeight: '800' }}>
+            <span style={{ padding: '5px 11px', borderRadius: '999px', backgroundColor: '#eef3fc', border: '1px solid #cbd9f5', color: '#0f2557', fontSize: '12px', fontWeight: '700' }}>
               Today: {materialIssueAnalytics.todayItemCount} Items ({materialIssueAnalytics.todaySlips} Slips)
             </span>
-            <span style={{ padding: '5px 11px', borderRadius: '999px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: '12px', fontWeight: '800' }}>
+            <span style={{ padding: '5px 11px', borderRadius: '999px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', color: '#059669', fontSize: '12px', fontWeight: '700' }}>
               Today Qty: {materialIssueAnalytics.todayTotalQty.toLocaleString()} Pcs
             </span>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => onNavigate('history')}
-              style={{ height: '30px', fontSize: '12px', padding: '0 12px' }}
+              onClick={() => onNavigate?.('history')}
+              style={{ height: '30px', fontSize: '12px', padding: '0 12px', borderColor: '#cbd9f5', color: '#0f2557' }}
             >
               View All Issues →
             </button>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '18px', alignItems: 'start' }}>
-          {/* Left: Today's Issued Items (or Recent Issues toggle) */}
-          <div className="dash-3d-panel">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '18px', alignItems: 'start' }}>
+          {/* Left: Today's / Recent Material Issues */}
+          <div className="dash-navy-card" style={{ padding: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
-              <div style={{ fontSize: '13.5px', fontWeight: '800', color: 'var(--text-main)' }}>
-                {issueViewTab === 'today' ? `Today's Material Issues (${materialIssueAnalytics.todayItemCount})` : `Latest Material Issues (${materialIssueAnalytics.recentItems.length})`}
+              <div style={{ fontSize: '14px', fontWeight: '800', color: '#0b1d51' }}>
+                {issueViewTab === 'today'
+                  ? `Today's Material Issues (${materialIssueAnalytics.todayItemCount})`
+                  : `Latest Material Issues (${materialIssueAnalytics.recentItems.length})`}
               </div>
-              <div style={{ display: 'inline-flex', borderRadius: '8px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+              <div className="dash-seg-toggle">
                 <button
                   type="button"
+                  className={`dash-seg-btn ${issueViewTab === 'today' ? 'active' : ''}`}
                   onClick={() => { setIssueViewTab('today'); setIssuePage(5); }}
-                  style={{
-                    padding: '4px 10px',
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    border: 'none',
-                    cursor: 'pointer',
-                    backgroundColor: issueViewTab === 'today' ? '#151b3b' : 'transparent',
-                    color: issueViewTab === 'today' ? '#ffffff' : 'var(--text-muted)'
-                  }}
                 >
                   Today ({materialIssueAnalytics.todayItemCount})
                 </button>
                 <button
                   type="button"
+                  className={`dash-seg-btn ${issueViewTab === 'recent' ? 'active' : ''}`}
                   onClick={() => { setIssueViewTab('recent'); setIssuePage(5); }}
-                  style={{
-                    padding: '4px 10px',
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    border: 'none',
-                    cursor: 'pointer',
-                    backgroundColor: issueViewTab === 'recent' ? '#151b3b' : 'transparent',
-                    color: issueViewTab === 'recent' ? '#ffffff' : 'var(--text-muted)'
-                  }}
                 >
                   Recent
                 </button>
@@ -838,9 +1785,8 @@ export default function DashboardView({
             </div>
 
             {(() => {
-              const fullList = issueViewTab === 'today'
-                ? materialIssueAnalytics.todayItems
-                : materialIssueAnalytics.recentItems;
+              const fullList =
+                issueViewTab === 'today' ? materialIssueAnalytics.todayItems : materialIssueAnalytics.recentItems;
               const displayList = fullList.slice(0, issuePage);
 
               if (fullList.length === 0) {
@@ -878,7 +1824,7 @@ export default function DashboardView({
                                 )}
                               </td>
                               <td style={{ whiteSpace: 'nowrap' }}>
-                                <span style={{ padding: '2px 8px', borderRadius: '999px', backgroundColor: '#eef6ff', border: '1px solid #BDDDFC', color: '#0f2942', fontSize: '11px', fontWeight: '700' }}>
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', backgroundColor: '#eef3fc', border: '1px solid #cbd9f5', color: '#0f2557', fontSize: '11px', fontWeight: '700' }}>
                                   {row.category}
                                 </span>
                               </td>
@@ -888,7 +1834,7 @@ export default function DashboardView({
                                     {row.lotId}
                                   </span>
                                 ) : (
-                                  <span style={{ color: '#1d4ed8' }}>#{row.lotId}</span>
+                                  <span style={{ color: '#0f2557' }}>#{row.lotId}</span>
                                 )}
                               </td>
                               <td style={{ fontSize: '11.5px' }}>
@@ -897,7 +1843,7 @@ export default function DashboardView({
                                   <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{row.dept}</div>
                                 )}
                               </td>
-                              <td style={{ textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap', color: '#047857' }}>
+                              <td style={{ textAlign: 'right', fontWeight: '800', whiteSpace: 'nowrap', color: '#059669' }}>
                                 {row.qty.toLocaleString()} {row.unit}
                               </td>
                             </tr>
@@ -938,115 +1884,65 @@ export default function DashboardView({
             })()}
           </div>
 
-          {/* Right: Top Issued Items & Top Lots */}
+          {/* Right: Animated Running Top Issued Items & Top Lots */}
           <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <style>{`
-              .dash-3d-panel {
-                border: 1.5px solid #BDDDFC;
-                border-bottom: 3.5px solid #88BDF2;
-                border-radius: 14px;
-                padding: 16px;
-                background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
-                box-shadow: 0 10px 24px rgba(15, 41, 66, 0.08), inset 0 1px 0 #ffffff;
-                overflow: hidden;
-              }
-              .dash-3d-lot-tile {
-                min-width: 0;
-                padding: 11px 13px;
-                border-radius: 12px;
-                border: 1px solid #88BDF2;
-                border-bottom: 3px solid #60a5fa;
-                background: linear-gradient(145deg, #ffffff 0%, #eef6ff 100%);
-                box-shadow: 0 6px 14px rgba(15, 41, 66, 0.07), inset 0 1px 0 #ffffff;
-                transition: transform 0.18s ease, box-shadow 0.18s ease;
-              }
-              .dash-3d-lot-tile:hover {
-                transform: translateY(-2px);
-                box-shadow: 0 10px 20px rgba(37, 99, 235, 0.14), inset 0 1px 0 #ffffff;
-              }
-            `}</style>
-            {/* Top Issued Items */}
-            <div className="dash-3d-panel">
+            <div className="dash-navy-card" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: '800', color: 'var(--text-main, #0f2942)' }}>
-                  <span style={{
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '8px',
-                    background: 'linear-gradient(145deg, #dbeafe 0%, #93c5fd 100%)',
-                    boxShadow: '0 2px 6px rgba(37, 99, 235, 0.22), inset 0 1px 0 #ffffff',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    <TrendingUp size={14} color="#1d4ed8" />
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: '800', color: '#0b1d51' }}>
+                  <TrendingUp size={16} style={{ color: '#0f2557' }} />
                   <span>Top Issued Items</span>
                 </div>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted, #475569)' }}>Top {materialIssueAnalytics.topItems.length}</span>
+                <span style={{ fontSize: '11px', fontWeight: '700', color: '#0f2557' }}>
+                  Top {materialIssueAnalytics.topItems.length}
+                </span>
               </div>
               {materialIssueAnalytics.topItems.length === 0 ? (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '10px 0' }}>No issue data available yet.</div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
                   {materialIssueAnalytics.topItems.map((item, idx) => {
                     const maxQty = materialIssueAnalytics.topItems[0]?.totalQty || 1;
                     const pct = Math.max(10, Math.round((item.totalQty / maxQty) * 100));
-                    const barPalette = [
-                      { grad: 'linear-gradient(180deg, #60a5fa 0%, #2563eb 58%, #1d4ed8 100%)', glow: 'rgba(37, 99, 235, 0.35)', pillBg: '#eff6ff', pillBorder: '#93c5fd', pillText: '#1d4ed8' },
-                      { grad: 'linear-gradient(180deg, #34d399 0%, #10b981 58%, #059669 100%)', glow: 'rgba(16, 185, 129, 0.35)', pillBg: '#ecfdf5', pillBorder: '#6ee7b7', pillText: '#047857' },
-                      { grad: 'linear-gradient(180deg, #a78bfa 0%, #8b5cf6 58%, #6d28d9 100%)', glow: 'rgba(139, 92, 246, 0.35)', pillBg: '#f5f3ff', pillBorder: '#c4b5fd', pillText: '#6d28d9' },
-                      { grad: 'linear-gradient(180deg, #fbbf24 0%, #f59e0b 58%, #d97706 100%)', glow: 'rgba(245, 158, 11, 0.35)', pillBg: '#fffbeb', pillBorder: '#fcd34d', pillText: '#b45309' },
-                      { grad: 'linear-gradient(180deg, #22d3ee 0%, #06b6d4 58%, #0e7490 100%)', glow: 'rgba(6, 182, 212, 0.35)', pillBg: '#ecfeff', pillBorder: '#67e8f9', pillText: '#0e7490' },
-                      { grad: 'linear-gradient(180deg, #fb7185 0%, #f43f5e 58%, #be123c 100%)', glow: 'rgba(244, 63, 94, 0.35)', pillBg: '#fff1f2', pillBorder: '#fda4af', pillText: '#be123c' }
+                    const barGradients = [
+                      'linear-gradient(90deg, #0b1d51 0%, #2563eb 100%)',
+                      'linear-gradient(90deg, #059669 0%, #34d399 100%)',
+                      'linear-gradient(90deg, #7c3aed 0%, #a78bfa 100%)',
+                      'linear-gradient(90deg, #d97706 0%, #fbbf24 100%)',
+                      'linear-gradient(90deg, #0891b2 0%, #22d3ee 100%)',
+                      'linear-gradient(90deg, #e11d48 0%, #fb7185 100%)'
                     ];
-                    const pal = barPalette[idx % barPalette.length];
+                    const solidColors = ['#0f2557', '#10b981', '#8b5cf6', '#f59e0b', '#06b6d4', '#f43f5e'];
+                    const grad = barGradients[idx % barGradients.length];
+                    const badgeColor = solidColors[idx % solidColors.length];
                     return (
                       <div key={`${item.code}-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', gap: '10px', minWidth: 0 }}>
-                          <span style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
+                          <span style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: '7px', overflow: 'hidden' }}>
                             <span style={{
                               flexShrink: 0,
-                              width: '19px',
-                              height: '19px',
+                              width: '20px',
+                              height: '20px',
                               borderRadius: '6px',
-                              background: pal.grad,
+                              background: badgeColor,
                               color: '#ffffff',
                               fontSize: '10px',
                               fontWeight: '800',
                               display: 'inline-flex',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              boxShadow: `0 2px 6px ${pal.glow}, inset 0 1px 0 rgba(255,255,255,0.4)`
+                              justifyContent: 'center'
                             }}>
                               {idx + 1}
                             </span>
-                            <span style={{ fontWeight: '700', color: 'var(--text-main, #151b3b)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span style={{ fontWeight: '700', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {item.name}
                             </span>
-                            <span style={{ flexShrink: 0, fontSize: '10px', padding: '1px 7px', borderRadius: '999px', backgroundColor: pal.pillBg, border: `1px solid ${pal.pillBorder}`, color: pal.pillText, fontWeight: '700', whiteSpace: 'nowrap' }}>
-                              {item.category}
-                            </span>
                           </span>
-                          <span style={{ flexShrink: 0, fontWeight: '800', color: 'var(--text-main, #151b3b)', whiteSpace: 'nowrap', fontSize: '11.5px' }}>
+                          <span style={{ flexShrink: 0, fontWeight: '800', color: badgeColor, whiteSpace: 'nowrap', fontSize: '11.5px' }}>
                             {item.totalQty.toLocaleString()} {String(item.unit || 'PCS').toUpperCase()} • {item.issueCount}x
                           </span>
                         </div>
-                        <div className="dash-3d-track" style={{
-                          height: '9px',
-                          borderRadius: '999px',
-                          backgroundColor: '#e2e8f0',
-                          boxShadow: 'inset 0 2px 4px rgba(15, 41, 66, 0.12)',
-                          overflow: 'hidden'
-                        }}>
-                          <div style={{
-                            width: `${pct}%`,
-                            height: '100%',
-                            borderRadius: '999px',
-                            background: pal.grad,
-                            boxShadow: `0 2px 7px ${pal.glow}, inset 0 1px 1px rgba(255, 255, 255, 0.45)`,
-                            transition: 'width 0.4s ease'
-                          }} />
+                        <div className="dash-running-track">
+                          <div className="dash-running-fill" style={{ width: `${pct}%`, background: grad }} />
                         </div>
                       </div>
                     );
@@ -1055,34 +1951,24 @@ export default function DashboardView({
               )}
             </div>
 
-            {/* Top Lots by Issue */}
-            <div className="dash-3d-panel">
+            <div className="dash-navy-card" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: '800', color: 'var(--text-main, #0f2942)' }}>
-                  <span style={{
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '8px',
-                    background: 'linear-gradient(145deg, #d1fae5 0%, #6ee7b7 100%)',
-                    boxShadow: '0 2px 6px rgba(5, 150, 105, 0.22), inset 0 1px 0 #ffffff',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    <Award size={14} color="#047857" />
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: '800', color: '#0b1d51' }}>
+                  <Award size={16} style={{ color: '#10b981' }} />
                   <span>Top Lots by Material Issue</span>
                 </div>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted, #475569)' }}>Top {materialIssueAnalytics.topLots.length}</span>
+                <span style={{ fontSize: '11px', fontWeight: '700', color: '#0f2557' }}>
+                  Top {materialIssueAnalytics.topLots.length}
+                </span>
               </div>
               {materialIssueAnalytics.topLots.length === 0 ? (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '10px 0' }}>No lot issue data available yet.</div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
                   {materialIssueAnalytics.topLots.map((lot, idx) => (
-                    <div key={lot.lotId} className="dash-3d-lot-tile">
+                    <div key={lot.lotId} className="dash-lot-tile">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '12.5px', fontWeight: '800', color: 'var(--text-main, #0f2942)', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '12.5px', fontWeight: '800', color: '#0b1d51', whiteSpace: 'nowrap' }}>
                           #{idx + 1} Lot #{lot.lotId}
                         </span>
                         <span style={{
@@ -1090,7 +1976,7 @@ export default function DashboardView({
                           borderRadius: '999px',
                           backgroundColor: '#ecfdf5',
                           border: '1px solid #a7f3d0',
-                          color: '#047857',
+                          color: '#059669',
                           fontSize: '11px',
                           fontWeight: '800',
                           whiteSpace: 'nowrap'
@@ -1098,7 +1984,7 @@ export default function DashboardView({
                           {lot.totalQty.toLocaleString()} pcs
                         </span>
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted, #475569)', marginTop: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {lot.style ? `${lot.style} • ` : ''}{lot.itemCount} item(s) issued
                       </div>
                     </div>
@@ -1110,21 +1996,21 @@ export default function DashboardView({
         </div>
       </div>
 
-      {/* Weight Capture Transactions Section */}
-      <div className="panel" style={{ marginTop: '24px' }}>
-        <div style={{ display: 'block', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px', marginBottom: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <h2 className="panel-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Scale size={18} style={{ color: 'var(--accent-color)' }} />
+      {/* Material Add Transactions Section */}
+      <div className="panel print-hide" style={{ marginBottom: 0, borderColor: '#d5e1f7' }}>
+        <div style={{ display: 'block', borderBottom: '1px solid #d5e1f7', paddingBottom: '12px', marginBottom: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <h2 className="panel-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0b1d51' }}>
+              <Scale size={18} style={{ color: '#0f2557' }} />
               Material Add Transactions
-              <span style={{ fontSize: '11px', fontWeight: '600', background: 'var(--accent-light)', color: 'var(--accent-color)', borderRadius: '12px', padding: '2px 10px', marginLeft: '4px' }}>
+              <span style={{ fontSize: '11px', fontWeight: '700', background: '#eef3fc', color: '#0f2557', border: '1px solid #cbd9f5', borderRadius: '12px', padding: '2px 10px', marginLeft: '4px' }}>
                 {filteredWcTransactions.length} / {weightTransactions.length} entries
               </span>
             </h2>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <div style={{ position: 'relative', flex: '1 1 160px', minWidth: '140px' }}>
-              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#0f2557', display: 'flex', alignItems: 'center' }}>
                 <Search size={13} />
               </span>
               <input
@@ -1132,8 +2018,8 @@ export default function DashboardView({
                 className="form-input"
                 placeholder="Search material, lot, location..."
                 value={wcSearchQuery}
-                onChange={(e) => setWcSearchQuery(e.target.value)}
-                style={{ paddingLeft: '28px', height: '32px', fontSize: '12px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)', width: '100%' }}
+                onChange={e => setWcSearchQuery(e.target.value)}
+                style={{ paddingLeft: '28px', height: '32px', fontSize: '12px', border: '1px solid #cbd9f5', borderRadius: '8px', width: '100%' }}
               />
             </div>
             <select value={wcStatusFilter} onChange={e => setWcStatusFilter(e.target.value)} style={selectStyle}>
@@ -1147,13 +2033,20 @@ export default function DashboardView({
               <option value="month">Last 30 Days</option>
             </select>
             <select value={wcSort} onChange={e => { setWcSort(e.target.value); setWcPage(10); }} style={selectStyle}>
-              <option value="latest">⬇ Latest First</option>
-              <option value="oldest">⬆ Oldest First</option>
+              <option value="latest">Latest First</option>
+              <option value="oldest">Oldest First</option>
             </select>
             {(wcSearchQuery || wcStatusFilter !== 'all' || wcDateFilter !== 'all' || wcSort !== 'latest') && (
               <button
+                type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => { setWcSearchQuery(''); setWcStatusFilter('all'); setWcDateFilter('all'); setWcSort('latest'); setWcPage(10); }}
+                onClick={() => {
+                  setWcSearchQuery('');
+                  setWcStatusFilter('all');
+                  setWcDateFilter('all');
+                  setWcSort('latest');
+                  setWcPage(10);
+                }}
                 style={{ height: '32px', padding: '0 10px', fontSize: '12px' }}
               >
                 Reset
@@ -1187,7 +2080,7 @@ export default function DashboardView({
               ) : (
                 filteredWcTransactions.slice(0, wcPage).map((w, idx) => (
                   <tr key={w.id || idx}>
-                    <td style={{ fontWeight: 'bold', color: 'var(--accent-color)' }}>{w.id}</td>
+                    <td style={{ fontWeight: 'bold', color: '#0f2557' }}>{w.id}</td>
                     <td>
                       <div style={{ fontWeight: '600', fontSize: '13px' }}>{w.materialName}</div>
                       <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{w.itemCode || w.materialCode}</div>
@@ -1199,9 +2092,19 @@ export default function DashboardView({
                       <span style={{ fontWeight: '700' }}>{w.pieces ?? '—'}</span>
                       <span style={{ color: 'var(--text-muted)', fontSize: '11px', marginLeft: '4px' }}>/ {w.packets ?? '—'} pkt</span>
                     </td>
-                    <td style={{ fontWeight: '700', color: '#10b981' }}>{w.netWeightKg != null ? `${Number(w.netWeightKg).toFixed(2)} kg` : '—'}</td>
+                    <td style={{ fontWeight: '700', color: '#10b981' }}>
+                      {w.netWeightKg != null ? `${Number(w.netWeightKg).toFixed(2)} kg` : '—'}
+                    </td>
                     <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {w.capturedAt ? new Date(w.capturedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}
+                      {w.capturedAt
+                        ? new Date(w.capturedAt).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        : '—'}
                     </td>
                     <td>
                       <span className={`status-badge ${(w.status || 'captured').toLowerCase().replace(/\s+/g, '-')}`}>

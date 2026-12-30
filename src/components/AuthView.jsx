@@ -38,6 +38,13 @@ export default function AuthView({ onLoginSuccess, sessionExpiredMessage }) {
     return '';
   });
 
+  // Pre-warm backend on mount (prevents Railway/Render cold-start failure on first login)
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${getBackendUrl()}/api/ping`, { method: 'GET', signal: controller.signal }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   // Auto-dismiss toast after 15 seconds
   useEffect(() => {
     if (toast) {
@@ -69,8 +76,34 @@ export default function AuthView({ onLoginSuccess, sessionExpiredMessage }) {
       return;
     }
 
+    const fetchWithWakeupRetry = async (url, options, maxAttempts = 3) => {
+      let lastErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 15000);
+          const res = await fetch(url, { ...options, signal: controller.signal });
+          clearTimeout(timeoutId);
+
+          if ([502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+            setError(`Server is waking up (attempt ${attempt}/${maxAttempts}), retrying...`);
+            await new Promise(r => setTimeout(r, 1500 * attempt));
+            continue;
+          }
+          return res;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts) {
+            setError(`Connecting to server (attempt ${attempt}/${maxAttempts}), retrying...`);
+            await new Promise(r => setTimeout(r, 1500 * attempt));
+          }
+        }
+      }
+      throw lastErr || new Error('Network error');
+    };
+
     try {
-      const response = await fetch(`${API_BASE_URL}/login`, {
+      const response = await fetchWithWakeupRetry(`${API_BASE_URL}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPassword })
@@ -84,6 +117,7 @@ export default function AuthView({ onLoginSuccess, sessionExpiredMessage }) {
         return;
       }
 
+      setError('');
       setSuccess('Login successful! Secure 12-hour session established...');
       setAuthSession(data.token, data.expiresAt);
 
@@ -92,7 +126,7 @@ export default function AuthView({ onLoginSuccess, sessionExpiredMessage }) {
       }, 700);
     } catch (err) {
       console.error('Login error:', err);
-      setError('Cannot connect to the backend server. Please verify it is running.');
+      setError(`Cannot connect to backend (${getBackendUrl()}). Please verify the Railway server is running.`);
       setLoading(false);
     }
   };

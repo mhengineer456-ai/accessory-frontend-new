@@ -2810,7 +2810,7 @@ export default function App() {
             style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: isSidebarCollapsed ? 'pointer' : 'default', overflow: 'hidden' }}
             title={isSidebarCollapsed ? "Click to expand sidebar" : "MH STORE"}
           >
-            <Layers3 size={28} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
+            <Layers3 size={28} style={{ color: '#93c5fd', flexShrink: 0 }} />
             <span className="sidebar-logo-text">MH STORE</span>
           </div>
           <div className="sidebar-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -3459,7 +3459,7 @@ export default function App() {
         <div className="sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <button
             className="theme-toggle"
-            style={{ width: '100%', borderRadius: 'var(--border-radius-md)', display: 'flex', gap: '8px', color: 'var(--sidebar-text, #334155)', backgroundColor: 'var(--bg-primary, #f0f7ff)', border: '1px solid var(--border-color, #dbeafe)' }}
+            style={{ width: '100%', borderRadius: 'var(--border-radius-md)', display: 'flex', gap: '8px', color: '#e2e8f0', backgroundColor: 'rgba(255, 255, 255, 0.1)', border: '1px solid rgba(255, 255, 255, 0.18)' }}
             onClick={() => setIsDarkTheme(!isDarkTheme)}
             title={isDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
           >
@@ -3551,9 +3551,9 @@ export default function App() {
                 gap: '8px',
                 padding: '6px 12px',
                 borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-secondary)',
-                color: 'var(--text-main)',
+                border: '1px solid rgba(255, 255, 255, 0.24)',
+                background: 'rgba(255, 255, 255, 0.12)',
+                color: '#ffffff',
                 fontSize: '12.5px',
                 cursor: 'pointer',
                 fontWeight: '600',
@@ -3561,15 +3561,15 @@ export default function App() {
               }}
               title="Search 10,000+ accessories with In-Memory DSA Index (Ctrl+K)"
             >
-              <Search size={14} color="#6366f1" />
+              <Search size={14} color="#bfdbfe" />
               <span className="search-label-desktop">Fast Search</span>
               <kbd style={{
                 fontSize: '10px',
                 padding: '2px 5px',
                 borderRadius: '4px',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-muted)',
+                background: 'rgba(255, 255, 255, 0.16)',
+                border: '1px solid rgba(255, 255, 255, 0.26)',
+                color: '#ffffff',
                 fontWeight: '700'
               }}>Ctrl K</kbd>
             </button>
@@ -3589,9 +3589,9 @@ export default function App() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   position: 'relative',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-main)',
+                  border: '1px solid rgba(255, 255, 255, 0.24)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                  color: '#ffffff',
                   cursor: 'pointer'
                 }}
                 title="Notifications"
