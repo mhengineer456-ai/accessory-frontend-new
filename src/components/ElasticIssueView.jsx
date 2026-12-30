@@ -1705,7 +1705,7 @@ export default function ElasticIssueView({
     }
   }, [otherItems, materialMode]);
 
-  // ── Other Accessories: Block if already full lot issued or exceeds Cutting Qty + 1% variance ──
+  // ── Other Accessories: Block ONLY Label & Tag items if already full lot issued or exceeds Cutting Qty + 1% variance ──
   const otherAccessoriesLotLimitCheck = useMemo(() => {
     const emptyResult = { hasBlockedRow: false, cuttingQty: 0, maxAllowedQty: 0, rows: [], firstError: '' };
     if (materialMode !== 'other') return emptyResult;
@@ -1721,12 +1721,18 @@ export default function ElasticIssueView({
     const maxAllowedQty = Math.ceil(cuttingQty * 1.01); // 1% variance (e.g. 1000 -> 1010)
     const priorMats = previouslyIssuedForCurrentLot?.materials || [];
 
+    const isLabelOrTagItem = (it) => {
+      const combined = `${it.componentType || ''} ${it.materialName || ''} ${it.category || ''}`.toLowerCase();
+      return /\b(label|labels|tag|tags|wash\s*care|main\s*label|size\s*label|brand\s*label|hang\s*tag)\b/i.test(combined);
+    };
+
     const rows = otherItems.map((it) => {
       const rowCode = String(it.itemCode || '').trim().toUpperCase();
       const rowName = String(it.materialName || '').trim().toLowerCase();
       const newQty = Number(it.totalQty) || 0;
 
-      if (!rowCode && !rowName) {
+      // Only Label & Tag items are restricted by Cutting Qty + 1% variance; other items (buckle, bengen, tape, etc.) can use multipliers freely
+      if ((!rowCode && !rowName) || !isLabelOrTagItem(it)) {
         return { id: it.id, isBlocked: false, alreadyIssuedQty: 0, newQty, projectedTotal: newQty, reason: '' };
       }
 
