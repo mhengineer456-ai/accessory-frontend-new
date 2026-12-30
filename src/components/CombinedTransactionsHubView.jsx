@@ -1792,8 +1792,9 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
   return (
     <div className="cth-root" style={{
       padding: '16px 18px',
+      width: '100%',
       maxWidth: '100%',
-      margin: '0 auto',
+      margin: '0',
       color: THEME.ink,
       background: THEME.taupeBg,
       minHeight: '100vh',

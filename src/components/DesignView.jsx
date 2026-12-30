@@ -1327,12 +1327,16 @@ export default function DesignView({
       setImageUrl(data.imageUrl || '');
       setFormImageError(false);
 
-      // Standardize/Match Garment Category
+      // Standardize/Match Garment Category (exact match first so "SHIRT" never matches "T-SHIRT R/N")
       if (data.garmentType) {
         const typeNormalized = data.garmentType.trim().toUpperCase();
-        const matchedCategory = GARMENT_CATEGORIES.find(cat =>
-          cat === typeNormalized || cat.includes(typeNormalized) || typeNormalized.includes(cat)
-        );
+        const exactMatch = GARMENT_CATEGORIES.find(cat => cat === typeNormalized);
+        const matchedCategory = exactMatch || GARMENT_CATEGORIES.find(cat => {
+          if (typeNormalized.includes('SHIRT') && !typeNormalized.includes('T-SHIRT') && !typeNormalized.includes('TSHIRT') && cat.includes('T-SHIRT')) {
+            return false;
+          }
+          return cat.includes(typeNormalized) || typeNormalized.includes(cat);
+        });
         if (matchedCategory) {
           setCategory(matchedCategory);
         } else if (data.garmentType.trim()) {
@@ -1575,22 +1579,84 @@ export default function DesignView({
   };
 
   return (
-    <div className="animate-fade">
-      {/* Title Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
-        <h2 style={{ fontFamily: 'var(--font-family-title)', fontSize: '22px', fontWeight: '700', margin: 0 }}>Garment Design</h2>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+    <div className="animate-fade design-portal-root">
+      {/* Royal Navy & White Portal Header */}
+      <div style={{
+        background: 'linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%)',
+        borderRadius: '14px',
+        padding: '16px 22px',
+        marginBottom: '18px',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+        boxShadow: '0 8px 24px rgba(7, 19, 48, 0.16)',
+        border: '1px solid rgba(255, 255, 255, 0.12)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <Layers3 size={20} />
+          </div>
+          <div>
+            <h2 style={{ fontFamily: 'var(--font-family-title)', fontSize: '20px', fontWeight: '800', margin: 0, color: '#ffffff', letterSpacing: '-0.01em' }}>
+              Garment Design Portal
+            </h2>
+            <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '2px', fontWeight: 500 }}>
+              Master Lot Specifications, BOM Components &amp; Stock Mapping &bull; {filteredDesigns.length} Lots
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn btn-secondary"
             onClick={() => onRedirectToTab ? onRedirectToTab('only_cutting') : (window.location.href = '/only-cutting')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 15px',
+              borderRadius: '9px',
+              border: '1px solid rgba(255, 255, 255, 0.28)',
+              background: 'rgba(255, 255, 255, 0.12)',
+              color: '#ffffff',
+              fontSize: '13px',
+              fontWeight: '700',
+              cursor: 'pointer'
+            }}
           >
             <Scissors size={15} />
-            <span>Only Cutting</span>
+            <span>Cutting Done BOM Pending</span>
           </button>
           {!isCreating && (
-            <button className="btn btn-primary" onClick={handleStartCreating}>
+            <button
+              type="button"
+              onClick={handleStartCreating}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '9px 16px',
+                borderRadius: '9px',
+                border: 'none',
+                background: '#ffffff',
+                color: '#0b1d51',
+                fontSize: '13px',
+                fontWeight: '800',
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)'
+              }}
+            >
               <PlusCircle size={16} />
               <span>Create Design Request</span>
             </button>
@@ -3057,9 +3123,195 @@ export default function DesignView({
         </div>
       ) : (
         /* Standard Split View: Designs List & Tech Pack BOM details */
-        <div className="split-view">
+        <div className="split-view design-portal-split">
+          <style>{`
+            @keyframes designPanelFadeSlide {
+              from { opacity: 0; transform: translateY(8px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+            @media screen and (min-width: 1200px) {
+              .design-portal-split {
+                display: grid !important;
+                grid-template-columns: minmax(380px, 0.95fr) minmax(560px, 1.25fr) !important;
+                gap: 20px !important;
+                align-items: start !important;
+              }
+              .design-portal-left {
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+                height: calc(100vh - 185px);
+                min-height: 540px;
+                background: #ffffff;
+                border: 1px solid #dbeafe;
+                border-radius: 14px;
+                padding: 14px;
+                box-shadow: 0 4px 18px rgba(11, 29, 81, 0.06);
+              }
+              .design-portal-grid {
+                flex: 1 1 auto;
+                min-height: 0 !important;
+                overflow-y: auto;
+                padding: 4px 6px 14px 2px;
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                grid-auto-rows: max-content !important;
+                align-content: start !important;
+                gap: 14px !important;
+              }
+              .design-portal-panel {
+                height: calc(100vh - 185px);
+                min-height: 540px;
+                overflow-y: auto;
+                display: block !important;
+                background: #ffffff !important;
+                padding: 0 !important;
+              }
+            }
+            .design-portal-grid .design-card {
+              height: auto !important;
+              min-height: 0 !important;
+              display: block !important;
+              overflow: visible !important;
+            }
+            .design-portal-grid .design-card-preview {
+              height: 175px !important;
+              min-height: 175px !important;
+              max-height: 175px !important;
+              padding: 8px !important;
+              background: #f8fafc !important;
+              display: flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              overflow: hidden !important;
+            }
+            .design-portal-grid .design-card-preview img {
+              width: 100% !important;
+              height: 100% !important;
+              max-height: 100% !important;
+              max-width: 100% !important;
+              object-fit: contain !important;
+              border-radius: 6px !important;
+            }
+            .design-portal-grid .design-card-info {
+              padding: 10px 12px 12px !important;
+              display: flex !important;
+              flex-direction: column !important;
+              gap: 6px !important;
+              height: auto !important;
+              overflow: visible !important;
+            }
+            .design-portal-panel .fashion-customization-header {
+              background: linear-gradient(135deg, #071330 0%, #0b1d51 60%, #1e3a8a 100%);
+              color: #ffffff !important;
+              padding: 14px 20px !important;
+              border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+              position: sticky;
+              top: 0;
+              z-index: 15;
+            }
+            .design-portal-panel .fashion-customization-header .panel-title,
+            .design-portal-panel .fashion-customization-header .panel-title svg,
+            .design-portal-panel .fashion-customization-header .lot-no-badge-group,
+            .design-portal-panel .fashion-customization-header .lot-no-badge-group * {
+              color: #ffffff !important;
+            }
+            .design-portal-panel > div:not(.fashion-customization-header) {
+              padding-left: 20px;
+              padding-right: 20px;
+            }
+            .design-portal-panel .design-image-container {
+              margin-top: 16px !important;
+              border-radius: 12px !important;
+              border: 1px solid #dbeafe !important;
+              background: #f8fafc !important;
+            }
+            .design-portal-panel .spec-list {
+              display: grid !important;
+              grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+              gap: 10px !important;
+              margin-top: 14px !important;
+            }
+            .design-portal-panel .spec-list .spec-item {
+              background: #f8fafc !important;
+              border: 1px solid #e2e8f0 !important;
+              border-radius: 10px !important;
+              padding: 9px 12px !important;
+              display: flex !important;
+              flex-direction: column !important;
+              align-items: flex-start !important;
+              gap: 3px !important;
+              margin: 0 !important;
+            }
+            .design-portal-panel .spec-list .spec-item .spec-label {
+              font-size: 10.5px !important;
+              font-weight: 700 !important;
+              text-transform: uppercase !important;
+              letter-spacing: 0.04em !important;
+              color: #64748b !important;
+            }
+            .design-portal-panel .spec-list .spec-item .spec-value {
+              font-size: 13px !important;
+              font-weight: 700 !important;
+              color: #0f172a !important;
+            }
+            .design-portal-panel > div:last-child {
+              padding-bottom: 20px;
+            }
+            .design-portal-grid::-webkit-scrollbar,
+            .design-portal-panel::-webkit-scrollbar {
+              width: 6px;
+              height: 6px;
+            }
+            .design-portal-grid::-webkit-scrollbar-thumb,
+            .design-portal-panel::-webkit-scrollbar-thumb {
+              background: #bfdbfe;
+              border-radius: 999px;
+            }
+            .design-portal-grid::-webkit-scrollbar-thumb:hover,
+            .design-portal-panel::-webkit-scrollbar-thumb:hover {
+              background: #1e3a8a;
+            }
+            .design-portal-split .design-card {
+              transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease !important;
+              border-radius: 12px !important;
+              overflow: hidden !important;
+              background: #ffffff !important;
+            }
+            .design-portal-split .design-card:hover {
+              transform: translateY(-3px);
+              box-shadow: 0 10px 22px rgba(11, 29, 81, 0.1);
+              border-color: #1e3a8a !important;
+            }
+            .design-portal-split .design-card.active {
+              border-color: #0b1d51 !important;
+              box-shadow: 0 0 0 2px rgba(11, 29, 81, 0.25), 0 10px 24px rgba(11, 29, 81, 0.14);
+            }
+            .design-portal-panel-animate {
+              animation: designPanelFadeSlide 0.22s ease-out;
+              border-radius: 14px !important;
+              border: 1px solid #dbeafe !important;
+              box-shadow: 0 6px 22px rgba(11, 29, 81, 0.08) !important;
+            }
+            .design-portal-panel .custom-table-container {
+              overflow-x: auto;
+              border-radius: 10px;
+              border: 1px solid #dbeafe;
+              background: #ffffff;
+            }
+            .design-portal-panel .custom-table thead th {
+              background: #0b1d51 !important;
+              color: #ffffff !important;
+              white-space: nowrap;
+              font-size: 11.5px;
+              letter-spacing: 0.03em;
+            }
+            .design-portal-panel .custom-table tbody tr:hover td {
+              background: #eff6ff !important;
+            }
+          `}</style>
           {/* Left Side: Search and Designs Grid */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="design-portal-left" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {/* Search, Sort and Filter Inputs bar */}
             <div style={{ display: 'flex', gap: '8px', position: 'relative', alignItems: 'center', flexWrap: 'wrap' }}>
               {/* Search */}
@@ -3122,7 +3374,7 @@ export default function DesignView({
               </button>
             </div>
 
-            <div className="design-grid" style={{ flexGrow: 1, alignContent: 'start' }}>
+            <div className="design-grid design-portal-grid" style={{ flexGrow: 1, alignContent: 'start' }}>
               {filteredDesigns.length > 0 ? (
                 filteredDesigns.map((design) => (
                   <div
@@ -3247,7 +3499,7 @@ export default function DesignView({
           {selectedDesign && (
             <>
               {/* 1. INTERACTIVE SCREEN-ONLY VERSION */}
-              <div className="panel animate-scale techspec-panel screen-only-element">
+              <div key={selectedDesign.id} className="panel animate-scale techspec-panel design-portal-panel design-portal-panel-animate screen-only-element">
                 <div className="panel-header fashion-customization-header" style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -3442,23 +3694,25 @@ export default function DesignView({
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        backgroundColor: 'rgba(248, 250, 252, 0.95)',
+                        minHeight: '200px',
+                        backgroundColor: 'rgba(248, 250, 252, 0.96)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
                         alignItems: 'center',
                         gap: '12px',
+                        borderRadius: '10px',
                         zIndex: 10
                       }}>
                         <div style={{
-                          width: '32px',
-                          height: '32px',
+                          width: '36px',
+                          height: '36px',
                           borderRadius: '50%',
-                          border: '3px solid var(--accent-light)',
-                          borderTopColor: 'var(--accent-color)',
-                          animation: 'spin 1s linear infinite'
+                          border: '3px solid #dbeafe',
+                          borderTopColor: '#0b1d51',
+                          animation: 'spin 0.9s linear infinite'
                         }}></div>
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
+                        <span style={{ fontSize: '12.5px', color: '#0b1d51', fontWeight: '700' }}>
                           {isFetching ? 'Syncing Lot Specs...' : 'Loading Design Visual...'}
                         </span>
                       </div>
@@ -3488,11 +3742,9 @@ export default function DesignView({
 
                 {/* Garment Details Grid */}
                 <div className="spec-list">
-                  <div className="spec-item" style={{ backgroundColor: 'var(--accent-light)', borderRadius: '6px', padding: '8px 12px', border: '1px solid var(--accent-color)', gridColumn: 'span 2', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <span className="spec-label" style={{ color: 'var(--accent-color)', fontWeight: '700' }}>Lot Number</span>
-                      <span className="spec-value" style={{ color: 'var(--accent-color)', fontSize: '16px', fontWeight: '800', fontFamily: 'var(--font-family-title)' }}>{selectedDesign.id}</span>
-                    </div>
+                  <div className="spec-item" style={{ backgroundColor: '#eff6ff', borderRadius: '10px', padding: '10px 12px', border: '1.5px solid #1e3a8a', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span className="spec-label" style={{ color: '#1e3a8a', fontWeight: '800' }}>Lot Number</span>
+                    <span className="spec-value" style={{ color: '#0b1d51', fontSize: '16px', fontWeight: '900', fontFamily: 'var(--font-family-title)' }}>#{selectedDesign.id}</span>
                   </div>
                   {selectedDesign.lotNo2 && selectedDesign.lotNo2 !== 'N/A' && (
                     <div className="spec-item">

@@ -8,7 +8,7 @@ import {
   LogOut, X, ClipboardList, Shield, RotateCcw, ShieldCheck,
   History, Bell, QrCode, Truck, Download, ChevronDown, ChevronRight, ArrowLeft, ArrowLeftRight, Menu,
   PanelLeftClose, PanelLeftOpen, PanelLeft, Sparkles, Sliders, Boxes, PackageCheck, Scan, Barcode, Tag,
-  FileSpreadsheet, Calculator, Disc, PackagePlus, Send
+  FileSpreadsheet, Calculator, Disc, PackagePlus, Send, FolderKanban
 } from 'lucide-react';
 import './App.css';
 
@@ -66,6 +66,7 @@ const ConeMaterialReturnView = lazyWithRetry(() => import('./components/cone/Con
 const YarnIssueDetailsView = lazyWithRetry(() => import('./components/cone/YarnIssueDetailsView'));
 const MaterialDetailsView = lazyWithRetry(() => import('./components/MaterialDetailsView'));
 const ReportsHistoryView = lazyWithRetry(() => import('./components/ReportsHistoryView'));
+const ReportsHubView = lazyWithRetry(() => import('./components/ReportsHubView'));
 const SettingsView = lazyWithRetry(() => import('./components/SettingsView'));
 const AuthView = lazyWithRetry(() => import('./components/AuthView'));
 const ApprovalQueueView = lazyWithRetry(() => import('./components/ApprovalQueueView'));
@@ -144,6 +145,7 @@ const hasTabAccess = (tabName, role) => {
       'material_transfer',
       'warehouse_locations',
       'reports_history',
+      'reports_hub',
       'settings',
       'approval_queue',
       'po_verification',
@@ -198,7 +200,8 @@ const hasTabAccess = (tabName, role) => {
       'cone_material_return',
       'yarn_issue_details',
       'challan',
-      'movement_report'
+      'movement_report',
+      'reports_hub'
     ].includes(tabName);
   }
   if (panel === 'store') {
@@ -241,6 +244,7 @@ const hasTabAccess = (tabName, role) => {
       'yarn_issue_details',
       'challan',
       'movement_report',
+      'reports_hub',
       'bom_allotment'
     ].includes(tabName);
   }
@@ -293,6 +297,7 @@ const TAB_ROUTES = {
   elastic_tape_issue: '/elastic-issue',
   material_details: '/material-details',
   reports_history: '/reports-history',
+  reports_hub: '/reports-hub',
   settings: '/settings',
   approval_queue: '/approval-queue',
   history: '/history',
@@ -469,6 +474,7 @@ export default function App() {
       material_transfer: 'Material Transfer',
       warehouse_locations: 'Warehouse Locations',
       reports_history: 'Report and History',
+      reports_hub: 'Reports Center',
       movement_report: 'All Issued & Added Report',
       settings: 'Setting',
       approval_queue: 'Approval Queue',
@@ -620,6 +626,7 @@ export default function App() {
       material_transfer: 'Material Transfer',
       warehouse_locations: 'Warehouse Locations',
       reports_history: 'Report and History',
+      reports_hub: 'Reports Center',
       movement_report: 'All Issued & Added Report',
       settings: 'Setting',
       approval_queue: user.role === 'Admin' ? 'Approval Queue' : 'My Requests',
@@ -1032,6 +1039,7 @@ export default function App() {
       material_transfer: 'Material Transfer',
       warehouse_locations: 'Warehouse Locations',
       reports_history: 'Report and History',
+      reports_hub: 'Reports Center',
       movement_report: 'All Issued & Added Report',
       settings: 'Setting',
       approval_queue: currentUser?.role === 'Admin' ? 'Approval Queue' : 'My Requests',
@@ -1437,12 +1445,12 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
 
-    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'lot_costing', 'zip_po', 'dori_po', 'zip_dori_issue', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'redownload', 'transactions_hub', 'material_details']);
-    const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue', 'zip_dori_issue']);
-    const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'reports', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
-    const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'zip_po', 'dori_po', 'reports', 'transactions_hub', 'weight_capture', 'manual_weight']);
-    const ISSUE_TABS = new Set(['dashboard', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
-    const FULL_HISTORY_TABS = new Set(['bom_allotment', 'reports', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
+    const DESIGN_TABS = new Set(['dashboard', 'design', 'po', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'lot_costing', 'zip_po', 'dori_po', 'zip_dori_issue', 'elastic_issue', 'daily_analytics', 'daily_calendar', 'reports', 'reports_hub', 'redownload', 'transactions_hub', 'material_details']);
+    const MATERIAL_TABS = new Set(['dashboard', 'materials', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'po', 'design', 'bom_allotment', 'weight_capture', 'manual_weight', 'item_code', 'warehouse', 'reports', 'reports_hub', 'redownload', 'transactions_hub', 'material_details', 'lot_costing', 'elastic_issue', 'zip_dori_issue']);
+    const PO_TABS = new Set(['dashboard', 'po', 'po_verification', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'reports', 'reports_hub', 'redownload', 'transactions_hub', 'daily_analytics', 'daily_calendar', 'weight_capture', 'manual_weight']);
+    const VENDOR_TABS = new Set(['po', 'vendors', 'rgp', 'rgp_without_bom', 'rgp_dyeing', 'zip_po', 'dori_po', 'reports', 'reports_hub', 'transactions_hub', 'weight_capture', 'manual_weight']);
+    const ISSUE_TABS = new Set(['dashboard', 'bom_allotment', 'material_issue', 'without_bom_issue', 'movement_report', 'extra_issue', 'elastic_issue', 'reports', 'reports_hub', 'daily_analytics', 'daily_calendar', 'transactions_hub', 'lot_costing', 'material_details']);
+    const FULL_HISTORY_TABS = new Set(['bom_allotment', 'reports', 'reports_hub', 'movement_report', 'redownload', 'transactions_hub', 'lot_costing']);
 
     const loadActiveTabDatasets = () => {
       fetchSettings(false);
@@ -3407,6 +3415,10 @@ export default function App() {
                   <BarChart3 size={18} />
                   <span className="sidebar-text">Report and History</span>
                 </li>
+                <li className={`sidebar-item ${activeTab === 'reports_hub' ? 'active' : ''}`} onClick={() => handleTabClick('reports_hub')} title="Reports Center (All Reports)">
+                  <FolderKanban size={18} />
+                  <span className="sidebar-text">Reports Center</span>
+                </li>
               </>
             )}
 
@@ -3420,6 +3432,10 @@ export default function App() {
                 <li className={`sidebar-item ${activeTab === 'reports_history' ? 'active' : ''}`} onClick={() => handleTabClick('reports_history')} title="Report and History">
                   <BarChart3 size={18} />
                   <span className="sidebar-text">Report and History</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'reports_hub' ? 'active' : ''}`} onClick={() => handleTabClick('reports_hub')} title="Reports Center (All Reports)">
+                  <FolderKanban size={18} />
+                  <span className="sidebar-text">Reports Center</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => handleTabClick('settings')} title="Setting">
                   <SettingsIcon size={18} />
@@ -3530,6 +3546,7 @@ export default function App() {
                 {activeTab === 'material_transfer' && 'Material Transfer'}
                 {activeTab === 'warehouse_locations' && 'Warehouse Locations'}
                 {activeTab === 'reports_history' && 'Report and History'}
+                {activeTab === 'reports_hub' && 'Reports Center'}
                 {activeTab === 'settings' && 'Setting'}
                 {activeTab === 'approval_queue' && (currentUser?.role === 'Admin' ? 'Approval Queue' : 'My Requests')}
                 {activeTab === 'po_verification' && 'PO Verification'}
@@ -4262,6 +4279,34 @@ export default function App() {
                   currentUser={currentUser}
                   onSubmitApproval={handleSubmitApprovalRequest}
                   allowMaterialPhotoEdit={allowMaterialPhotoEdit}
+                />
+              )}
+
+              {activeTab === 'reports_hub' && (
+                <ReportsHubView
+                  pos={pos}
+                  designs={designs}
+                  materials={materials}
+                  issueLogs={issueLogs}
+                  currencySymbol={currencySymbol}
+                  currentUser={currentUser}
+                  initialLotNo={prefilledLotNo}
+                  onNavigateToMaterialIssue={(lotNo) => {
+                    setPrefilledLotNo(lotNo);
+                    setActiveTab('material_issue');
+                  }}
+                  onNavigateToElasticIssue={(lotNo) => {
+                    setPrefilledLotNo(lotNo);
+                    setActiveTab('elastic_issue');
+                  }}
+                  onNavigateToDesign={(lotNo) => {
+                    setPrefilledLotNo(lotNo);
+                    setActiveTab('design');
+                  }}
+                  onRedirectToTab={(tab, lotNo) => {
+                    if (lotNo) setPrefilledLotNo(lotNo);
+                    setActiveTab(tab);
+                  }}
                 />
               )}
 

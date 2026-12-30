@@ -873,9 +873,9 @@ body {
   overflow-x: hidden;
 }
 
-/* Ensure full width and eliminate excessive left/right blank space across views (Screen Only) */
+/* Ensure full width and eliminate excessive left/right blank space across all views (Screen Only) */
 @media screen {
-
+  .page-container,
   .app-container.sidebar-collapsed .page-container,
   .app-container.sidebar-collapsed .dashboard-container,
   .app-container.sidebar-collapsed .Wrap,
@@ -883,8 +883,21 @@ body {
     max-width: 100% !important;
     width: 100% !important;
     margin: 0 !important;
-    padding-left: 20px !important;
-    padding-right: 20px !important;
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    box-sizing: border-box !important;
+  }
+
+  .page-container > div,
+  .page-container > section,
+  .page-container .lot-costing-container,
+  .page-container .elastic-tape-issue-container,
+  .page-container .rgp-dyeing-screen-only,
+  .page-container .yarn-tablet-container {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
     box-sizing: border-box !important;
   }
 }
@@ -3910,9 +3923,9 @@ body,
 
 /* Responsive Page Container */
 .yarn-tablet-container {
-  padding: 24px;
-  max-width: 1440px;
-  margin: 0 auto;
+  padding: 20px;
+  max-width: 100%;
+  margin: 0;
   color: var(--text-main, #0f172a);
   box-sizing: border-box;
   width: 100%;
