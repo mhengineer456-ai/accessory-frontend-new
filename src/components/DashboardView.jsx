@@ -931,7 +931,7 @@ export default function DashboardView({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '19px', fontWeight: '800', fontFamily: 'var(--font-family-title)', letterSpacing: '-0.01em' }}>
-              Royal Navy Operations Command
+              Accessory System
             </span>
             <span className="dash-live-badge">
               <span className="dash-live-dot" />
@@ -2098,12 +2098,12 @@ export default function DashboardView({
                     <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                       {w.capturedAt
                         ? new Date(w.capturedAt).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })
+                          day: '2-digit',
+                          month: 'short',
+                          year: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })
                         : '—'}
                     </td>
                     <td>
