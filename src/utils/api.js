@@ -7,35 +7,36 @@ export const SESSION_EXPIRED_MSG_KEY = 'gpdms_session_expired_msg';
 export const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
 
 export const getBackendUrl = () => {
-  // 1. If running locally or on local LAN (localhost, 127.0.0.1, 192.168.x.x, 10.x.x.x, etc.)
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    const port = window.location.port;
-    const isLocalOrLan =
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
-      hostname.endsWith('.local');
-
-    if (isLocalOrLan) {
-      if (port && port !== '5000') {
-        const protocol = window.location.protocol || 'http:';
-        return `${protocol}//${hostname}:5000`;
-      }
-      return window.location.origin;
-    }
-  }
-
-  // 2. If Vite environment variable is set for production (Vercel, Netlify, Custom Hosting)
-  // Guard: never use a localhost/127.0.0.1 URL when running on a deployed public domain
-  const envUrl = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_URL || '').trim().replace(/\/$/, '');
+  const rawEnvUrl = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_URL || '').trim().replace(/\/$/, '');
+  const envUrl = rawEnvUrl && !/^https?:\/\//i.test(rawEnvUrl)
+    ? `${/^(localhost|127\.0\.0\.1|\d{1,3}(\.\d{1,3}){3})(:\d+)?$/i.test(rawEnvUrl) ? 'http' : 'https'}://${rawEnvUrl}`
+    : rawEnvUrl;
   const isEnvLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envUrl);
-  if (envUrl && !isEnvLocal) {
+
+  const isLocalOrLan =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname) ||
+      window.location.hostname.endsWith('.local'));
+
+  // 1. Respect explicit Vite environment variable (allow local dev to target Railway, but never use localhost on a public domain)
+  if (envUrl && (isLocalOrLan || !isEnvLocal)) {
     return envUrl;
   }
 
+  // 2. Fallback for local/LAN dev when no explicit env URL is set
+  if (isLocalOrLan) {
+    const protocol = window.location.protocol || 'http:';
+    const port = window.location.port;
+    if (port && port !== '5000') {
+      return `${protocol}//${window.location.hostname}:5000`;
+    }
+    return window.location.origin;
+  }
+
   // 3. Fallback to live Railway backend
-  return 'https://acessories-backend-production.up.railway.app';
+  return 'https://accessory-backend-new-production.up.railway.app';
 };
 
 /**
