@@ -842,13 +842,13 @@ export default function BomAllotmentView({
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '16px',
-        marginBottom: '20px',
-        padding: '18px 22px',
+        gap: '12px',
+        marginBottom: '12px',
+        padding: '14px 20px',
         borderRadius: '14px',
-        background: isDarkMode ? 'linear-gradient(135deg, #0b2229 0%, #07151a 100%)' : 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)',
-        border: isDarkMode ? `1.5px solid ${theme.border}` : '1.5px solid #1e3a8a',
-        boxShadow: isDarkMode ? '0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(45, 212, 191, 0.15)' : '0 4px 16px rgba(30, 58, 138, 0.18)'
+        background: isDarkMode ? 'linear-gradient(135deg, #0b2229 0%, #07151a 100%)' : 'linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%)',
+        border: isDarkMode ? `1.5px solid ${theme.border}` : '1px solid rgba(255, 255, 255, 0.14)',
+        boxShadow: isDarkMode ? '0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(45, 212, 191, 0.15)' : '0 8px 24px rgba(7, 19, 48, 0.16)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <style>{`
@@ -904,10 +904,33 @@ export default function BomAllotmentView({
             </div>
           </div>
           <div>
-              <h1 style={{ margin: 0, fontSize: '21px', fontWeight: '800', letterSpacing: '-0.02em', color: '#ffffff' }}>
+              <h1 style={{ margin: 0, fontSize: '19px', fontWeight: '800', letterSpacing: '-0.02em', color: '#ffffff' }}>
                 BOM Stock Allotment &amp; Requirement Engine
               </h1>
-
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+                <span style={{
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  color: '#dbeafe',
+                  background: 'rgba(255, 255, 255, 0.12)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  padding: '2px 9px',
+                  borderRadius: '999px'
+                }}>
+                  {kpiStats.totalActiveCount} Active Materials
+                </span>
+                <span style={{
+                  fontSize: '11.5px',
+                  fontWeight: '800',
+                  color: kpiStats.shortageCount > 0 ? '#fecaca' : '#a7f3d0',
+                  background: kpiStats.shortageCount > 0 ? 'rgba(239, 68, 68, 0.22)' : 'rgba(16, 185, 129, 0.22)',
+                  border: kpiStats.shortageCount > 0 ? '1px solid rgba(252, 165, 165, 0.45)' : '1px solid rgba(110, 231, 183, 0.45)',
+                  padding: '2px 9px',
+                  borderRadius: '999px'
+                }}>
+                  {kpiStats.shortageCount > 0 ? `⚠ ${kpiStats.shortageCount} Shortages` : '✓ All Stock Sufficient'}
+                </span>
+              </div>
           </div>
         </div>
 
@@ -1588,72 +1611,18 @@ export default function BomAllotmentView({
       ) : (
         <>
           {/* ───────────────────────────────────────────────────────────── */}
-          {/* KPI METRIC CARDS                                              */}
-      {/* ───────────────────────────────────────────────────────────── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-        gap: '14px',
-        marginBottom: '20px'
-      }}>
-        {/* Card 1: Active BOM Materials */}
-        <div style={{
-          backgroundColor: theme.cardBg,
-          border: `1.5px solid ${theme.cardBorder}`,
-          borderRadius: '12px',
-          padding: '14px 18px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          boxShadow: isDarkMode ? '0 2px 8px rgba(0,0,0,0.2)' : '0 3px 12px rgba(136, 189, 242, 0.16)'
-        }}>
-            <div>
-              <div style={{ fontSize: '11.5px', fontWeight: '700', color: theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Active BOM Materials
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
-                {kpiStats.totalActiveCount} Items
-              </div>
-            </div>
-            <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
-          </div>
-
-          {/* Card 2: Materials with Shortage */}
-          <div style={{
-            backgroundColor: theme.cardBg,
-            border: kpiStats.shortageCount > 0 ? '1.5px solid #ef4444' : `1.5px solid ${theme.cardBorder}`,
-            borderRadius: '12px',
-            padding: '14px 18px',
-          display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: isDarkMode ? '0 2px 8px rgba(0,0,0,0.2)' : '0 3px 12px rgba(136, 189, 242, 0.16)'
-          }}>
-              <div>
-                <div style={{ fontSize: '11.5px', fontWeight: '700', color: kpiStats.shortageCount > 0 ? '#ef4444' : theme.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Materials with Shortage
-                </div>
-                <div style={{ fontSize: '24px', fontWeight: '900', color: kpiStats.shortageCount > 0 ? '#ef4444' : '#10b981', marginTop: '6px' }}>
-                  {kpiStats.shortageCount} Materials
-                </div>
-              </div>
-              <div style={{ width: '8px', height: '42px', borderRadius: '999px', background: kpiStats.shortageCount > 0 ? '#fecaca' : 'linear-gradient(180deg, #1e3a8a 0%, #2563eb 100%)' }} />
-            </div>
-          </div>
-
-          {/* ───────────────────────────────────────────────────────────── */}
-          {/* FILTER BAR                                                    */}
+          {/* COMPACT FILTER BAR                                            */}
           {/* ───────────────────────────────────────────────────────────── */}
           <div style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: '12px',
-            marginBottom: '20px',
+            gap: '10px',
+            marginBottom: '12px',
             backgroundColor: theme.cardBg,
-            padding: '14px 18px',
-            borderRadius: '14px',
-            border: `1.5px solid ${theme.cardBorder}`,
-            boxShadow: isDarkMode ? '0 4px 14px rgba(0,0,0,0.2)' : '0 4px 16px rgba(15, 23, 42, 0.05)'
+            padding: '10px 14px',
+            borderRadius: '12px',
+            border: `1px solid ${theme.cardBorder}`,
+            boxShadow: isDarkMode ? '0 4px 14px rgba(0,0,0,0.2)' : '0 2px 10px rgba(11, 29, 81, 0.05)'
           }}>
             {/* Top Row: Spacious Search Input + Segmented Status Filter */}
             <div style={{
@@ -1863,16 +1832,17 @@ export default function BomAllotmentView({
           {/* ───────────────────────────────────────────────────────────── */}
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(300px, 360px) 1fr',
-            gap: '20px',
-            alignItems: 'start'
+            gridTemplateColumns: 'minmax(270px, 315px) 1fr',
+            gap: '14px',
+            alignItems: 'start',
+            width: '100%'
           }}>
             {/* LEFT COLUMN: LIST OF MATERIALS */}
             <div style={{
               display: 'flex',
               flexDirection: 'column',
               gap: '10px',
-              maxHeight: 'calc(100vh - 280px)',
+              maxHeight: 'calc(100vh - 235px)',
               overflowY: 'auto',
               paddingRight: '4px'
             }}>
@@ -2039,16 +2009,18 @@ export default function BomAllotmentView({
               )}
             </div>
 
-            {/* RIGHT COLUMN: DETAILED ALLOTMENT CARD (Exact representation from user reference image) */}
-            <div>
+            {/* RIGHT COLUMN: DETAILED ALLOTMENT CARD */}
+            <div style={{ minWidth: 0, width: '100%' }}>
               {activeItem ? (
                 <div style={{
                   backgroundColor: theme.cardBg,
-                  border: `1.5px solid ${activeItem.hasShortage ? (isDarkMode ? '#7f1d1d' : '#fecaca') : theme.border}`,
-                  borderRadius: '16px',
-                  padding: '28px',
-                  boxShadow: isDarkMode ? '0 8px 30px rgba(0,0,0,0.2)' : '0 8px 28px rgba(136, 189, 242, 0.18)',
-                  position: 'relative'
+                  border: `1.5px solid ${activeItem.hasShortage ? (isDarkMode ? '#7f1d1d' : '#fecaca') : '#dbeafe'}`,
+                  borderRadius: '14px',
+                  padding: '18px 20px',
+                  minHeight: 'calc(100vh - 235px)',
+                  boxShadow: isDarkMode ? '0 8px 30px rgba(0,0,0,0.2)' : '0 4px 18px rgba(11, 29, 81, 0.06)',
+                  position: 'relative',
+                  boxSizing: 'border-box'
                 }}>
                   {/* Component Title & Quick Badges */}
                   <div style={{
@@ -2057,7 +2029,9 @@ export default function BomAllotmentView({
                     justifyContent: 'space-between',
                     flexWrap: 'wrap',
                     gap: '12px',
-                    marginBottom: '24px'
+                    marginBottom: '14px',
+                    paddingBottom: '14px',
+                    borderBottom: `1px solid ${theme.border}`
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                       {activeItem.imageUrl ? (
@@ -2236,51 +2210,76 @@ export default function BomAllotmentView({
                     })()}
                   </div>
 
-                  {/* Physical Stock vs Total Requirement (Matches Reference Image) */}
+                  {/* Compact 3-Column KPI Strip: Physical Stock, Planned Requirement, Balance */}
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '24px',
-                    marginBottom: '28px',
-                    paddingBottom: '24px',
-                    borderBottom: `1px solid ${theme.border}`
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: '12px',
+                    marginBottom: '16px'
                   }}>
-                    <div>
-                      <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span>Physical stock</span>
-                        <span style={{ fontSize: '11px', backgroundColor: isDarkMode ? '#1e293b' : '#e2e8f0', color: '#10b981', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
-                          Untouched (Safe)
+                    <div style={{
+                      background: isDarkMode ? '#0f172a' : '#f8fafc',
+                      border: `1px solid ${theme.border}`,
+                      borderRadius: '10px',
+                      padding: '12px 14px'
+                    }}>
+                      <div style={{ fontSize: '11px', color: theme.textMuted, fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                        <span>Physical Stock</span>
+                        <span style={{ fontSize: '10px', backgroundColor: isDarkMode ? '#1e293b' : '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 6px', borderRadius: '999px', fontWeight: '800' }}>
+                          Safe
                         </span>
                       </div>
-                      <div style={{ fontSize: '32px', fontWeight: '900', color: theme.textMain, marginTop: '6px' }}>
-                        {activeItem.physicalStock.toLocaleString()}
+                      <div style={{ fontSize: '24px', fontWeight: '900', color: theme.textMain, marginTop: '4px' }}>
+                        {activeItem.physicalStock.toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '700', color: theme.textMuted }}>{activeItem.unit || 'Pcs'}</span>
                       </div>
-
                     </div>
 
-                    <div>
-                      <div style={{ fontSize: '14px', color: theme.textMuted, fontWeight: '500' }}>
-                        Total planned requirement
+                    <div style={{
+                      background: isDarkMode ? '#0f172a' : '#f8fafc',
+                      border: `1px solid ${theme.border}`,
+                      borderRadius: '10px',
+                      padding: '12px 14px'
+                    }}>
+                      <div style={{ fontSize: '11px', color: theme.textMuted, fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Planned Requirement
                       </div>
                       <div style={{
-                        fontSize: '32px',
+                        fontSize: '24px',
                         fontWeight: '900',
-                        color: activeItem.hasShortage ? '#ef4444' : theme.textMain,
-                        marginTop: '6px'
+                        color: activeItem.hasShortage ? '#dc2626' : '#0b1d51',
+                        marginTop: '4px'
                       }}>
-                        {activeItem.totalRequired.toLocaleString()}
+                        {activeItem.totalRequired.toLocaleString()} <span style={{ fontSize: '12px', fontWeight: '700', color: theme.textMuted }}>({activeItem.bomCount} BOM{activeItem.bomCount !== 1 ? 's' : ''})</span>
                       </div>
-                      <div style={{ fontSize: '12px', color: theme.textMuted, marginTop: '2px' }}>
-                        Required across {activeItem.bomCount} BOM design{activeItem.bomCount !== 1 ? 's' : ''} (future plan)
+                    </div>
+
+                    <div style={{
+                      background: activeItem.hasShortage ? (isDarkMode ? '#450a0a' : '#fef2f2') : (isDarkMode ? '#064e3b' : '#eff6ff'),
+                      border: activeItem.hasShortage ? '1px solid #fca5a5' : '1px solid #bfdbfe',
+                      borderRadius: '10px',
+                      padding: '12px 14px'
+                    }}>
+                      <div style={{ fontSize: '11px', color: activeItem.hasShortage ? '#dc2626' : '#1e3a8a', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        {activeItem.hasShortage ? 'Net Shortage' : 'Free Unallocated'}
+                      </div>
+                      <div style={{
+                        fontSize: '24px',
+                        fontWeight: '900',
+                        color: activeItem.hasShortage ? '#dc2626' : '#059669',
+                        marginTop: '4px'
+                      }}>
+                        {activeItem.hasShortage
+                          ? `-${Math.max(0, activeItem.totalRequired - activeItem.physicalStock).toLocaleString()}`
+                          : Math.max(0, activeItem.physicalStock - activeItem.totalRequired).toLocaleString()}
                       </div>
                     </div>
                   </div>
 
-                  {/* BOM-wise stock allotment Table (Matches Reference Image) */}
-                  <div style={{ marginBottom: '28px' }}>
+                  {/* BOM-wise stock allotment Table */}
+                  <div style={{ marginBottom: '16px' }}>
                     <h3 style={{
-                      margin: '0 0 14px 0',
-                      fontSize: '16px',
+                      margin: '0 0 10px 0',
+                      fontSize: '14.5px',
                       fontWeight: '800',
                       color: theme.textMain
                     }}>
@@ -2300,10 +2299,10 @@ export default function BomAllotmentView({
                       }}>
                         <thead>
                           <tr style={{
-                            background: isDarkMode ? '#1e293b' : '#1e3a8a',
+                            background: isDarkMode ? '#1e293b' : '#0b1d51',
                             borderBottom: `1.5px solid ${theme.border}`,
                             color: '#ffffff',
-                            fontSize: '12px',
+                            fontSize: '11.5px',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em'
                           }}>

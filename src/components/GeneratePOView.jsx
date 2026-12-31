@@ -14,6 +14,246 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import PoShadeOrderView from './PoShadeOrderView';
 
+// ─── Searchable PO Item Select (Search + Select Dropdown via Portal) ─────────
+function SearchablePoItemSelect({
+  value,
+  options = [],
+  placeholder = '-- Select Item Name --',
+  fallbackLabel = '',
+  isWarning = false,
+  onChange
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 320, isAbove: false });
+  const triggerRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const selectedOpt = useMemo(
+    () => options.find(o => o.key === value) || null,
+    [options, value]
+  );
+
+  const displayLabel = selectedOpt
+    ? selectedOpt.label
+    : (value && fallbackLabel ? fallbackLabel : '');
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return options.filter(opt => {
+      const hay = `${opt.label || ''} ${opt.name || ''} ${opt.itemCode || ''} ${opt.brand || ''}`.toLowerCase();
+      return tokens.every(t => hay.includes(t));
+    });
+  }, [options, query]);
+
+  const updateCoords = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const isAbove = spaceBelow < 280 && rect.top > 280;
+    setCoords({
+      top: isAbove ? rect.top - 4 : rect.bottom + 4,
+      left: rect.left,
+      width: Math.max(rect.width, 280),
+      isAbove
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    updateCoords();
+    setTimeout(() => searchInputRef.current?.focus(), 0);
+    const handleOutside = (e) => {
+      if (triggerRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      setIsOpen(false);
+    };
+    const handleScrollOrResize = () => updateCoords();
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [isOpen, updateCoords]);
+
+  return (
+    <div style={{ position: 'relative', width: '100%' }}>
+      <div
+        ref={triggerRef}
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          setQuery('');
+          setIsOpen(prev => !prev);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setQuery('');
+            setIsOpen(prev => !prev);
+          }
+        }}
+        style={{
+          width: '100%',
+          minHeight: '38px',
+          padding: '6px 10px',
+          fontSize: '12.5px',
+          fontWeight: '700',
+          borderRadius: '8px',
+          border: isWarning ? '1.5px dashed #f59e0b' : '1.5px solid #93c5fd',
+          background: isWarning ? '#fffbeb' : '#ffffff',
+          color: displayLabel ? (isWarning ? '#92400e' : '#0f172a') : '#64748b',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '6px',
+          cursor: 'pointer',
+          boxSizing: 'border-box'
+        }}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+          {displayLabel || placeholder}
+        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+          {value && (
+            <span
+              role="button"
+              title="Clear item"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+                setIsOpen(false);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '18px',
+                height: '18px',
+                borderRadius: '50%',
+                color: '#64748b',
+                background: '#f1f5f9'
+              }}
+            >
+              <X size={11} />
+            </span>
+          )}
+          <ChevronDown size={15} style={{ color: '#475569' }} />
+        </div>
+      </div>
+
+      {isOpen && createPortal(
+        <div
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            top: coords.isAbove ? 'auto' : coords.top,
+            bottom: coords.isAbove ? (window.innerHeight - coords.top) : 'auto',
+            left: coords.left,
+            width: coords.width,
+            background: '#ffffff',
+            border: '1.5px solid #1e3a8a',
+            borderRadius: '10px',
+            boxShadow: '0 14px 32px rgba(11, 29, 81, 0.2)',
+            zIndex: 99999,
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column'
+          }}
+        >
+          <div style={{
+            padding: '8px',
+            background: '#f8fafc',
+            borderBottom: '1px solid #e2e8f0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}>
+            <Search size={14} style={{ color: '#1e3a8a', flexShrink: 0 }} />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setIsOpen(false);
+                if (e.key === 'Enter' && filtered.length > 0) {
+                  e.preventDefault();
+                  onChange(filtered[0].key);
+                  setIsOpen(false);
+                }
+              }}
+              placeholder="Search item name, ST code, or brand..."
+              style={{
+                width: '100%',
+                border: '1px solid #cbd5e1',
+                borderRadius: '6px',
+                padding: '6px 8px',
+                fontSize: '12.5px',
+                fontWeight: '600',
+                outline: 'none',
+                color: '#0f172a',
+                background: '#ffffff'
+              }}
+            />
+          </div>
+
+          <div style={{ maxHeight: '260px', overflowY: 'auto' }}>
+            {filtered.length === 0 ? (
+              <div style={{ padding: '14px', textAlign: 'center', fontSize: '12px', color: '#64748b' }}>
+                No matching items found
+              </div>
+            ) : (
+              filtered.map((opt) => {
+                const isSelected = opt.key === value;
+                return (
+                  <div
+                    key={opt.key}
+                    onClick={() => {
+                      onChange(opt.key);
+                      setIsOpen(false);
+                    }}
+                    style={{
+                      padding: '8px 11px',
+                      fontSize: '12.5px',
+                      fontWeight: isSelected ? '800' : '600',
+                      color: isSelected ? '#ffffff' : '#0f172a',
+                      background: isSelected ? '#0b1d51' : 'transparent',
+                      borderBottom: '1px solid #f1f5f9',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) e.currentTarget.style.background = '#eff6ff';
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) e.currentTarget.style.background = 'transparent';
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {opt.label}
+                    </span>
+                    {isSelected && <Check size={14} style={{ flexShrink: 0 }} />}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
 // ─── Reusable Pagination Bar ──────────────────────────────────────────────────
 const PaginationBar = ({ page, setPage, rpp, setRpp, totalItems, rppOptions = [5, 10, 20, 50, 100] }) => {
   const totalPages = Math.max(1, Math.ceil(totalItems / rpp));
@@ -8323,10 +8563,17 @@ export default function GeneratePOView({
                                       <span>{poViewMode === 'lot_po' && !row.description ? 'Choose & Map' : 'Search'}</span>
                                     </button>
                                   </div>
-                                  <select
+                                  <SearchablePoItemSelect
                                     value={rowSelectKey}
-                                    onChange={e => {
-                                      const chosenKey = e.target.value;
+                                    options={catItemOptions}
+                                    placeholder={poViewMode === 'lot_po'
+                                      ? (selectedCat ? `⚠ Choose Item to Map (${row.department || selectedCat})...` : '⚠ Choose Category / Item to Map...')
+                                      : (selectedCat ? '-- Select Item Name --' : '-- Select Category First --')}
+                                    fallbackLabel={!hasSelectOpt && rowSelectKey
+                                      ? `${rowStCode ? `${rowStCode} — ` : ''}${row.description || rowStCode}${row.brand ? ` (${row.brand})` : ''}`
+                                      : ''}
+                                    isWarning={poViewMode === 'lot_po' && !row.description}
+                                    onChange={(chosenKey) => {
                                       const matchedOpt = catItemOptions.find(o => o.key === chosenKey);
                                       if (!matchedOpt) {
                                         updateRow(idx, { itemCode: '', photoUrl: '', description: '', brand: '', uom: 'PCS', rate: 0 });
@@ -8345,32 +8592,7 @@ export default function GeneratePOView({
                                       });
                                       syncOpenPoAllotmentForRow(idx);
                                     }}
-                                    style={{
-                                      width: '100%',
-                                      height: '38px',
-                                      padding: '6px 10px',
-                                      fontSize: '12.5px',
-                                      fontWeight: '700',
-                                      borderRadius: '8px',
-                                      border: (poViewMode === 'lot_po' && !row.description) ? '1.5px dashed #f59e0b' : '1.5px solid #93c5fd',
-                                      background: (poViewMode === 'lot_po' && !row.description) ? '#fffbeb' : '#ffffff',
-                                      color: (poViewMode === 'lot_po' && !row.description) ? '#92400e' : '#0f172a'
-                                    }}
-                                  >
-                                    <option value="">
-                                      {poViewMode === 'lot_po'
-                                        ? (selectedCat ? `⚠ Choose Item to Map (${row.department || selectedCat})...` : '⚠ Choose Category / Item to Map...')
-                                        : (selectedCat ? '-- Select Item Name --' : '-- Select Category First --')}
-                                    </option>
-                                    {!hasSelectOpt && rowSelectKey && (
-                                      <option value={rowSelectKey}>
-                                        {`${rowStCode ? `${rowStCode} — ` : ''}${row.description || rowStCode}${row.brand ? ` (${row.brand})` : ''}`}
-                                      </option>
-                                    )}
-                                    {catItemOptions.map(opt => (
-                                      <option key={opt.key} value={opt.key}>{opt.label}</option>
-                                    ))}
-                                  </select>
+                                  />
                                 </div>
 
                                 {/* BRAND NAME */}

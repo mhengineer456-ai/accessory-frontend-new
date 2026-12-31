@@ -1100,51 +1100,40 @@ export default function App() {
     fetchSyncedLots();
   }, [backendReadyTick]);
 
-  // Smart Health Heartbeat: fast 2.5s retry while backend is starting/offline, 5-min keep-alive once online
+  // Single initial backend readiness check on mount (no repeated keep-alive pings needed on Railway)
   useEffect(() => {
     let retryTimer = null;
-    let wasOffline = false;
     let cancelled = false;
+    let startupRetries = 0;
 
-    const keepAlivePing = async () => {
+    const checkInitialHealth = async () => {
       if (cancelled) return;
       try {
         const res = await fetch(`${getBackendUrl()}/api/health`, {
           method: 'GET',
           headers: { 'Cache-Control': 'no-cache' }
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) return;
         const data = await res.json().catch(() => ({}));
-        if (data.status === 'STARTING') {
-          wasOffline = true;
-          retryTimer = setTimeout(keepAlivePing, 2500);
+        if (data.status === 'STARTING' && startupRetries < 3) {
+          startupRetries += 1;
+          retryTimer = setTimeout(checkInitialHealth, 2500);
           return;
         }
-        if (wasOffline) {
-          wasOffline = false;
+        if (startupRetries > 0) {
           setBackendReadyTick(t => t + 1);
           window.dispatchEvent(new CustomEvent('backend-ready'));
         }
       } catch {
-        wasOffline = true;
-        retryTimer = setTimeout(keepAlivePing, 2500);
+        // Do not continuously poll/ping when offline
       }
     };
 
-    keepAlivePing();
-    const keepAliveInterval = setInterval(keepAlivePing, 300 * 1000);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        keepAlivePing();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    checkInitialHealth();
 
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
-      clearInterval(keepAliveInterval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

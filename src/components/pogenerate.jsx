@@ -263,6 +263,33 @@ async function fetchZipQualityData(signal) {
 // ============================
 // Optimized Lot Matrix Fetching
 // ============================
+const STANDARD_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE'];
+function resolveDynamicSizeKeys(rows = [], headerSizesStr = '') {
+    const keySet = new Set();
+    if (headerSizesStr && typeof headerSizesStr === 'string') {
+        headerSizesStr.split(/[,/|]+/).map(s => s.trim().toUpperCase()).filter(Boolean).forEach(k => keySet.add(k));
+    }
+    (rows || []).forEach(r => {
+        if (r && r.sizes && typeof r.sizes === 'object') {
+            Object.entries(r.sizes).forEach(([k, v]) => {
+                const clean = String(k || '').trim().toUpperCase();
+                if (clean && (Number(v) > 0 || keySet.has(clean) || !headerSizesStr)) {
+                    keySet.add(clean);
+                }
+            });
+        }
+    });
+    if (keySet.size === 0) return ['M', 'L', 'XL', 'XXL'];
+    return Array.from(keySet).sort((a, b) => {
+        const ia = STANDARD_SIZE_ORDER.indexOf(a);
+        const ib = STANDARD_SIZE_ORDER.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+    });
+}
+
 async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
     const { searchKey } = classifyLot(lotNo);
     console.log('Searching for lot locally:', { searchKey });
@@ -305,7 +332,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
                     }
                 }
 
-                const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+                const sizeKeys = resolveDynamicSizeKeys(data.rows || [], h.Sizes || h.sizes || data.sizes || '');
                 const totals = { perSize: {}, grand: 0 };
                 for (const k of sizeKeys) totals.perSize[k] = 0;
                 for (const row of (data.rows || [])) {
@@ -403,7 +430,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
             });
         }
 
-        const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+        const sizeKeys = resolveDynamicSizeKeys(matrixRows, '');
         const totals = { perSize: {}, grand: 0 };
         for (const k of sizeKeys) totals.perSize[k] = 0;
         for (const row of matrixRows) {

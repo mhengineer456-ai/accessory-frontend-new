@@ -262,6 +262,33 @@ async function fetchZipQualityData(signal) {
 // ============================
 // Optimized Lot Matrix Fetching
 // ============================
+const STANDARD_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE'];
+function resolveDynamicSizeKeys(rows = [], headerSizesStr = '') {
+    const keySet = new Set();
+    if (headerSizesStr && typeof headerSizesStr === 'string') {
+        headerSizesStr.split(/[,/|]+/).map(s => s.trim().toUpperCase()).filter(Boolean).forEach(k => keySet.add(k));
+    }
+    (rows || []).forEach(r => {
+        if (r && r.sizes && typeof r.sizes === 'object') {
+            Object.entries(r.sizes).forEach(([k, v]) => {
+                const clean = String(k || '').trim().toUpperCase();
+                if (clean && (Number(v) > 0 || keySet.has(clean) || !headerSizesStr)) {
+                    keySet.add(clean);
+                }
+            });
+        }
+    });
+    if (keySet.size === 0) return ['M', 'L', 'XL', 'XXL'];
+    return Array.from(keySet).sort((a, b) => {
+        const ia = STANDARD_SIZE_ORDER.indexOf(a);
+        const ib = STANDARD_SIZE_ORDER.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+    });
+}
+
 async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
     const { searchKey } = classifyLot(lotNo);
     console.log('Searching for lot locally:', { searchKey });
@@ -304,7 +331,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
                     }
                 }
 
-                const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+                const sizeKeys = resolveDynamicSizeKeys(data.rows || [], h.Sizes || h.sizes || data.sizes || '');
                 const totals = { perSize: {}, grand: 0 };
                 for (const k of sizeKeys) totals.perSize[k] = 0;
                 for (const row of (data.rows || [])) {
@@ -402,7 +429,7 @@ async function fetchLotMatrixViaSheetsApi(lotNo, signal) {
             });
         }
 
-        const sizeKeys = ['M', 'L', 'XL', 'XXL'];
+        const sizeKeys = resolveDynamicSizeKeys(matrixRows, '');
         const totals = { perSize: {}, grand: 0 };
         for (const k of sizeKeys) totals.perSize[k] = 0;
         for (const row of matrixRows) {
@@ -3154,15 +3181,15 @@ export default function DoriOrder({
         }
 
         .PrimaryBtn {
-          background: linear-gradient(135deg, var(--accent-hover, #4f46e5), var(--accent-color, #6366f1));
+          background: linear-gradient(135deg, #0b1d51 0%, #1e3a8a 100%);
           color: white;
-          box-shadow: 0 4px 12px var(--accent-light, rgba(99, 102, 241, 0.3));
+          box-shadow: 0 4px 12px rgba(11, 29, 81, 0.28);
         }
 
         .PrimaryBtn:hover:not(:disabled) {
-          background: linear-gradient(135deg, var(--accent-color, #6366f1), var(--accent-hover, #4f46e5));
+          background: linear-gradient(135deg, #1e3a8a 0%, #0b1d51 100%);
           transform: translateY(-2px);
-          box-shadow: 0 8px 20px var(--accent-light, rgba(99, 102, 241, 0.4));
+          box-shadow: 0 8px 20px rgba(11, 29, 81, 0.36);
         }
 
         .PrimaryBtn:disabled {
@@ -3242,22 +3269,16 @@ export default function DoriOrder({
 
         .ContentGrid {
           display: grid;
-          grid-template-columns: 1fr 2fr;
-          gap: 28px;
-        }
-
-        @media (max-width: 1100px) {
-          .ContentGrid {
-            grid-template-columns: 1fr;
-          }
+          grid-template-columns: 1fr;
+          gap: 16px;
         }
 
         .InfoPanel {
           background: #ffffff;
-          border-radius: 18px;
-          padding: 24px 26px;
-          box-shadow: 0 6px 24px -4px rgba(30, 64, 175, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
-          border: 1px solid #bfdbfe;
+          border-radius: 14px;
+          padding: 16px 20px;
+          box-shadow: 0 4px 18px rgba(11, 29, 81, 0.06);
+          border: 1px solid #dbeafe;
           display: flex;
           flex-direction: column;
           height: fit-content;
@@ -3265,10 +3286,10 @@ export default function DoriOrder({
 
         .TablePanel {
           background: #ffffff;
-          border-radius: 18px;
-          padding: 24px 26px;
-          box-shadow: 0 6px 24px -4px rgba(30, 64, 175, 0.07), 0 2px 6px -1px rgba(59, 130, 246, 0.04);
-          border: 1px solid #bfdbfe;
+          border-radius: 14px;
+          padding: 18px 20px;
+          box-shadow: 0 4px 18px rgba(11, 29, 81, 0.06);
+          border: 1px solid #dbeafe;
           overflow: hidden;
           display: flex;
           flex-direction: column;
@@ -3299,40 +3320,41 @@ export default function DoriOrder({
         .PanelHeader {
           display: flex;
           align-items: center;
-          gap: 12px;
-          margin-bottom: 20px;
-          padding-bottom: 16px;
+          gap: 10px;
+          margin-bottom: 14px;
+          padding-bottom: 12px;
           border-bottom: 1.5px solid #dbeafe;
         }
 
         .PanelHeader h3 {
           margin: 0;
-          font-size: 1.2rem;
+          font-size: 1.08rem;
           font-weight: 800;
-          color: #1e1b4b;
+          color: #0b1d51;
           font-family: var(--font-family-title);
         }
 
         .PanelHeader svg {
-          color: #1d4ed8;
-          font-size: 1.2rem;
+          color: #0b1d51;
+          font-size: 1.15rem;
         }
 
         .InfoGrid {
           display: grid;
-          gap: 12px;
-          margin-bottom: 22px;
+          grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+          gap: 10px;
+          margin-bottom: 14px;
         }
 
         .InfoItem {
           display: grid;
           grid-template-columns: auto 1fr;
-          gap: 14px;
+          gap: 10px;
           align-items: center;
-          padding: 13px 15px;
-          background: #fafaff;
-          border-radius: 13px;
-          border: 1px solid #bfdbfe;
+          padding: 10px 12px;
+          background: #f8fafc;
+          border-radius: 11px;
+          border: 1px solid #e2e8f0;
           transition: all 0.2s ease;
         }
 
@@ -3346,13 +3368,13 @@ export default function DoriOrder({
           display: flex;
           align-items: center;
           justify-content: center;
-          width: 42px;
-          height: 42px;
-          border-radius: 11px;
-          background: linear-gradient(135deg, #1e40af, #1d4ed8);
+          width: 36px;
+          height: 36px;
+          border-radius: 9px;
+          background: linear-gradient(135deg, #071330 0%, #0b1d51 60%, #1e3a8a 100%);
           color: white;
-          font-size: 1.05rem;
-          box-shadow: 0 4px 12px rgba(30, 64, 175, 0.25);
+          font-size: 0.95rem;
+          box-shadow: 0 3px 10px rgba(11, 29, 81, 0.22);
           flex-shrink: 0;
         }
 
@@ -4128,40 +4150,41 @@ export default function DoriOrder({
                 </div>
             )}
 
-            {/* If lot matrix IS searched, show compact horizontal search header */}
+            {/* If lot matrix IS searched, show Royal Navy horizontal search header */}
             {matrix && (
                 <div style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     flexWrap: 'wrap',
-                    gap: '20px',
-                    padding: '16px 24px',
-                    background: 'var(--bg-secondary)',
-                    borderRadius: '16px',
-                    border: '1px solid var(--border-color)',
-                    marginBottom: '28px',
-                    boxShadow: 'var(--shadow-sm)'
+                    gap: '16px',
+                    padding: '14px 20px',
+                    background: 'linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%)',
+                    borderRadius: '14px',
+                    border: '1px solid rgba(255, 255, 255, 0.14)',
+                    marginBottom: '16px',
+                    boxShadow: '0 8px 24px rgba(7, 19, 48, 0.16)'
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <div style={{
-                            width: '44px',
-                            height: '44px',
-                            borderRadius: '12px',
-                            background: 'var(--accent-light, rgba(99, 102, 241, 0.12))',
-                            color: 'var(--accent-color, #6366f1)',
+                            width: '40px',
+                            height: '40px',
+                            borderRadius: '10px',
+                            background: 'rgba(255, 255, 255, 0.14)',
+                            border: '1px solid rgba(255, 255, 255, 0.22)',
+                            color: '#ffffff',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: '20px'
+                            fontSize: '18px'
                         }}>
                             <FiPackage />
                         </div>
                         <div>
-                            <h2 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                                Lot #{matrix.lotNumber} PO Panel
+                            <h2 style={{ fontSize: '1.15rem', fontWeight: '800', margin: 0, color: '#ffffff' }}>
+                                Lot #{matrix.lotNumber} — Dori PO Workspace
                             </h2>
-                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                            <p style={{ fontSize: '0.8rem', color: '#bfdbfe', margin: '2px 0 0 0' }}>
                                 {matrix.style || 'No Style'} • {matrix.fabric || 'No Fabric'} • {matrix.garmentType || 'No Type'}
                             </p>
                         </div>
