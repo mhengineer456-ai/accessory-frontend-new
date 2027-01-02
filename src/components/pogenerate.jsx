@@ -621,26 +621,6 @@ async function fetchPriorOrdersForLot(lotNo, signal) {
     } catch (err) {
         console.warn('Could not fetch prior zip orders from API:', err.message);
     }
-
-    if (orders.length === 0) {
-        try {
-            const sheetOrders = await fetchExistingPurchaseOrders(lotNo, signal);
-            if (sheetOrders && Array.isArray(sheetOrders)) {
-                sheetOrders.forEach((so, idx) => {
-                    orders.push({
-                        id: `sheet-${idx}`,
-                        poNumber: `PO (Sheet #${idx + 1})`,
-                        version: idx + 1,
-                        date: '',
-                        supervisor: '',
-                        totalPieces: 0,
-                        selections: so || {},
-                        raw: so
-                    });
-                });
-            }
-        } catch (_) { }
-    }
     return orders;
 }
 
@@ -1700,7 +1680,7 @@ export const generateIssuePdf = async (matrix, {
         doc.text(`Page ${currentPage} of ${pageCount}`, W / 2, H - 10, { align: 'center' });
     };
 
-    const drawFooterWithSignatures = () => {
+    const drawFooterWithSignatures = (hidePrevAndPending = false) => {
         const CM = M + borderPad;
         const contentWidth = W - (CM * 2);
 
@@ -1749,109 +1729,111 @@ export const generateIssuePdf = async (matrix, {
         const prevBoxX = CM;
         const prevBoxY = pendingBoxY;
 
-        doc.setDrawColor(0);
-        doc.setLineWidth(line);
-        doc.rect(prevBoxX, prevBoxY, prevBoxWidth, prevBoxHeight);
+        if (!hidePrevAndPending) {
+            doc.setDrawColor(0);
+            doc.setLineWidth(line);
+            doc.rect(prevBoxX, prevBoxY, prevBoxWidth, prevBoxHeight);
 
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(0, 0, 0);
-        doc.text('PREVIOUS ORDER DETAILS', prevBoxX + prevBoxWidth / 2, prevBoxY + 8, { align: 'center' });
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            doc.setTextColor(0, 0, 0);
+            doc.text('PREVIOUS ORDER DETAILS', prevBoxX + prevBoxWidth / 2, prevBoxY + 8, { align: 'center' });
 
-        doc.setLineWidth(0.5);
-        doc.line(prevBoxX + 5, prevBoxY + 12, prevBoxX + prevBoxWidth - 5, prevBoxY + 12);
+            doc.setLineWidth(0.5);
+            doc.line(prevBoxX + 5, prevBoxY + 12, prevBoxX + prevBoxWidth - 5, prevBoxY + 12);
 
-        // Aggregate previously ordered items & pieces
-        const allPrevItems = [];
-        let totalPrevPcs = 0;
-        if (priorSummary && priorSummary.length > 0) {
-            priorSummary.forEach(ord => {
-                totalPrevPcs += (ord.totalPieces || 0);
-                (ord.items || []).forEach(it => {
-                    allPrevItems.push({
-                        poNumber: ord.poNumber,
-                        color: it.color,
-                        type: it.type,
-                        pieces: it.pieces
+            // Aggregate previously ordered items & pieces
+            const allPrevItems = [];
+            let totalPrevPcs = 0;
+            if (priorSummary && priorSummary.length > 0) {
+                priorSummary.forEach(ord => {
+                    totalPrevPcs += (ord.totalPieces || 0);
+                    (ord.items || []).forEach(it => {
+                        allPrevItems.push({
+                            poNumber: ord.poNumber,
+                            color: it.color,
+                            type: it.type,
+                            pieces: it.pieces
+                        });
                     });
                 });
-            });
-        }
+            }
 
-        if (allPrevItems.length > 0 || totalPrevPcs > 0) {
-            // Line 1: Previous PO Number(s) & Total Pieces
-            const poLabels = priorSummary.map(o => o.poNumber).filter(Boolean).join(', ');
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.5);
-            doc.text(`PREV PO: ${poLabels || '—'}`, prevBoxX + 8, prevBoxY + 22);
+            if (allPrevItems.length > 0 || totalPrevPcs > 0) {
+                // Line 1: Previous PO Number(s) & Total Pieces
+                const poLabels = priorSummary.map(o => o.poNumber).filter(Boolean).join(', ');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.5);
+                doc.text(`PREV PO: ${poLabels || '—'}`, prevBoxX + 8, prevBoxY + 22);
 
-            doc.setFont('helvetica', 'bold');
-            doc.text(`TOTAL PREV PCS: ${totalPrevPcs.toLocaleString()}`, prevBoxX + prevBoxWidth - 8, prevBoxY + 22, { align: 'right' });
+                doc.setFont('helvetica', 'bold');
+                doc.text(`TOTAL PREV PCS: ${totalPrevPcs.toLocaleString()}`, prevBoxX + prevBoxWidth - 8, prevBoxY + 22, { align: 'right' });
 
-            // Line 2 & 3: COLOUR & PCS in 2 clean columns
-            if (allPrevItems.length > 0) {
-                const colWidth = (prevBoxWidth - 16) / 2;
-                const maxItemsToShow = 4;
-                const itemsToShow = allPrevItems.slice(0, maxItemsToShow);
+                // Line 2 & 3: COLOUR & PCS in 2 clean columns
+                if (allPrevItems.length > 0) {
+                    const colWidth = (prevBoxWidth - 16) / 2;
+                    const maxItemsToShow = 4;
+                    const itemsToShow = allPrevItems.slice(0, maxItemsToShow);
 
-                itemsToShow.forEach((it, idx) => {
-                    const colIdx = idx % 2;
-                    const rowIdx = Math.floor(idx / 2);
-                    const itemX = prevBoxX + 8 + (colIdx * colWidth);
-                    const itemY = prevBoxY + 33 + (rowIdx * 10);
+                    itemsToShow.forEach((it, idx) => {
+                        const colIdx = idx % 2;
+                        const rowIdx = Math.floor(idx / 2);
+                        const itemX = prevBoxX + 8 + (colIdx * colWidth);
+                        const itemY = prevBoxY + 33 + (rowIdx * 10);
 
-                    doc.setFont('helvetica', 'bold');
-                    doc.setFontSize(7.5);
-                    doc.text('COLOUR:', itemX, itemY);
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(7.5);
+                        doc.text('COLOUR:', itemX, itemY);
 
+                        doc.setFont('helvetica', 'normal');
+                        const colorText = ` ${it.color} - ${it.pieces.toLocaleString()} Pcs${it.type ? ` (${it.type})` : ''}`;
+                        doc.text(colorText, itemX + 38, itemY);
+                    });
+
+                    if (allPrevItems.length > maxItemsToShow) {
+                        doc.setFont('helvetica', 'italic');
+                        doc.setFontSize(7);
+                        doc.text(`+${allPrevItems.length - maxItemsToShow} more...`, prevBoxX + prevBoxWidth - 8, prevBoxY + 43, { align: 'right' });
+                    }
+                } else {
                     doc.setFont('helvetica', 'normal');
-                    const colorText = ` ${it.color} - ${it.pieces.toLocaleString()} Pcs${it.type ? ` (${it.type})` : ''}`;
-                    doc.text(colorText, itemX + 38, itemY);
-                });
-
-                if (allPrevItems.length > maxItemsToShow) {
-                    doc.setFont('helvetica', 'italic');
-                    doc.setFontSize(7);
-                    doc.text(`+${allPrevItems.length - maxItemsToShow} more...`, prevBoxX + prevBoxWidth - 8, prevBoxY + 43, { align: 'right' });
+                    doc.setFontSize(7.5);
+                    doc.text(`Total recorded previous quantity: ${totalPrevPcs.toLocaleString()} Pcs`, prevBoxX + 8, prevBoxY + 34);
                 }
             } else {
                 doc.setFont('helvetica', 'normal');
-                doc.setFontSize(7.5);
-                doc.text(`Total recorded previous quantity: ${totalPrevPcs.toLocaleString()} Pcs`, prevBoxX + 8, prevBoxY + 34);
+                doc.setFontSize(8);
+                doc.setTextColor(110, 110, 110);
+                doc.text('PREVIOUS ORDER: None (Initial Purchase Order for this Lot)', prevBoxX + prevBoxWidth / 2, prevBoxY + 30, { align: 'center' });
+                doc.setTextColor(0, 0, 0);
             }
-        } else {
-            doc.setFont('helvetica', 'normal');
+
+            // Pending Status Box
+
+            doc.setDrawColor(0);
+            doc.setLineWidth(line);
+            doc.rect(pendingBoxX, pendingBoxY, pendingBoxWidth, pendingBoxHeight);
+
+            doc.setFont('helvetica', 'bold');
             doc.setFontSize(8);
-            doc.setTextColor(110, 110, 110);
-            doc.text('PREVIOUS ORDER: None (Initial Purchase Order for this Lot)', prevBoxX + prevBoxWidth / 2, prevBoxY + 30, { align: 'center' });
             doc.setTextColor(0, 0, 0);
+            doc.text('PENDING STATUS', pendingBoxX + pendingBoxWidth / 2, pendingBoxY + 8, { align: 'center' });
+
+            doc.setLineWidth(0.5);
+            doc.line(pendingBoxX + 5, pendingBoxY + 12, pendingBoxX + pendingBoxWidth - 5, pendingBoxY + 12);
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.text('PENDING LOTS:', pendingBoxX + 8, pendingBoxY + 22);
+            doc.setFontSize(11);
+            doc.text(`${pendingData.pendingLots || 0}`, pendingBoxX + pendingBoxWidth - 8, pendingBoxY + 22, { align: 'right' });
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            doc.text('PENDING PIECES:', pendingBoxX + 8, pendingBoxY + 35);
+            doc.setFontSize(10);
+            doc.text(`${(pendingData.totalPendingPieces || 0).toLocaleString()}`, pendingBoxX + pendingBoxWidth - 8, pendingBoxY + 35, { align: 'right' });
         }
-
-        // Pending Status Box
-
-        doc.setDrawColor(0);
-        doc.setLineWidth(line);
-        doc.rect(pendingBoxX, pendingBoxY, pendingBoxWidth, pendingBoxHeight);
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(0, 0, 0);
-        doc.text('PENDING STATUS', pendingBoxX + pendingBoxWidth / 2, pendingBoxY + 8, { align: 'center' });
-
-        doc.setLineWidth(0.5);
-        doc.line(pendingBoxX + 5, pendingBoxY + 12, pendingBoxX + pendingBoxWidth - 5, pendingBoxY + 12);
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.text('PENDING LOTS:', pendingBoxX + 8, pendingBoxY + 22);
-        doc.setFontSize(11);
-        doc.text(`${pendingData.pendingLots || 0}`, pendingBoxX + pendingBoxWidth - 8, pendingBoxY + 22, { align: 'right' });
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.text('PENDING PIECES:', pendingBoxX + 8, pendingBoxY + 35);
-        doc.setFontSize(10);
-        doc.text(`${(pendingData.totalPendingPieces || 0).toLocaleString()}`, pendingBoxX + pendingBoxWidth - 8, pendingBoxY + 35, { align: 'right' });
 
         const instructionsY = signatureSectionY + signatureBoxHeight + 15;
         const centerX = CM + contentWidth / 2;
@@ -1866,10 +1848,10 @@ export const generateIssuePdf = async (matrix, {
         doc.text('• LEFT QR: Scan when material enters the gate - updates Gate Entry Person & Date', centerX, instructionsY + 12, { align: 'center' });
         doc.text('• RIGHT QR: Scan when material is received - updates Material Received status & Date', centerX, instructionsY + 24, { align: 'center' });
 
-        // Supplier Entry QR centered right above Previous Order / Pending Status boxes (same 85x85 size as upper scanners)
+        // Supplier Entry QR centered right above Previous Order / Pending Status boxes (or signatures on Supplier Copy)
         const supplierQRSize = 85;
         const supplierQRX = CM + (contentWidth - supplierQRSize) / 2;
-        const supplierQRY = pendingBoxY - supplierQRSize - 8;
+        const supplierQRY = (hidePrevAndPending ? signatureSectionY : pendingBoxY) - supplierQRSize - 8;
 
         doc.setDrawColor(0);
         doc.setTextColor(0);
@@ -2118,7 +2100,7 @@ export const generateIssuePdf = async (matrix, {
             if (p > copyStartPage) {
                 drawHeader(copy.label);
             }
-            drawFooterWithSignatures();
+            drawFooterWithSignatures(!copy.isRateWise);
         }
     });
 

@@ -42,7 +42,7 @@ const lazyWithRetry = (importer) =>
       if (isChunkLoadError(err)) {
         const reloaded = triggerSafeReload('lazy_chunk_error', { forceManual: false });
         if (reloaded) {
-          return new Promise(() => {});
+          return new Promise(() => { });
         }
       }
       throw err;
@@ -379,6 +379,38 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const [deploymentState, setDeploymentState] = useState(() => getDeploymentSnapshot());
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
+  const [sidebarSearchMatchCount, setSidebarSearchMatchCount] = useState(null);
+  const sidebarMenuRef = useRef(null);
+
+  const [dbSaveError, setDbSaveError] = useState(null);
+
+  useEffect(() => {
+    const onSaveError = (e) => {
+      setDbSaveError(e?.detail || { message: 'Failed to save to database. Please retry.' });
+    };
+    const onSaveOk = () => {
+      setDbSaveError(null);
+    };
+    window.addEventListener('db:save-error', onSaveError);
+    window.addEventListener('db:save-ok', onSaveOk);
+    return () => {
+      window.removeEventListener('db:save-error', onSaveError);
+      window.removeEventListener('db:save-ok', onSaveOk);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (deploymentState.activeTxCount <= 0) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = 'Data is currently saving to the database. Please wait before leaving.';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [deploymentState.activeTxCount]);
+
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
 
   // Production-grade Deployment Update Manager (2-min check + visibility + multi-tab + transaction guard)
@@ -685,6 +717,27 @@ export default function App() {
       return false;
     }
   });
+
+  useEffect(() => {
+    const menuEl = sidebarMenuRef.current;
+    if (!menuEl) return;
+    const q = sidebarSearchQuery.trim().toLowerCase();
+    const items = menuEl.querySelectorAll('li.sidebar-item');
+    let matches = 0;
+    items.forEach((item) => {
+      if (!q) {
+        item.style.display = '';
+        matches++;
+        return;
+      }
+      const text = (item.textContent || '').toLowerCase();
+      const title = (item.getAttribute('title') || '').toLowerCase();
+      const isMatch = text.includes(q) || title.includes(q);
+      item.style.display = isMatch ? '' : 'none';
+      if (isMatch) matches++;
+    });
+    setSidebarSearchMatchCount(q ? matches : null);
+  }, [sidebarSearchQuery, currentUser?.role, isSidebarCollapsed]);
 
   const toggleSidebar = () => {
     if (window.innerWidth < 1024) {
@@ -1452,8 +1505,27 @@ export default function App() {
     };
 
     loadActiveTabDatasets();
-    const refreshInterval = setInterval(loadActiveTabDatasets, 300000);
-    return () => clearInterval(refreshInterval);
+    let lastRefreshAt = Date.now();
+    const refreshInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      lastRefreshAt = Date.now();
+      loadActiveTabDatasets();
+    }, 300000);
+    const handleVisibilityRefresh = () => {
+      if (typeof document !== 'undefined' && !document.hidden && Date.now() - lastRefreshAt >= 300000) {
+        lastRefreshAt = Date.now();
+        loadActiveTabDatasets();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    }
+    return () => {
+      clearInterval(refreshInterval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      }
+    };
   }, [currentUser, activeTab, backendReadyTick]);
 
   useEffect(() => {
@@ -2843,8 +2915,81 @@ export default function App() {
           )}
         </div>
 
+        {!isSidebarCollapsed && (
+          <div style={{ padding: '10px 12px 6px 12px', borderBottom: '1px solid rgba(147, 197, 253, 0.12)' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: '10px',
+                  color: '#93c5fd',
+                  pointerEvents: 'none'
+                }}
+              />
+              <input
+                type="text"
+                value={sidebarSearchQuery}
+                onChange={(e) => setSidebarSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSidebarSearchQuery('');
+                  } else if (e.key === 'Enter' && sidebarSearchQuery.trim() && sidebarMenuRef.current) {
+                    const firstVisible = Array.from(sidebarMenuRef.current.querySelectorAll('li.sidebar-item'))
+                      .find(el => el.style.display !== 'none');
+                    if (firstVisible) {
+                      firstVisible.click();
+                    }
+                  }
+                }}
+                placeholder="Search menu..."
+                aria-label="Search sidebar menu"
+                style={{
+                  width: '100%',
+                  height: '33px',
+                  paddingLeft: '30px',
+                  paddingRight: sidebarSearchQuery ? '28px' : '10px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(147, 197, 253, 0.22)',
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: '500',
+                  outline: 'none'
+                }}
+              />
+              {sidebarSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarSearchQuery('')}
+                  title="Clear menu search"
+                  aria-label="Clear menu search"
+                  style={{
+                    position: 'absolute',
+                    right: '6px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#cbd5e1',
+                    cursor: 'pointer',
+                    padding: '2px',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            {sidebarSearchMatchCount === 0 && (
+              <div style={{ fontSize: '11px', color: '#93c5fd', padding: '6px 4px 2px 4px', textAlign: 'center' }}>
+                No matching menu
+              </div>
+            )}
+          </div>
+        )}
+
         <nav className="sidebar-nav">
-          <ul className="sidebar-menu">
+          <ul className="sidebar-menu" ref={sidebarMenuRef}>
             {/* Dashboard */}
             {hasTabAccess('dashboard', currentUser?.role) && (
               <li
@@ -2857,185 +3002,129 @@ export default function App() {
               </li>
             )}
 
-            {/* ADMIN DESIGN PANEL SUBMENU */}
+            {/* ADMIN DIRECT TABS (FLAT LIST — NO DESIGN/STORE PANEL DROPDOWNS) */}
             {currentUser?.role === 'Admin' && (
               <>
-                <li
-                  className={`sidebar-item ${['design', 'bom_allotment', 'material_verification', 'material_details', 'rgp', 'zip_po', 'dori_po', 'zip_dori_issue', 'generate_po', 'history', 'scanner_logs', 'scanner_details', 'only_cutting'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
-                  onClick={() => {
-                    if (isSidebarCollapsed) {
-                      setIsSidebarCollapsed(false);
-                      setAdminDesignMenuOpen(true);
-                    } else {
-                      setAdminDesignMenuOpen(!adminDesignMenuOpen);
-                    }
-                  }}
-                  title="Design Panel"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <Scissors size={18} />
-                    <span className="sidebar-text">Design Panel</span>
-                  </div>
-                  <span className="sidebar-arrow-icon">
-                    {adminDesignMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  </span>
+                <li className={`sidebar-item ${activeTab === 'design' ? 'active' : ''}`} onClick={() => handleTabClick('design')} title="Below of Material">
+                  <Layers3 size={18} />
+                  <span className="sidebar-text">Below of Material</span>
                 </li>
-                {adminDesignMenuOpen && (
-                  <ul className="sidebar-submenu">
-                    <li className={`sidebar-subitem ${activeTab === 'design' ? 'active' : ''}`} onClick={() => handleTabClick('design')} title="Below of Material">
-                      <span className="sidebar-text">Below of Material</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
-                      <span className="sidebar-text">📦 BOM Stock Allotment</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'material_verification' ? 'active' : ''}`} onClick={() => handleTabClick('material_verification')} title="Stock Accessories">
-                      <span className="sidebar-text">Stock Accessories</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'material_details' ? 'active' : ''}`} onClick={() => handleTabClick('material_details')} title="Material Detail">
-                      <span className="sidebar-text">Material Detail</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp' ? 'active' : ''}`} onClick={() => handleTabClick('rgp')} title="Returnable Gate Pass">
-                      <span className="sidebar-text">Returnable Gate Pass</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
-                      <span className="sidebar-text">⚡ RGP (Without BOM)</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
-                      <span className="sidebar-text">🎨 RGP Dyeing</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'zip_po' ? 'active' : ''}`} onClick={() => { handleTabClick('zip_po'); setPrefilledPoType('zip'); }} title="Zip Purcharge Orders">
-                      <span className="sidebar-text">Zip Purcharge Orders</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'dori_po' ? 'active' : ''}`} onClick={() => { handleTabClick('dori_po'); setPrefilledPoType('dori'); }} title="Dori Purcharge Orders">
-                      <span className="sidebar-text">Dori Purcharge Orders</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'zip_dori_issue' ? 'active' : ''}`} onClick={() => handleTabClick('zip_dori_issue')} title="Zip & Dori Issue">
-                      <span className="sidebar-text">Zip &amp; Dori Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => { handleTabClick('elastic_issue'); }} title="Elastic Issue">
-                      <span className="sidebar-text">Elastic Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO">
-                      <span className="sidebar-text">Generate PO</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
-                      <span className="sidebar-text">Production Work</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
-                      <span className="sidebar-text">Scanner Log</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
-                      <span className="sidebar-text">Scanner Details</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'only_cutting' ? 'active' : ''}`} onClick={() => handleTabClick('only_cutting')} title="Only Cutting">
-                      <span className="sidebar-text">Only Cutting</span>
-                    </li>
-                  </ul>
-                )}
-              </>
-            )}
-
-            {/* ADMIN STORE PANEL SUBMENU */}
-            {currentUser?.role === 'Admin' && (
-              <>
-                <li
-                  className={`sidebar-item ${['weight_capture', 'manually_weight_capture', 'material_issue', 'barcode_material_issue', 'without_bom_material_issue', 'extra_material_issue', 'return_material', 'material_details', 'material_transfer', 'warehouse_locations', 'history', 'scanner_logs', 'scanner_details', 'po_verification', 'rgp', 'generate_po', 'item_codes', 'cone_item_codes', 'challan', 'movement_report'].includes(activeTab) && activeTab !== 'history' ? 'active' : ''}`}
-                  onClick={() => {
-                    if (isSidebarCollapsed) {
-                      setIsSidebarCollapsed(false);
-                      setAdminStoreMenuOpen(true);
-                    } else {
-                      setAdminStoreMenuOpen(!adminStoreMenuOpen);
-                    }
-                  }}
-                  title="Store Panel"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <Layers size={18} />
-                    <span className="sidebar-text">Store Panel</span>
-                  </div>
-                  <span className="sidebar-arrow-icon">
-                    {adminStoreMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  </span>
+                <li className={`sidebar-item ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
+                  <Boxes size={18} />
+                  <span className="sidebar-text">BOM Stock Allotment</span>
                 </li>
-                {adminStoreMenuOpen && (
-                  <ul className="sidebar-submenu">
-                    <li className={`sidebar-subitem ${activeTab === 'weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('weight_capture')} title="Material Add (Scale)">
-                      <span className="sidebar-text">Material Add (Scale)</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'manually_weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('manually_weight_capture')} title="Manual Material Add">
-                      <span className="sidebar-text">Manual Material Add</span>
-                    </li>
-                    <li className={`sidebar-subitem ${['material_issue', 'bone_issue', 'bone_po'].includes(activeTab) ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
-                      <span className="sidebar-text">Material Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'barcode_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('barcode_material_issue')} title="Barcode Material Issue">
-                      <span className="sidebar-text">⚡ Barcode Material Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'without_bom_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('without_bom_material_issue')} title="Material Issue (Without BOM)">
-                      <span className="sidebar-text">⚡ Without BOM Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'challan' ? 'active' : ''}`} onClick={() => handleTabClick('challan')} title="Component Challan">
-                      <span className="sidebar-text">📦 Component Challan</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
-                      <span className="sidebar-text">📦 BOM Stock Allotment</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'movement_report' ? 'active' : ''}`} onClick={() => handleTabClick('movement_report')} title="All Issued & Added Material Report">
-                      <span className="sidebar-text">📊 Movement Report (All Issues)</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'extra_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('extra_material_issue')} title="Extra Material Issue">
-                      <span className="sidebar-text">Extra Material Issue</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'return_material' ? 'active' : ''}`} onClick={() => handleTabClick('return_material')} title="Return Material">
-                      <span className="sidebar-text">Return Material</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'material_details' ? 'active' : ''}`} onClick={() => handleTabClick('material_details')} title="Material Detail">
-                      <span className="sidebar-text">Material Detail</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'material_transfer' ? 'active' : ''}`} onClick={() => handleTabClick('material_transfer')} title="Material Transfer">
-                      <span className="sidebar-text">Material Transfer</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'warehouse_locations' ? 'active' : ''}`} onClick={() => handleTabClick('warehouse_locations')} title="Warehouse Locations">
-                      <span className="sidebar-text">Warehouse Locations</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp' ? 'active' : ''}`} onClick={() => handleTabClick('rgp')} title="Returnable Gate Pass">
-                      <span className="sidebar-text">Returnable Gate Pass</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
-                      <span className="sidebar-text">⚡ RGP (Without BOM)</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
-                      <span className="sidebar-text">🎨 RGP Dyeing</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO">
-                      <span className="sidebar-text">Generate PO</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('item_codes')} title="Item Code Generator">
-                      <span className="sidebar-text">🏷️ Item Code Generator</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
-                      <span className="sidebar-text">🧵 Yarn Item Code</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
-                      <span className="sidebar-text">Production Work</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
-                      <span className="sidebar-text">Scanner Log</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
-                      <span className="sidebar-text">Scanner Details</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'po_verification' ? 'active' : ''}`} onClick={() => handleTabClick('po_verification')} title="PO Verification">
-                      <span className="sidebar-text">PO Verification</span>
-                    </li>
-                    <li className={`sidebar-subitem ${activeTab === 'only_cutting' ? 'active' : ''}`} onClick={() => handleTabClick('only_cutting')} title="Only Cutting">
-                      <span className="sidebar-text">Only Cutting</span>
-                    </li>
-                  </ul>
-                )}
+                <li className={`sidebar-item ${activeTab === 'material_verification' ? 'active' : ''}`} onClick={() => handleTabClick('material_verification')} title="Stock Accessories">
+                  <CheckSquare size={18} />
+                  <span className="sidebar-text">Stock Accessories</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'zip_po' ? 'active' : ''}`} onClick={() => { handleTabClick('zip_po'); setPrefilledPoType('zip'); }} title="Zip Purcharge Orders">
+                  <FileText size={18} />
+                  <span className="sidebar-text">Zip Purcharge Orders</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'dori_po' ? 'active' : ''}`} onClick={() => { handleTabClick('dori_po'); setPrefilledPoType('dori'); }} title="Dori Purcharge Orders">
+                  <FileText size={18} />
+                  <span className="sidebar-text">Dori Purcharge Orders</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'zip_dori_issue' ? 'active' : ''}`} onClick={() => handleTabClick('zip_dori_issue')} title="Zip & Dori Issue">
+                  <Send size={18} />
+                  <span className="sidebar-text">Zip &amp; Dori Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'elastic_issue' || activeTab === 'elastic_po' ? 'active' : ''}`} onClick={() => handleTabClick('elastic_issue')} title="Elastic Issue">
+                  <Sliders size={18} />
+                  <span className="sidebar-text">Elastic Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'generate_po' ? 'active' : ''}`} onClick={() => handleTabClick('generate_po')} title="Generate PO">
+                  <FileText size={18} />
+                  <span className="sidebar-text">Generate PO</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'only_cutting' ? 'active' : ''}`} onClick={() => handleTabClick('only_cutting')} title="Only Cutting">
+                  <Scissors size={18} />
+                  <span className="sidebar-text">Only Cutting</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('weight_capture')} title="Material Add (Scale)">
+                  <PackagePlus size={18} />
+                  <span className="sidebar-text">Material Add (Scale)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'manually_weight_capture' ? 'active' : ''}`} onClick={() => handleTabClick('manually_weight_capture')} title="Manual Material Add">
+                  <ClipboardList size={18} />
+                  <span className="sidebar-text">Manual Material Add</span>
+                </li>
+                <li className={`sidebar-item ${['material_issue', 'bone_issue', 'bone_po'].includes(activeTab) ? 'active' : ''}`} onClick={() => handleTabClick('material_issue')} title="Material Issue">
+                  <Send size={18} />
+                  <span className="sidebar-text">Material Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'barcode_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('barcode_material_issue')} title="Barcode Material Issue">
+                  <Barcode size={18} />
+                  <span className="sidebar-text">Barcode Material Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'without_bom_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('without_bom_material_issue')} title="Material Issue (Without BOM)">
+                  <Sparkles size={18} />
+                  <span className="sidebar-text">Without BOM Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'challan' ? 'active' : ''}`} onClick={() => handleTabClick('challan')} title="Component Challan">
+                  <FileText size={18} />
+                  <span className="sidebar-text">Component Challan</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'movement_report' ? 'active' : ''}`} onClick={() => handleTabClick('movement_report')} title="All Issued & Added Material Report">
+                  <FileSpreadsheet size={18} />
+                  <span className="sidebar-text">Movement Report</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'extra_material_issue' ? 'active' : ''}`} onClick={() => handleTabClick('extra_material_issue')} title="Extra Material Issue">
+                  <PackagePlus size={18} />
+                  <span className="sidebar-text">Extra Material Issue</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'return_material' ? 'active' : ''}`} onClick={() => handleTabClick('return_material')} title="Return Material">
+                  <RotateCcw size={18} />
+                  <span className="sidebar-text">Return Material</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'material_details' ? 'active' : ''}`} onClick={() => handleTabClick('material_details')} title="Material Detail">
+                  <Layers size={18} />
+                  <span className="sidebar-text">Material Detail</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'material_transfer' ? 'active' : ''}`} onClick={() => handleTabClick('material_transfer')} title="Material Transfer">
+                  <ArrowLeftRight size={18} />
+                  <span className="sidebar-text">Material Transfer</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'warehouse_locations' ? 'active' : ''}`} onClick={() => handleTabClick('warehouse_locations')} title="Warehouse Locations">
+                  <Boxes size={18} />
+                  <span className="sidebar-text">Warehouse Locations</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp' ? 'active' : ''}`} onClick={() => handleTabClick('rgp')} title="Returnable Gate Pass">
+                  <Truck size={18} />
+                  <span className="sidebar-text">Returnable Gate Pass</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_without_bom' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_without_bom')} title="Returnable Gate Pass (Without BOM)">
+                  <Truck size={18} />
+                  <span className="sidebar-text">RGP (Without BOM)</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'rgp_dyeing' ? 'active' : ''}`} onClick={() => handleTabClick('rgp_dyeing')} title="RGP Dyeing">
+                  <Tag size={18} />
+                  <span className="sidebar-text">RGP Dyeing</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('item_codes')} title="Item Code Generator">
+                  <Tag size={18} />
+                  <span className="sidebar-text">Item Code Generator</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'cone_item_codes' ? 'active' : ''}`} onClick={() => handleTabClick('cone_item_codes')} title="Yarn Item Code Master">
+                  <Disc size={18} />
+                  <span className="sidebar-text">Yarn Item Code</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabClick('history')} title="Production Work">
+                  <History size={18} />
+                  <span className="sidebar-text">Production Work</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'scanner_logs' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_logs')} title="Scanner Log">
+                  <QrCode size={18} />
+                  <span className="sidebar-text">Scanner Log</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'scanner_details' ? 'active' : ''}`} onClick={() => handleTabClick('scanner_details')} title="Scanner Details">
+                  <Scan size={18} />
+                  <span className="sidebar-text">Scanner Details</span>
+                </li>
+                <li className={`sidebar-item ${activeTab === 'po_verification' ? 'active' : ''}`} onClick={() => handleTabClick('po_verification')} title="PO Verification">
+                  <PackageCheck size={18} />
+                  <span className="sidebar-text">PO Verification</span>
+                </li>
               </>
             )}
 
@@ -3116,7 +3205,7 @@ export default function App() {
                 </li>
                 <li className={`sidebar-item ${activeTab === 'bom_allotment' ? 'active' : ''}`} onClick={() => handleTabClick('bom_allotment')} title="BOM Stock Allotment">
                   <Boxes size={18} />
-                  <span className="sidebar-text">BOM Stock Allotment</span>
+                  <span className="sidebar-text">Virtual Stock Allotment</span>
                 </li>
                 <li className={`sidebar-item ${activeTab === 'material_verification' ? 'active' : ''}`} onClick={() => handleTabClick('material_verification')} title="Stock Accessories">
                   <CheckSquare size={18} />
@@ -3631,213 +3720,213 @@ export default function App() {
                   !dismissedNotifications.includes(req.id)
                 );
                 return (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '48px',
-                    right: 0,
-                    width: '360px',
-                    maxWidth: 'calc(100vw - 24px)',
-                    borderRadius: '14px',
-                    overflow: 'hidden',
-                    zIndex: 1000,
-                    boxShadow: '0 20px 48px rgba(15, 23, 42, 0.22)',
-                    border: '1.5px solid #bfdbfe',
-                    backgroundColor: '#ffffff'
-                  }}
-                >
-                  {/* Deep Navy Header */}
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '12px 16px',
-                    background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
-                    color: '#ffffff'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontWeight: '800', fontSize: '13.5px', letterSpacing: '0.01em' }}>
-                        🔔 Notifications
-                      </span>
-                      {pendingVerifications.length > 0 && (
-                        <span style={{
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          backgroundColor: '#ef4444',
-                          color: '#ffffff'
-                        }}>
-                          {pendingVerifications.length}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '48px',
+                      right: 0,
+                      width: '360px',
+                      maxWidth: 'calc(100vw - 24px)',
+                      borderRadius: '14px',
+                      overflow: 'hidden',
+                      zIndex: 1000,
+                      boxShadow: '0 20px 48px rgba(15, 23, 42, 0.22)',
+                      border: '1.5px solid #bfdbfe',
+                      backgroundColor: '#ffffff'
+                    }}
+                  >
+                    {/* Deep Navy Header */}
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '12px 16px',
+                      background: 'linear-gradient(135deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)',
+                      color: '#ffffff'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontWeight: '800', fontSize: '13.5px', letterSpacing: '0.01em' }}>
+                          🔔 Notifications
                         </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      {pendingVerifications.length > 0 && (
+                        {pendingVerifications.length > 0 && (
+                          <span style={{
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            backgroundColor: '#ef4444',
+                            color: '#ffffff'
+                          }}>
+                            {pendingVerifications.length}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {pendingVerifications.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDismissedNotifications(prev => [...new Set([...prev, ...pendingVerifications.map(r => r.id)])])}
+                            style={{
+                              fontSize: '11px',
+                              color: '#bfdbfe',
+                              background: 'rgba(255,255,255,0.1)',
+                              border: '1px solid rgba(255,255,255,0.2)',
+                              borderRadius: '6px',
+                              padding: '3px 8px',
+                              cursor: 'pointer',
+                              fontWeight: '700'
+                            }}
+                          >
+                            Clear All
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setDismissedNotifications(prev => [...new Set([...prev, ...pendingVerifications.map(r => r.id)])])}
+                          onClick={() => setShowNotificationsDropdown(false)}
                           style={{
                             fontSize: '11px',
-                            color: '#bfdbfe',
-                            background: 'rgba(255,255,255,0.1)',
-                            border: '1px solid rgba(255,255,255,0.2)',
+                            color: '#ffffff',
+                            background: 'rgba(255,255,255,0.15)',
+                            border: '1px solid rgba(255,255,255,0.25)',
                             borderRadius: '6px',
-                            padding: '3px 8px',
+                            padding: '3px 9px',
                             cursor: 'pointer',
                             fontWeight: '700'
                           }}
                         >
-                          Clear All
+                          ✕
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setShowNotificationsDropdown(false)}
-                        style={{
-                          fontSize: '11px',
-                          color: '#ffffff',
-                          background: 'rgba(255,255,255,0.15)',
-                          border: '1px solid rgba(255,255,255,0.25)',
-                          borderRadius: '6px',
-                          padding: '3px 9px',
-                          cursor: 'pointer',
-                          fontWeight: '700'
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Notification List */}
-                  <div style={{
-                    maxHeight: '340px',
-                    overflowY: 'auto',
-                    padding: '10px',
-                    backgroundColor: '#f8fafc'
-                  }}>
-                    {pendingVerifications.length === 0 ? (
-                      <div style={{
-                        padding: '28px 16px',
-                        textAlign: 'center',
-                        color: '#64748b',
-                        fontSize: '12.5px',
-                        backgroundColor: '#ffffff',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0'
-                      }}>
-                        <div style={{ fontSize: '22px', marginBottom: '6px' }}>✓</div>
-                        <div style={{ fontWeight: '700', color: '#1e3a8a' }}>All caught up</div>
-                        <div style={{ fontSize: '11.5px', marginTop: '2px' }}>No pending design verifications.</div>
                       </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {pendingVerifications.map(req => (
-                          <div
-                            key={req.id}
-                            onClick={() => {
-                              if (currentUser.role === 'Admin') {
-                                setActiveTab('approval_queue');
-                              }
-                              setShowNotificationsDropdown(false);
-                            }}
-                            style={{
-                              padding: '10px 12px',
-                              borderRadius: '10px',
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #dbeafe',
-                              boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
-                              cursor: currentUser.role === 'Admin' ? 'pointer' : 'default',
-                              textAlign: 'left',
-                              position: 'relative',
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: '10px',
-                              transition: 'border-color 0.15s ease'
-                            }}
-                          >
-                            <div style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '10px',
-                              backgroundColor: '#eff6ff',
-                              border: '1px solid #bfdbfe',
-                              color: '#1e3a8a',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: '800',
-                              fontSize: '13px',
-                              flexShrink: 0,
-                              marginTop: '1px'
-                            }}>
-                              {String(req.requesterName || 'A').charAt(0).toUpperCase()}
-                            </div>
+                    </div>
 
-                            <div style={{ flex: 1, minWidth: 0, paddingRight: '20px' }}>
-                              <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a', lineHeight: '1.3' }}>
-                                {req.requesterName} created a design
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '11.5px', color: '#475569' }}>
-                                  Verify design
-                                </span>
-                                <span style={{
-                                  fontSize: '11px',
-                                  fontWeight: '800',
-                                  padding: '1px 7px',
-                                  borderRadius: '999px',
-                                  backgroundColor: '#eff6ff',
-                                  color: '#1d4ed8',
-                                  border: '1px solid #bfdbfe'
-                                }}>
-                                  Lot #{req.lotId}
-                                </span>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px' }}>
-                                <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>
-                                  🕒 {req.date}
-                                </span>
-                                {currentUser.role === 'Admin' && (
-                                  <span style={{ fontSize: '10.5px', color: '#2563eb', fontWeight: '700' }}>
-                                    Review →
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDismissedNotifications(prev => [...prev, req.id]);
+                    {/* Notification List */}
+                    <div style={{
+                      maxHeight: '340px',
+                      overflowY: 'auto',
+                      padding: '10px',
+                      backgroundColor: '#f8fafc'
+                    }}>
+                      {pendingVerifications.length === 0 ? (
+                        <div style={{
+                          padding: '28px 16px',
+                          textAlign: 'center',
+                          color: '#64748b',
+                          fontSize: '12.5px',
+                          backgroundColor: '#ffffff',
+                          borderRadius: '10px',
+                          border: '1px solid #e2e8f0'
+                        }}>
+                          <div style={{ fontSize: '22px', marginBottom: '6px' }}>✓</div>
+                          <div style={{ fontWeight: '700', color: '#1e3a8a' }}>All caught up</div>
+                          <div style={{ fontSize: '11.5px', marginTop: '2px' }}>No pending design verifications.</div>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {pendingVerifications.map(req => (
+                            <div
+                              key={req.id}
+                              onClick={() => {
+                                if (currentUser.role === 'Admin') {
+                                  setActiveTab('approval_queue');
+                                }
+                                setShowNotificationsDropdown(false);
                               }}
                               style={{
-                                position: 'absolute',
-                                top: '8px',
-                                right: '8px',
-                                background: '#f1f5f9',
-                                border: '1px solid #e2e8f0',
-                                color: '#64748b',
-                                cursor: 'pointer',
-                                width: '20px',
-                                height: '20px',
+                                padding: '10px 12px',
+                                borderRadius: '10px',
+                                backgroundColor: '#ffffff',
+                                border: '1px solid #dbeafe',
+                                boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+                                cursor: currentUser.role === 'Admin' ? 'pointer' : 'default',
+                                textAlign: 'left',
+                                position: 'relative',
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: '10px',
+                                transition: 'border-color 0.15s ease'
+                              }}
+                            >
+                              <div style={{
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: '10px',
+                                backgroundColor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                color: '#1e3a8a',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                borderRadius: '50%'
-                              }}
-                              title="Dismiss notification"
-                            >
-                              <X size={11} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                                fontWeight: '800',
+                                fontSize: '13px',
+                                flexShrink: 0,
+                                marginTop: '1px'
+                              }}>
+                                {String(req.requesterName || 'A').charAt(0).toUpperCase()}
+                              </div>
+
+                              <div style={{ flex: 1, minWidth: 0, paddingRight: '20px' }}>
+                                <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#0f172a', lineHeight: '1.3' }}>
+                                  {req.requesterName} created a design
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '11.5px', color: '#475569' }}>
+                                    Verify design
+                                  </span>
+                                  <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: '800',
+                                    padding: '1px 7px',
+                                    borderRadius: '999px',
+                                    backgroundColor: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    border: '1px solid #bfdbfe'
+                                  }}>
+                                    Lot #{req.lotId}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px' }}>
+                                  <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: '600' }}>
+                                    🕒 {req.date}
+                                  </span>
+                                  {currentUser.role === 'Admin' && (
+                                    <span style={{ fontSize: '10.5px', color: '#2563eb', fontWeight: '700' }}>
+                                      Review →
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDismissedNotifications(prev => [...prev, req.id]);
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  top: '8px',
+                                  right: '8px',
+                                  background: '#f1f5f9',
+                                  border: '1px solid #e2e8f0',
+                                  color: '#64748b',
+                                  cursor: 'pointer',
+                                  width: '20px',
+                                  height: '20px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  borderRadius: '50%'
+                                }}
+                                title="Dismiss notification"
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
                 );
               })()}
             </div>
@@ -4928,6 +5017,117 @@ export default function App() {
           >
             <X size={15} />
           </button>
+        </div>
+      )}
+
+      {/* Global Database Save Error Alert */}
+      {dbSaveError && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            top: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 10001,
+            maxWidth: '520px',
+            width: 'calc(100% - 32px)',
+            background: '#fef2f2',
+            border: '1.5px solid #fca5a5',
+            color: '#991b1b',
+            borderRadius: '12px',
+            padding: '12px 16px',
+            boxShadow: '0 14px 35px rgba(153, 27, 27, 0.22)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            fontSize: '13px',
+            fontWeight: '700'
+          }}
+        >
+          <AlertTriangle size={18} style={{ color: '#dc2626', flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div>{dbSaveError.message}</div>
+            {dbSaveError.endpoint && (
+              <div style={{ fontSize: '11px', color: '#b91c1c', fontWeight: '600', marginTop: '2px' }}>
+                Endpoint: {dbSaveError.endpoint}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setDbSaveError(null)}
+            aria-label="Dismiss save error"
+            style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', padding: '2px', display: 'flex' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* Global Database Saving Overlay (blocks accidental double-submit/navigation until DB confirms) */}
+      {deploymentState.activeTxCount > 0 && (
+        <div
+          role="status"
+          aria-live="assertive"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10000,
+            background: 'rgba(7, 19, 48, 0.45)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '14px',
+              border: '1.5px solid #bfdbfe',
+              boxShadow: '0 20px 50px rgba(7, 19, 48, 0.35)',
+              padding: '22px 28px',
+              maxWidth: '380px',
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '16px'
+            }}
+          >
+            <div
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #071330 0%, #0b1d51 60%, #1e3a8a 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <div
+                style={{
+                  width: '22px',
+                  height: '22px',
+                  border: '3px solid rgba(255, 255, 255, 0.25)',
+                  borderTopColor: '#ffffff',
+                  borderRadius: '50%',
+                  animation: 'spin 0.75s linear infinite'
+                }}
+              />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '15px', fontWeight: '800', color: '#0b1d51', letterSpacing: '-0.01em' }}>
+                Saving to Database...
+              </div>
+              <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px', lineHeight: 1.4 }}>
+                Please wait until confirmation completes. Do not refresh or close this tab.
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

@@ -2122,61 +2122,226 @@ export default function MaterialDetailsView({
   };
 
   return (
-    <div className="animate-fade">
-      {/* Title Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 style={{ fontFamily: 'var(--font-family-title)', fontSize: '22px', fontWeight: '700', margin: '0 0 4px 0', letterSpacing: '-0.02em' }}>Raw Materials Inventory</h2>
+    <div className="animate-fade mdv-navy-shell">
+      <style>{`
+        .mdv-navy-shell {
+          width: 100%;
+          max-width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .mdv-hero-banner {
+          background: linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%);
+          border-radius: 14px;
+          padding: 16px 20px;
+          color: #ffffff;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 14px;
+          box-shadow: 0 8px 24px -6px rgba(11, 29, 81, 0.32);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .mdv-hero-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 8px 13px;
+          border-radius: 9px;
+          font-size: 12.5px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.16s ease;
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          background: rgba(255, 255, 255, 0.12);
+          color: #ffffff;
+          backdrop-filter: blur(6px);
+        }
+        .mdv-hero-btn:hover:not(:disabled) {
+          background: #ffffff;
+          color: #0b1d51;
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+        }
+        .mdv-hero-btn.primary-white {
+          background: #ffffff;
+          color: #0b1d51;
+          border-color: #ffffff;
+        }
+        .mdv-hero-btn.primary-white:hover:not(:disabled) {
+          background: #eff6ff;
+          color: #071330;
+        }
+        .mdv-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 12px;
+        }
+        @media (max-width: 1024px) {
+          .mdv-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 560px) {
+          .mdv-kpi-grid { grid-template-columns: 1fr; }
+        }
+        .mdv-kpi-card {
+          background: #ffffff;
+          border: 1.5px solid #e2e8f0;
+          border-radius: 12px;
+          padding: 12px 16px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          cursor: pointer;
+          transition: all 0.16s ease;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+        .mdv-kpi-card:hover {
+          border-color: #93c5fd;
+          transform: translateY(-1px);
+          box-shadow: 0 6px 16px -4px rgba(11, 29, 81, 0.12);
+        }
+        .mdv-kpi-card.active {
+          border-color: #0b1d51;
+          background: linear-gradient(180deg, #ffffff 0%, #f0f6ff 100%);
+          box-shadow: 0 4px 14px -3px rgba(11, 29, 81, 0.18);
+        }
+        .mdv-main-card {
+          background: #ffffff;
+          border: 1.5px solid #dbeafe;
+          border-radius: 14px;
+          overflow: hidden;
+          box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.06);
+        }
+        .mdv-cat-scroll {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          overflow-x: auto;
+          padding: 8px 18px;
+          background: #f8fafc;
+          border-bottom: 1px solid #e2e8f0;
+          scrollbar-width: thin;
+        }
+        .mdv-cat-scroll::-webkit-scrollbar {
+          height: 5px;
+        }
+        .mdv-cat-scroll::-webkit-scrollbar-thumb {
+          background: #cbd5e1;
+          border-radius: 99px;
+        }
+        .mdv-navy-shell .custom-table thead th {
+          background: #0b1d51 !important;
+          color: #ffffff !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          letter-spacing: 0.05em !important;
+          text-transform: uppercase !important;
+          border-bottom: 2px solid #1e3a8a !important;
+        }
+        .mdv-navy-shell .custom-table tbody tr:hover td {
+          background-color: #f0f6ff !important;
+        }
+      `}</style>
 
+      {/* Royal Navy Hero Header */}
+      <div className="mdv-hero-banner print-hide">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '11px',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0
+          }}>
+            <Layers size={22} color="#ffffff" />
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h2 style={{ fontFamily: 'var(--font-family-title)', fontSize: '20px', fontWeight: '800', margin: 0, letterSpacing: '-0.02em', color: '#ffffff' }}>
+                Raw Materials Inventory
+              </h2>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '700',
+                padding: '2px 9px',
+                borderRadius: '99px',
+                background: 'rgba(255, 255, 255, 0.16)',
+                border: '1px solid rgba(255, 255, 255, 0.25)',
+                color: '#dbeafe'
+              }}>
+                {materials.length} Total SKUs
+              </span>
+            </div>
+            <div style={{ fontSize: '12px', color: '#bfdbfe', marginTop: '2px', fontWeight: '500' }}>
+              Live Warehouse Stock Catalog, Rack Locations &amp; Barcode Audit
+            </div>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} className="print-hide">
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
-            className="btn btn-secondary"
+            className="mdv-hero-btn"
+            onClick={() => connectRef.current && connectRef.current()}
+            title="Click to reconnect print service"
+          >
+            <span style={{
+              width: '7px',
+              height: '7px',
+              borderRadius: '50%',
+              backgroundColor: printServiceStatus === 'connected' ? '#34d399' : printServiceStatus === 'connecting' ? '#fbbf24' : '#cbd5e1',
+              display: 'inline-block'
+            }} />
+            <span>
+              {printServiceStatus === 'connected'
+                ? `USB Print (${printerName || 'Ready'})`
+                : printServiceStatus === 'connecting'
+                  ? 'Connecting...'
+                  : 'Print Offline'}
+            </span>
+          </button>
+
+          <button
+            className="mdv-hero-btn"
             onClick={handleExcelExport}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontWeight: '600' }}
             title="Download material inventory details as Excel file (.xlsx)"
           >
-            <FileSpreadsheet size={16} style={{ color: '#10b981' }} />
-            <span>Export to Excel</span>
+            <FileSpreadsheet size={15} style={{ color: '#34d399' }} />
+            <span>Export Excel</span>
           </button>
+
           <button
-            className="btn btn-secondary"
+            className="mdv-hero-btn"
             onClick={handleDownloadPdf}
             disabled={isDownloadingPdf}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              borderRadius: '8px',
-              fontWeight: '600',
-              color: '#0284c7',
-              borderColor: '#bae6fd',
-              background: '#f0f9ff',
-              cursor: isDownloadingPdf ? 'wait' : 'pointer',
-              opacity: isDownloadingPdf ? 0.75 : 1
-            }}
+            style={{ cursor: isDownloadingPdf ? 'wait' : 'pointer', opacity: isDownloadingPdf ? 0.75 : 1 }}
             title="Download and save formal Inventory Audit Report with Photos as PDF (.pdf)"
           >
             {isDownloadingPdf ? (
               <>
-                <RefreshCw size={16} className="spin" style={{ color: '#0284c7' }} />
+                <RefreshCw size={15} className="spin" />
                 <span>Generating PDF...</span>
               </>
             ) : (
               <>
-                <Download size={16} style={{ color: '#0284c7' }} />
+                <Download size={15} style={{ color: '#7dd3fc' }} />
                 <span>Download PDF</span>
               </>
             )}
           </button>
+
           <button
-            className="btn btn-secondary"
+            className="mdv-hero-btn primary-white"
             onClick={handlePrint}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px', fontWeight: '600' }}
             title="Open printable inventory audit layout"
           >
-            <Printer size={16} style={{ color: 'var(--accent-color)' }} />
+            <Printer size={15} />
             <span>Print Inventory</span>
           </button>
         </div>
@@ -2188,12 +2353,11 @@ export default function MaterialDetailsView({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '12px 16px',
+          padding: '10px 16px',
           borderRadius: '10px',
-          marginBottom: '18px',
-          backgroundColor: printStatus.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : printStatus.type === 'error' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(99, 102, 241, 0.12)',
-          border: `1.5px solid ${printStatus.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : printStatus.type === 'error' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(99, 102, 241, 0.35)'}`,
-          color: printStatus.type === 'success' ? '#059669' : printStatus.type === 'error' ? '#dc2626' : '#4f46e5',
+          backgroundColor: printStatus.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : printStatus.type === 'error' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(11, 29, 81, 0.08)',
+          border: `1.5px solid ${printStatus.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : printStatus.type === 'error' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(11, 29, 81, 0.25)'}`,
+          color: printStatus.type === 'success' ? '#059669' : printStatus.type === 'error' ? '#dc2626' : '#0b1d51',
           fontSize: '13px',
           fontWeight: '700',
           boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
@@ -2212,66 +2376,61 @@ export default function MaterialDetailsView({
         </div>
       )}
 
-      {/* KPI Overview Summary Cards */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-        gap: '14px',
-        marginBottom: '22px'
-      }}>
-        <div style={{
-          backgroundColor: 'var(--bg-primary)', border: '1.5px solid var(--border-color)',
-          borderRadius: '12px', padding: '16px 18px', display: 'flex', alignItems: 'center', gap: '14px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.04)', transition: 'transform 0.15s ease, box-shadow 0.15s ease'
-        }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Layers size={22} />
-          </div>
+      {/* Interactive Compact KPI Strip */}
+      <div className="mdv-kpi-grid print-hide">
+        <div
+          className={`mdv-kpi-card ${statusFilter === 'all' ? 'active' : ''}`}
+          onClick={() => setStatusFilter('all')}
+          title="Show all materials"
+        >
           <div>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total Materials</div>
-            <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>{metrics.total} Items</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Materials</div>
+            <div style={{ fontSize: '21px', fontWeight: '800', color: '#0b1d51', marginTop: '2px', lineHeight: 1.1 }}>{metrics.total} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>Items</span></div>
+          </div>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#eff6ff', color: '#0b1d51', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid #dbeafe' }}>
+            <Layers size={20} />
           </div>
         </div>
 
-        <div style={{
-          backgroundColor: 'var(--bg-primary)', border: '1.5px solid var(--border-color)',
-          borderRadius: '12px', padding: '16px 18px', display: 'flex', alignItems: 'center', gap: '14px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.04)', transition: 'transform 0.15s ease, box-shadow 0.15s ease'
-        }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'rgba(16, 185, 129, 0.12)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <CheckCircle2 size={22} />
-          </div>
+        <div
+          className={`mdv-kpi-card ${statusFilter === 'in_stock' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'in_stock' ? 'all' : 'in_stock')}
+          title="Filter: In-Stock Optimal"
+        >
           <div>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>In-Stock Optimal</div>
-            <div style={{ fontSize: '22px', fontWeight: '800', color: '#10b981', marginTop: '2px' }}>{metrics.inStock} Items</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>In-Stock Optimal</div>
+            <div style={{ fontSize: '21px', fontWeight: '800', color: '#059669', marginTop: '2px', lineHeight: 1.1 }}>{metrics.inStock} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>Items</span></div>
+          </div>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid #a7f3d0' }}>
+            <CheckCircle2 size={20} />
           </div>
         </div>
 
-        <div style={{
-          backgroundColor: 'var(--bg-primary)', border: '1.5px solid var(--border-color)',
-          borderRadius: '12px', padding: '16px 18px', display: 'flex', alignItems: 'center', gap: '14px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.04)', transition: 'transform 0.15s ease, box-shadow 0.15s ease'
-        }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'rgba(245, 158, 11, 0.12)', color: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <AlertCircle size={22} />
-          </div>
+        <div
+          className={`mdv-kpi-card ${statusFilter === 'low_stock' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'low_stock' ? 'all' : 'low_stock')}
+          title="Filter: Low Stock Alert"
+        >
           <div>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Low Stock Alert</div>
-            <div style={{ fontSize: '22px', fontWeight: '800', color: '#f59e0b', marginTop: '2px' }}>{metrics.lowStock} Items</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Low Stock Alert</div>
+            <div style={{ fontSize: '21px', fontWeight: '800', color: '#d97706', marginTop: '2px', lineHeight: 1.1 }}>{metrics.lowStock} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>Items</span></div>
+          </div>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#fffbeb', color: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid #fde68a' }}>
+            <AlertCircle size={20} />
           </div>
         </div>
 
-        <div style={{
-          backgroundColor: 'var(--bg-primary)', border: '1.5px solid var(--border-color)',
-          borderRadius: '12px', padding: '16px 18px', display: 'flex', alignItems: 'center', gap: '14px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.04)', transition: 'transform 0.15s ease, box-shadow 0.15s ease'
-        }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <TrendingDown size={22} />
-          </div>
+        <div
+          className={`mdv-kpi-card ${statusFilter === 'zero_stock' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'zero_stock' ? 'all' : 'zero_stock')}
+          title="Filter: Zero Stock / Pending"
+        >
           <div>
-            <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Zero Stock / Pending</div>
-            <div style={{ fontSize: '22px', fontWeight: '800', color: '#ef4444', marginTop: '2px' }}>{metrics.zeroStock} Items</div>
+            <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Zero Stock / Pending</div>
+            <div style={{ fontSize: '21px', fontWeight: '800', color: '#dc2626', marginTop: '2px', lineHeight: 1.1 }}>{metrics.zeroStock} <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b' }}>Items</span></div>
+          </div>
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#fef2f2', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid #fecaca' }}>
+            <TrendingDown size={20} />
           </div>
         </div>
       </div>
@@ -2691,65 +2850,54 @@ export default function MaterialDetailsView({
       )}
 
       {/* Materials Table Listing Panel */}
-      <div className="panel materials-panel">
-        <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Layers size={18} className="text-accent" />
-            <h3 className="panel-title" style={{ margin: 0 }}>Materials Stock Database</h3>
+      <div className="mdv-main-card materials-panel">
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
+          padding: '14px 18px',
+          borderBottom: '1px solid #e2e8f0',
+          background: '#ffffff'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{
+              width: '30px',
+              height: '30px',
+              borderRadius: '8px',
+              background: '#0b1d51',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <Layers size={16} />
+            </div>
+            <div>
+              <h3 className="panel-title" style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>Materials Stock Database</h3>
+            </div>
             <span style={{
-              fontSize: '11px', fontWeight: '800', backgroundColor: 'var(--accent-light)',
-              color: 'var(--accent-color)', padding: '2px 8px', borderRadius: '12px'
+              fontSize: '11px', fontWeight: '800', backgroundColor: '#eff6ff',
+              color: '#0b1d51', padding: '3px 10px', borderRadius: '99px', border: '1px solid #bfdbfe'
             }}>
               {filteredMaterials.length} of {materials.length} records
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }} className="print-hide">
-            {/* Print Service Status */}
-            <button
-              onClick={() => connectRef.current && connectRef.current()}
-              style={{
-                fontSize: '11px',
-                fontWeight: '600',
-                color: printServiceStatus === 'connected' ? 'var(--success)' : printServiceStatus === 'connecting' ? 'var(--warning)' : 'var(--text-light)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                backgroundColor: 'var(--bg-primary)',
-                padding: '4px 10px',
-                borderRadius: '20px',
-                border: '1px solid var(--border-color)',
-                cursor: 'pointer'
-              }}
-              title="Click to reconnect print service"
-            >
-              <span style={{
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                backgroundColor: printServiceStatus === 'connected' ? 'var(--success)' : printServiceStatus === 'connecting' ? 'var(--warning)' : 'var(--text-light)',
-                display: 'inline-block'
-              }} />
-              {printServiceStatus === 'connected'
-                ? `Print Connected (${printerName || 'USB Printer'})`
-                : printServiceStatus === 'connecting'
-                  ? 'Connecting...'
-                  : 'Print Offline'
-              }
-            </button>
-
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }} className="print-hide">
             {/* Search Box */}
-            <div style={{ position: 'relative', width: '220px' }}>
-              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+            <div style={{ position: 'relative', width: '250px' }}>
+              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748b', display: 'flex', alignItems: 'center' }}>
                 <Search size={14} />
               </span>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Search code, name, rack..."
+                placeholder="Search code, name, brand, rack..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ paddingLeft: '30px', height: '32px', fontSize: '12.5px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)', width: '100%' }}
+                style={{ paddingLeft: '32px', height: '34px', fontSize: '12.5px', border: '1.5px solid #cbd5e1', borderRadius: '8px', width: '100%', backgroundColor: '#f8fafc' }}
               />
             </div>
             {searchQuery && (
@@ -2757,182 +2905,191 @@ export default function MaterialDetailsView({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => setSearchQuery('')}
-                style={{ height: '32px', padding: '0 8px', fontSize: '11px' }}
+                style={{ height: '34px', padding: '0 10px', fontSize: '11.5px', borderRadius: '8px' }}
               >
                 Clear
               </button>
             )}
+
+            {/* Quick Category Select Dropdown */}
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              style={{
+                height: '34px',
+                padding: '0 10px',
+                borderRadius: '8px',
+                border: '1.5px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                fontSize: '12px',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+              title="Filter by Category"
+            >
+              <option value="all">All Categories ({materials.length})</option>
+              {categoriesList.map(cat => {
+                const count = materials.filter(m => String(m.category || '').trim().toLowerCase() === cat.toLowerCase()).length;
+                return (
+                  <option key={cat} value={cat}>{cat} ({count})</option>
+                );
+              })}
+            </select>
+
+            {/* Status Segmented Pills */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              background: '#f1f5f9',
+              padding: '3px',
+              borderRadius: '9px',
+              border: '1px solid #e2e8f0'
+            }}>
+              <button
+                onClick={() => setStatusFilter('all')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: statusFilter === 'all' ? '#0b1d51' : 'transparent',
+                  color: statusFilter === 'all' ? '#ffffff' : '#475569'
+                }}
+              >
+                All
+              </button>
+              <button
+                onClick={() => setStatusFilter('in_stock')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: statusFilter === 'in_stock' ? '#10b981' : 'transparent',
+                  color: statusFilter === 'in_stock' ? '#ffffff' : '#059669'
+                }}
+              >
+                In Stock ({metrics.inStock})
+              </button>
+              <button
+                onClick={() => setStatusFilter('low_stock')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: statusFilter === 'low_stock' ? '#f59e0b' : 'transparent',
+                  color: statusFilter === 'low_stock' ? '#ffffff' : '#d97706'
+                }}
+              >
+                Low ({metrics.lowStock})
+              </button>
+              <button
+                onClick={() => setStatusFilter('zero_stock')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: statusFilter === 'zero_stock' ? '#ef4444' : 'transparent',
+                  color: statusFilter === 'zero_stock' ? '#ffffff' : '#dc2626'
+                }}
+              >
+                Zero ({metrics.zeroStock})
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Category & Status Filter Pills Toolbar */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '12px 18px',
-          backgroundColor: 'var(--bg-secondary)',
-          borderBottom: '1px solid var(--border-color)',
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}>
-          {/* Category Tabs */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginRight: '2px' }}>
-              <Filter size={13} style={{ color: 'var(--accent-color)' }} /> Category:
+        {/* Single-Line Horizontally Scrollable Category Strip */}
+        <div className="mdv-cat-scroll print-hide">
+          <span style={{ fontSize: '11px', fontWeight: '800', color: '#475569', display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '4px', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <Filter size={12} style={{ color: '#0b1d51' }} /> Category:
+          </span>
+          <button
+            onClick={() => setSelectedCategory('all')}
+            style={{
+              padding: '4px 11px',
+              borderRadius: '99px',
+              fontSize: '11.5px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+              transition: 'all 0.15s ease',
+              border: selectedCategory === 'all' ? '1.5px solid #0b1d51' : '1px solid #cbd5e1',
+              backgroundColor: selectedCategory === 'all' ? '#0b1d51' : '#ffffff',
+              color: selectedCategory === 'all' ? '#ffffff' : '#334155',
+              boxShadow: selectedCategory === 'all' ? '0 2px 6px rgba(11, 29, 81, 0.25)' : 'none'
+            }}
+          >
+            <span>All</span>
+            <span style={{
+              fontSize: '10px',
+              padding: '1px 6px',
+              borderRadius: '99px',
+              backgroundColor: selectedCategory === 'all' ? 'rgba(255,255,255,0.2)' : '#f1f5f9',
+              color: selectedCategory === 'all' ? '#ffffff' : '#475569',
+              fontWeight: '800'
+            }}>
+              {materials.length}
             </span>
-            <button
-              onClick={() => setSelectedCategory('all')}
-              style={{
-                padding: '4px 12px',
-                borderRadius: '20px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease',
-                border: selectedCategory === 'all' ? '1.5px solid var(--accent-color)' : '1px solid var(--border-color)',
-                backgroundColor: selectedCategory === 'all' ? 'var(--accent-color)' : 'var(--bg-primary)',
-                color: selectedCategory === 'all' ? '#ffffff' : 'var(--text-main)',
-                boxShadow: selectedCategory === 'all' ? '0 2px 6px rgba(99, 102, 241, 0.25)' : 'none'
-              }}
-            >
-              <span>All</span>
-              <span style={{
-                fontSize: '10.5px',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                backgroundColor: selectedCategory === 'all' ? 'rgba(255,255,255,0.25)' : 'var(--bg-secondary)',
-                color: selectedCategory === 'all' ? '#ffffff' : 'var(--text-muted)',
-                fontWeight: '800'
-              }}>
-                {materials.length}
-              </span>
-            </button>
-            {categoriesList.map(cat => {
-              const count = materials.filter(m => String(m.category || '').trim().toLowerCase() === cat.toLowerCase()).length;
-              const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  style={{
-                    padding: '4px 12px',
-                    borderRadius: '20px',
-                    fontSize: '11.5px',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    transition: 'all 0.15s ease',
-                    border: isSelected ? '1.5px solid var(--accent-color)' : '1px solid var(--border-color)',
-                    backgroundColor: isSelected ? 'var(--accent-color)' : 'var(--bg-primary)',
-                    color: isSelected ? '#ffffff' : 'var(--text-main)',
-                    boxShadow: isSelected ? '0 2px 6px rgba(99, 102, 241, 0.25)' : 'none'
-                  }}
-                >
-                  <span>{cat}</span>
-                  <span style={{
-                    fontSize: '10.5px',
-                    padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : 'var(--bg-secondary)',
-                    color: isSelected ? '#ffffff' : 'var(--text-muted)',
-                    fontWeight: '800'
-                  }}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Status Tabs */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)', marginRight: '2px' }}>Status:</span>
-            <button
-              onClick={() => setStatusFilter('all')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '8px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                border: statusFilter === 'all' ? '1.5px solid var(--text-main)' : '1px solid var(--border-color)',
-                backgroundColor: statusFilter === 'all' ? 'var(--bg-primary)' : 'transparent',
-                color: 'var(--text-main)',
-                boxShadow: statusFilter === 'all' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none'
-              }}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setStatusFilter('in_stock')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '8px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                border: statusFilter === 'in_stock' ? '1.5px solid #10b981' : '1px solid var(--border-color)',
-                backgroundColor: statusFilter === 'in_stock' ? 'rgba(16, 185, 129, 0.15)' : 'transparent',
-                color: '#10b981',
-                boxShadow: statusFilter === 'in_stock' ? '0 1px 4px rgba(16, 185, 129, 0.2)' : 'none'
-              }}
-            >
-              <span>In Stock</span>
-              <span style={{ fontSize: '10.5px', fontWeight: '800', opacity: 0.9 }}>({metrics.inStock})</span>
-            </button>
-            <button
-              onClick={() => setStatusFilter('low_stock')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '8px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                border: statusFilter === 'low_stock' ? '1.5px solid #f59e0b' : '1px solid var(--border-color)',
-                backgroundColor: statusFilter === 'low_stock' ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                color: '#f59e0b',
-                boxShadow: statusFilter === 'low_stock' ? '0 1px 4px rgba(245, 158, 11, 0.2)' : 'none'
-              }}
-            >
-              <span>Low Stock</span>
-              <span style={{ fontSize: '10.5px', fontWeight: '800', opacity: 0.9 }}>({metrics.lowStock})</span>
-            </button>
-            <button
-              onClick={() => setStatusFilter('zero_stock')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '8px',
-                fontSize: '11.5px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                border: statusFilter === 'zero_stock' ? '1.5px solid #ef4444' : '1px solid var(--border-color)',
-                backgroundColor: statusFilter === 'zero_stock' ? 'rgba(239, 68, 68, 0.15)' : 'transparent',
-                color: '#ef4444',
-                boxShadow: statusFilter === 'zero_stock' ? '0 1px 4px rgba(239, 68, 68, 0.2)' : 'none'
-              }}
-            >
-              <span>Zero / Pending</span>
-              <span style={{ fontSize: '10.5px', fontWeight: '800', opacity: 0.9 }}>({metrics.zeroStock})</span>
-            </button>
-          </div>
+          </button>
+          {categoriesList.map(cat => {
+            const count = materials.filter(m => String(m.category || '').trim().toLowerCase() === cat.toLowerCase()).length;
+            const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
+            return (
+              <button
+                key={cat}
+                onClick={() => setSelectedCategory(cat)}
+                style={{
+                  padding: '4px 11px',
+                  borderRadius: '99px',
+                  fontSize: '11.5px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                  border: isSelected ? '1.5px solid #0b1d51' : '1px solid #cbd5e1',
+                  backgroundColor: isSelected ? '#0b1d51' : '#ffffff',
+                  color: isSelected ? '#ffffff' : '#334155',
+                  boxShadow: isSelected ? '0 2px 6px rgba(11, 29, 81, 0.25)' : 'none'
+                }}
+              >
+                <span>{cat}</span>
+                <span style={{
+                  fontSize: '10px',
+                  padding: '1px 6px',
+                  borderRadius: '99px',
+                  backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : '#f1f5f9',
+                  color: isSelected ? '#ffffff' : '#475569',
+                  fontWeight: '800'
+                }}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="custom-table-container" style={{ borderRadius: '12px', overflowX: 'auto', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" }}>
+        <div className="custom-table-container" style={{ borderRadius: '0', overflowX: 'auto', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", border: 'none' }}>
           <table className="custom-table" style={{ width: '100%', borderCollapse: 'collapse', fontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif", fontSize: '12.5px' }}>
             <thead>
               <tr>
@@ -3966,6 +4123,29 @@ export default function MaterialDetailsView({
                     <div style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)', marginTop: '1px' }}>
                       📍 Bin: <strong style={{ color: 'var(--text-main, #0f172a)' }}>{traceModalData.material.location || 'Main Store'}</strong>
                     </div>
+                    {(() => {
+                      const ledgerNet = (Number(traceModalData.traceInfo?.totalInwardPieces) || 0) - (Number(traceModalData.traceInfo?.totalIssuedPieces) || 0);
+                      const stockDiff = Number((Number(traceModalData.material?.stock || 0) - ledgerNet).toFixed(2));
+                      if (Math.abs(stockDiff) < 0.01) return null;
+                      return (
+                        <div
+                          title="Difference between current Available Stock and logged Inwards minus Issues (e.g. opening stock or direct manual edit)"
+                          style={{
+                            marginTop: '5px',
+                            display: 'inline-block',
+                            fontSize: '10px',
+                            fontWeight: '700',
+                            padding: '2px 7px',
+                            borderRadius: '99px',
+                            background: '#fffbeb',
+                            color: '#b45309',
+                            border: '1px solid #fde68a'
+                          }}
+                        >
+                          Opening / Manual Adj: {stockDiff > 0 ? `+${stockDiff}` : stockDiff} {traceModalData.material.unit || 'Pcs'}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

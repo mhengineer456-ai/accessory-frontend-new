@@ -939,18 +939,24 @@ function TransactionDetailsModal({ isOpen, onClose, transaction, relatedScans, o
                   </tr>
                 </thead>
                 <tbody>
-                  {transaction.items.map((it, idx) => (
-                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>{idx + 1}</td>
-                      <td style={{ padding: '8px 10px', fontWeight: '600' }}>{it.name || it.item || it.description || it.materialName || '—'}</td>
-                      <td style={{ padding: '8px 10px', color: '#64748b' }}>{it.placement || it.type || it.color || '—'}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700' }}>{it.qty || it.quantity || it.pieces || 0} {it.unit || ''}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>{it.rate ? `₹${it.rate}` : '—'}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
-                        {it.total ? `₹${Number(it.total).toLocaleString()}` : (it.rate && it.qty ? `₹${(it.rate * it.qty).toLocaleString()}` : '—')}
-                      </td>
-                    </tr>
-                  ))}
+                  {transaction.items.map((it, idx) => {
+                    const itemName = it.itemDesc || it.name || it.item || it.description || it.materialName || it.fabric || '—';
+                    const itemType = it.placement || it.type || it.color || (it.department || it.purpose ? [it.department, it.purpose].filter(Boolean).join(' • ') : '') || '—';
+                    const itemQty = Number(it.qty ?? it.qty1 ?? it.quantity ?? it.pieces ?? 0) || 0;
+                    const itemUnit = it.unit || it.uom || '';
+                    return (
+                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '8px 10px', color: '#64748b' }}>{idx + 1}</td>
+                        <td style={{ padding: '8px 10px', fontWeight: '600' }}>{itemName}</td>
+                        <td style={{ padding: '8px 10px', color: '#64748b' }}>{itemType}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700' }}>{itemQty} {itemUnit}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{it.rate ? `₹${it.rate}` : '—'}</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
+                          {it.total ? `₹${Number(it.total).toLocaleString()}` : (it.rate && itemQty ? `₹${(it.rate * itemQty).toLocaleString()}` : '—')}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             ) : (
@@ -1234,7 +1240,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         else if (typeof r.entries === 'string') items = JSON.parse(r.entries);
       } catch (_) { }
 
-      const totalQty = items.reduce((acc, it) => acc + (Number(it.qty) || Number(it.quantity) || 0), 0);
+      const totalQty = items.reduce((acc, it) => acc + (Number(it.qty1) || Number(it.qty) || Number(it.quantity) || Number(it.pieces) || 0), 0);
 
       list.push({
         id: `RGP_${r.id}_${ref}`,
@@ -1246,12 +1252,12 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         badgeColor: '#7e22ce',
         lotNo: items[0]?.lotNo || '',
         partyName: r.vendor || '—',
-        style: r.purpose || r.department || '',
+        style: r.purpose || items[0]?.purpose || r.department || items[0]?.department || '',
         fabric: r.rgpType || 'General Returnable',
         date: r.date || (r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-GB') : '—'),
         timestamp: r.createdAt ? new Date(r.createdAt).getTime() : 0,
-        totalQty: totalQty || items.length,
-        unit: items[0]?.unit || 'Items',
+        totalQty: totalQty || Number(r.qty) || items.length,
+        unit: items[0]?.unit || items[0]?.uom || r.uom || 'Items',
         totalAmount: 0,
         operator: r.preparedBy || 'Store Incharge',
         items,
@@ -1308,21 +1314,113 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       });
     });
 
+    const buildZipOrDoriItems = (rec, kind) => {
+      const isDori = kind === 'dori';
+      const defaultLabel = isDori ? 'Dori Accessory' : 'Zipper Component';
+      let payload = {};
+      try {
+        const rawPayload = isDori ? rec.dori_payload : rec.zip_payload;
+        if (rawPayload) payload = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+      } catch (_) { }
+
+      let sel = payload?.zipSelections || {};
+      if (!Object.keys(sel).length) {
+        try {
+          const rawSel = isDori ? rec.Dori_Selections : rec.Zip_Selections;
+          if (rawSel) sel = typeof rawSel === 'string' ? JSON.parse(rawSel) : rawSel;
+        } catch (_) { }
+      }
+
+      let placements = Array.isArray(payload?.selectedPlacements) ? payload.selectedPlacements : [];
+      if (placements.length === 0 && rec.Selected_Placements) {
+        try {
+          const parsedP = typeof rec.Selected_Placements === 'string' ? JSON.parse(rec.Selected_Placements) : rec.Selected_Placements;
+          if (Array.isArray(parsedP)) placements = parsedP;
+        } catch (_) { }
+      }
+      if (placements.length === 0) placements = ['DEFAULT'];
+
+      let placementQtys = payload?.placementQuantities || {};
+      if (!Object.keys(placementQtys).length && rec.Placement_Quantities) {
+        try {
+          placementQtys = typeof rec.Placement_Quantities === 'string' ? JSON.parse(rec.Placement_Quantities) : rec.Placement_Quantities;
+        } catch (_) { }
+      }
+
+      let placementTypes = payload?.placementZipTypes || {};
+      if (!Object.keys(placementTypes).length) {
+        try {
+          const rawTypes = isDori ? rec.Placement_Dori_Types : rec.Placement_Zip_Types;
+          if (rawTypes) placementTypes = typeof rawTypes === 'string' ? JSON.parse(rawTypes) : rawTypes;
+        } catch (_) { }
+      }
+
+      const qualityList = Array.isArray(payload?.zipQualityData) ? payload.zipQualityData : [];
+      const colorRows = Array.isArray(payload?.colorRows) ? payload.colorRows : [];
+      const colorPcsMap = new Map();
+      colorRows.forEach(cr => {
+        if (cr?.color) colorPcsMap.set(String(cr.color).trim().toLowerCase(), Number(cr.totalPcs) || 0);
+      });
+
+      const colorKeys = sel && typeof sel === 'object' ? Object.keys(sel).filter(k => sel[k]) : [];
+      const totalPcs = Number(payload?.selectedPieces || payload?.totalPieces || rec.Total_Pieces || rec.Total_Pieces_CH) || 0;
+      const fallbackPerColor = colorKeys.length > 0 ? Math.round(totalPcs / colorKeys.length) : totalPcs;
+
+      const built = [];
+      colorKeys.forEach(colorKey => {
+        const selVal = sel[colorKey];
+        const chosenColor = typeof selVal === 'string' ? selVal : (selVal?.color || selVal?.type || '');
+        const baseColorPcs = colorPcsMap.has(colorKey.trim().toLowerCase())
+          ? colorPcsMap.get(colorKey.trim().toLowerCase())
+          : (typeof selVal === 'object' && selVal?.qty ? Number(selVal.qty) : fallbackPerColor);
+
+        placements.forEach(pl => {
+          const perPc = Number(placementQtys[pl]) || 1;
+          const typeName = placementTypes[pl] || (typeof selVal === 'object' ? selVal?.type : '') || defaultLabel;
+          const qty = baseColorPcs * perPc;
+          const normType = String(typeName).trim().toLowerCase();
+          const normColor = String(chosenColor || '').trim().toLowerCase();
+          const qMatch =
+            qualityList.find(q =>
+              String(q.type || q.name || '').trim().toLowerCase() === normType &&
+              String(q.color || '').trim().toLowerCase() === normColor
+            ) ||
+            qualityList.find(q =>
+              String(q.type || q.name || '').trim().toLowerCase() === normType
+            );
+          const parseRate = (val) => {
+            if (typeof val === 'number') return val;
+            const n = parseFloat(String(val || '').replace(/[^0-9.]/g, ''));
+            return isNaN(n) ? 0 : n;
+          };
+          const rate = qMatch ? parseRate(qMatch.price ?? qMatch.rate ?? qMatch.blackPrice) : 0;
+
+          built.push({
+            name: chosenColor ? `${typeName} (${chosenColor})` : typeName,
+            placement: `${colorKey}${pl !== 'DEFAULT' ? ` • ${pl}` : ''} (${perPc}/pc)`,
+            qty,
+            unit: isDori ? 'Pcs' : 'Pcs',
+            rate,
+            total: rate > 0 ? rate * qty : 0
+          });
+        });
+      });
+
+      if (built.length === 0 && placements.length > 0 && totalPcs > 0) {
+        placements.forEach(pl => {
+          const typeName = placementTypes[pl] || defaultLabel;
+          built.push({ name: typeName, placement: pl, qty: totalPcs, unit: 'Pcs', rate: 0, total: 0 });
+        });
+      }
+      return built;
+    };
+
     // 3. Dori PO Orders
     dooriOrders.forEach(d => {
       const ref = d.po_number || `DORI-LOT-${d.Lot_Number}`;
       const cancelInfo = cancellationMap.get(`dori_${ref.toLowerCase()}`) || cancellationMap.get(`dori_${String(d.Lot_Number).toLowerCase()}`);
       const isCancelled = d.status === 'Cancelled' || Boolean(cancelInfo);
-
-      let items = [];
-      try {
-        if (d.Dori_Selections) {
-          const sel = typeof d.Dori_Selections === 'string' ? JSON.parse(d.Dori_Selections) : d.Dori_Selections;
-          Object.keys(sel).forEach(k => {
-            items.push({ name: 'Dori Accessory', placement: k, type: sel[k]?.type || '', color: sel[k]?.color || '', qty: sel[k]?.qty || 0 });
-          });
-        }
-      } catch (_) { }
+      const items = buildZipOrDoriItems(d, 'dori');
 
       list.push({
         id: `DORI_${d.id}_${d.Lot_Number}`,
@@ -1359,32 +1457,7 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
       const ref = z.po_number || `ZIP-PO-${String(z.id).padStart(4, '0')}`;
       const cancelInfo = cancellationMap.get(`zip_${ref.toLowerCase()}`) || cancellationMap.get(`zip_${String(z.Lot_Number).toLowerCase()}`);
       const isCancelled = z.status === 'Cancelled' || z.WIP_Status === 'Cancelled' || Boolean(cancelInfo);
-
-      let items = [];
-      try {
-        if (z.Zip_Selections) {
-          const sel = typeof z.Zip_Selections === 'string' ? JSON.parse(z.Zip_Selections) : z.Zip_Selections;
-          if (sel && typeof sel === 'object') {
-            Object.keys(sel).forEach(k => {
-              items.push({ name: 'Zipper Component', placement: k, type: sel[k]?.type || '', color: sel[k]?.color || '', qty: sel[k]?.qty || 0 });
-            });
-          }
-        }
-        if (items.length === 0 && z.Selected_Placements) {
-          const placements = typeof z.Selected_Placements === 'string' ? JSON.parse(z.Selected_Placements) : z.Selected_Placements;
-          if (Array.isArray(placements)) {
-            placements.forEach(p => items.push({ name: 'Zipper Placement', placement: p, qty: z.Total_Pieces || 0 }));
-          }
-        }
-        if (items.length === 0 && z.zip_payload) {
-          const payload = typeof z.zip_payload === 'string' ? JSON.parse(z.zip_payload) : z.zip_payload;
-          if (payload?.zipSelections) {
-            Object.keys(payload.zipSelections).forEach(k => {
-              items.push({ name: 'Zipper Component', placement: k, type: payload.zipSelections[k]?.type || '', color: payload.zipSelections[k]?.color || '', qty: payload.zipSelections[k]?.qty || 0 });
-            });
-          }
-        }
-      } catch (_) { }
+      const items = buildZipOrDoriItems(z, 'zip');
 
       list.push({
         id: `ZIP_${z.id}_${z.Lot_Number}`,
@@ -1569,10 +1642,10 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
         matSummary.title.toLowerCase().includes(q) ||
         matSummary.description.toLowerCase().includes(q);
 
-      // 2. Vertical Selective Report Type Filter (empty = All Combined)
+      // 2. Vertical Selective Report Type Filter (empty = All RGP & POs; Scan rows hidden unless explicitly checked)
       let matchesType = true;
       if (selectedTypes.length === 0) {
-        matchesType = !(tx.typeKey === 'scan' && tx.isLinkedToOrder);
+        matchesType = tx.typeKey !== 'scan';
       } else {
         const wantsCancelled = selectedTypes.includes('cancelled');
         const typeKeys = selectedTypes.filter((k) => k !== 'cancelled');
@@ -1771,8 +1844,8 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
     doc.save(`Combined_Transactions_${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
-  // Calculate linked scans for a transaction
-  const getRelatedScans = (tx) => {
+  // Calculate linked scans for a transaction (function declaration so filter useMemo can call it)
+  function getRelatedScans(tx) {
     if (!tx) return [];
     const keys = [
       tx.lotNo ? String(tx.lotNo).toLowerCase().trim() : '',
@@ -1787,16 +1860,16 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
 
     // Unique by scan ID
     return Array.from(new Map(found.map(s => [s.id, s])).values());
-  };
+  }
 
   return (
     <div className="cth-root" style={{
-      padding: '16px 18px',
+      padding: '8px 10px',
       width: '100%',
       maxWidth: '100%',
       margin: '0',
       color: THEME.ink,
-      background: THEME.taupeBg,
+      background: '#ffffff',
       minHeight: '100vh',
       boxSizing: 'border-box'
     }}>
@@ -1810,14 +1883,26 @@ export default function CombinedTransactionsHubView({ currentUser = null, curren
           --cth-accent: #3B82F6;
           --cth-accent-dark: #1D4ED8;
           --cth-accent-light: #93C5FD;
-          --cth-bg: #F4F8FF;
-          --cth-surface: #F8FBFF;
+          --cth-bg: #FFFFFF;
+          --cth-surface: #FFFFFF;
           --cth-border: #CBD5E1;
           --cth-ink: #0F172A;
           --cth-ink-muted: #64748B;
           --cth-card: #FFFFFF;
         }
+        .cth-root table {
+          border-collapse: collapse !important;
+          width: 100% !important;
+        }
+        .cth-root table th,
+        .cth-root table td {
+          border: 1px solid var(--cth-border) !important;
+        }
+        .cth-root table tbody tr:hover td {
+          background-color: #f8fafc !important;
+        }
         body.dark-theme .cth-root {
+          background: #0B1220 !important;
           --cth-primary: #1E3A8A;
           --cth-primary-dark: #60A5FA;
           --cth-primary-light: #3B82F6;

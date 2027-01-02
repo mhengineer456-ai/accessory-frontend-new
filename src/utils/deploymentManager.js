@@ -167,16 +167,43 @@ export function installTransactionFetchTracker() {
     const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const urlStr = typeof input === 'string' ? input : (input?.url || '');
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
-    const isInternalCheck = urlStr.includes('/version.json') || urlStr.includes('/index.html');
+    const isInternalCheck =
+      urlStr.includes('/version.json') ||
+      urlStr.includes('/index.html') ||
+      urlStr.includes('/api/ping') ||
+      urlStr.includes('/api/health') ||
+      urlStr.includes('/api/activity') ||
+      urlStr.includes('/api/auth/verify');
 
     if (!isMutation || isInternalCheck) {
       return nativeFetch(input, init);
     }
 
-    const txId = beginTransaction(`${method} ${urlStr.split('?')[0].slice(-40)}`);
+    const endpointShort = urlStr.split('?')[0].slice(-45);
+    const txId = beginTransaction(`${method} ${endpointShort}`);
     try {
       const response = await nativeFetch(input, init);
+      if (response.ok) {
+        window.dispatchEvent(new CustomEvent('db:save-ok'));
+      } else if (response.status >= 500) {
+        window.dispatchEvent(new CustomEvent('db:save-error', {
+          detail: {
+            status: response.status,
+            endpoint: endpointShort,
+            message: `Server error (${response.status}) while saving to database. Please retry.`
+          }
+        }));
+      }
       return response;
+    } catch (err) {
+      window.dispatchEvent(new CustomEvent('db:save-error', {
+        detail: {
+          status: 0,
+          endpoint: endpointShort,
+          message: 'Network connection lost while saving to database. Please check connection and retry.'
+        }
+      }));
+      throw err;
     } finally {
       endTransaction(txId);
     }

@@ -5,7 +5,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 import SmartSelectWithManual from "./SmartSelectWithManual";
-import { Zap, PenLine, BarChart3, FilePlus2, Download, Search } from "lucide-react";
+import { Zap, PenLine, BarChart3, FilePlus2, Download, Search, Ban, X, Eye, EyeOff } from "lucide-react";
 
 // MUST be your deployed /exec URL
 export const WEB_APP_URL =
@@ -1359,9 +1359,79 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   const [expandedReportRgpItems, setExpandedReportRgpItems] = useState({});
   const [viewingReportRgpRow, setViewingReportRgpRow] = useState(null);
   const [lotExistingRgps, setLotExistingRgps] = useState([]);
+  const [manualLotExistingRgps, setManualLotExistingRgps] = useState([]);
+  const [showLotExistingRgps, setShowLotExistingRgps] = useState(true);
   const [rgpColorLockPopup, setRgpColorLockPopup] = useState(null);
   const [loadingViewReportRgp, setLoadingViewReportRgp] = useState(false);
   const [downloadingReportRgp, setDownloadingReportRgp] = useState(null);
+
+  const isAdmin = String(currentUser?.role || "").trim().toLowerCase() === "admin";
+  const [cancelModalRgp, setCancelModalRgp] = useState(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelRemarks, setCancelRemarks] = useState("");
+  const [isCancellingRgp, setIsCancellingRgp] = useState(false);
+  const [cancelRgpError, setCancelRgpError] = useState("");
+
+  const handleOpenCancelRgp = (row) => {
+    if (!isAdmin || !row?.rgpNo) return;
+    setCancelModalRgp(row);
+    setCancelReason("");
+    setCancelRemarks("");
+    setCancelRgpError("");
+  };
+
+  const handleConfirmCancelRgp = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !cancelModalRgp?.rgpNo) return;
+    const reason = cancelReason.trim();
+    if (!reason) {
+      setCancelRgpError("Please enter a cancellation reason.");
+      return;
+    }
+
+    setIsCancellingRgp(true);
+    setCancelRgpError("");
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/transactions/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transactionType: "RGP",
+          transactionRef: cancelModalRgp.rgpNo,
+          reason,
+          remarks: cancelRemarks.trim(),
+          cancelledBy: currentUser?.name || "Admin",
+          meta: {
+            vendor: cancelModalRgp.supplierName || "",
+            totalQty: cancelModalRgp.totalIssuedQty || 0
+          }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to cancel RGP.");
+      }
+
+      const normRef = String(cancelModalRgp.rgpNo).trim().toLowerCase();
+      setCancelledRgpNos((prev) => {
+        const next = new Set(prev);
+        next.add(normRef);
+        return next;
+      });
+      setTrackerRgpList((prev) =>
+        prev.map((item) =>
+          String(item.rgpNo || "").trim().toLowerCase() === normRef
+            ? { ...item, status: "Cancelled" }
+            : item
+        )
+      );
+      setCancelModalRgp(null);
+    } catch (err) {
+      setCancelRgpError(err.message || "Failed to cancel RGP.");
+    } finally {
+      setIsCancellingRgp(false);
+    }
+  };
 
   // States for search and matrix workflow
   const [searchLotNo, setSearchLotNo] = useState("");
@@ -1397,18 +1467,49 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
     const cleanLot = String(customItemLot || "").trim();
     if (!cleanLot || cleanLot.length < 2) {
       setManualLotCuttingInfo(null);
+      setManualLotExistingRgps([]);
       return;
     }
 
     let cancelled = false;
+    setManualLotExistingRgps([]);
     setManualLotCuttingInfo({ lotNo: cleanLot, cuttingQty: 0, loading: true, notFound: false });
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`);
+        const [cutRes, allRgpsRes, cancellationsRes] = await Promise.all([
+          fetch(`${getBackendUrl()}/api/cutting/${encodeURIComponent(cleanLot)}`),
+          fetch(`${getBackendUrl()}/api/rgp`).catch(() => null),
+          fetch(`${getBackendUrl()}/api/transactions/cancellations`).catch(() => null)
+        ]);
         if (cancelled) return;
-        if (res.ok) {
-          const data = await res.json();
+
+        // Check existing RGPs created against this lot
+        const cleanLotLower = cleanLot.toLowerCase();
+        const allRgpsData = allRgpsRes && allRgpsRes.ok ? await allRgpsRes.json().catch(() => []) : [];
+        const cancellationsData = cancellationsRes && cancellationsRes.ok ? await cancellationsRes.json().catch(() => []) : [];
+        const cancelledRefs = new Set(
+          (Array.isArray(cancellationsData) ? cancellationsData : [])
+            .filter(c => !c.transactionType || String(c.transactionType).toUpperCase() === 'RGP')
+            .map(c => String(c.transactionRef || c.transaction_ref || '').trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const matchedRgps = (Array.isArray(allRgpsData) ? allRgpsData : []).filter(rgp => {
+          const rgpNoLower = String(rgp.rgpNo || '').trim().toLowerCase();
+          const statusLower = String(rgp.status || '').trim().toLowerCase();
+          if (!rgpNoLower || statusLower === 'cancelled' || statusLower === 'canceled' || cancelledRefs.has(rgpNoLower)) {
+            return false;
+          }
+          const entries = Array.isArray(rgp.entries) ? rgp.entries : [];
+          return (
+            String(rgp.lotNo || '').trim().toLowerCase() === cleanLotLower ||
+            entries.some(e => String(e.lotNo || '').trim().toLowerCase() === cleanLotLower)
+          );
+        });
+        setManualLotExistingRgps(matchedRgps);
+
+        if (cutRes.ok) {
+          const data = await cutRes.json();
           const qty = Number(
             data?.header?.Total_Pieces ??
             data?.header?.total_pieces ??
@@ -2022,6 +2123,10 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   };
 
   const handleAddCustomItem = () => {
+    if (manualLotCuttingInfo?.loading) {
+      alert("Please wait until complete lot details and existing RGPs are fetched.");
+      return;
+    }
     if (!customItemDesc.trim()) {
       alert("Please enter a description for the custom item.");
       return;
@@ -2429,6 +2534,136 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   // Calculate total quantity for display
   const totalQuantity = (form.entries || []).reduce((sum, entry) => sum + (Number(entry.qty1) || 0), 0);
 
+  const renderLotExistingRgpsBanner = (rgpsList = [], targetLotNo = '') => {
+    if (!targetLotNo || !Array.isArray(rgpsList) || rgpsList.length === 0) return null;
+
+    const activeRgpsList = rgpsList.filter((rgp) => {
+      const rgpNoLower = String(rgp?.rgpNo || '').trim().toLowerCase();
+      const statusLower = String(rgp?.status || '').trim().toLowerCase();
+      if (!rgpNoLower || statusLower === 'cancelled' || statusLower === 'canceled') return false;
+      if (cancelledRgpNos.has(rgpNoLower)) return false;
+      return true;
+    });
+    if (activeRgpsList.length === 0) return null;
+
+    const cleanLotLower = String(targetLotNo).trim().toLowerCase();
+    return (
+      <div style={{
+        marginBottom: '16px',
+        background: '#ffffff',
+        border: '1.5px solid #93c5fd',
+        borderRadius: '12px',
+        padding: showLotExistingRgps ? '14px 18px' : '10px 18px',
+        boxShadow: '0 3px 10px rgba(11, 29, 81, 0.06)'
+      }}>
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '8px',
+          marginBottom: showLotExistingRgps ? '12px' : '0',
+          paddingBottom: showLotExistingRgps ? '10px' : '0',
+          borderBottom: showLotExistingRgps ? '1px solid #dbeafe' : 'none'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '14px', fontWeight: '800', color: '#0b1d51' }}>
+              Already Created RGPs for Lot #{targetLotNo}
+            </span>
+            <span style={{
+              fontSize: '11px',
+              fontWeight: '800',
+              background: '#fef3c7',
+              color: '#9a3412',
+              border: '1px solid #fde68a',
+              padding: '2px 9px',
+              borderRadius: '999px'
+            }}>
+              {activeRgpsList.length} RGP{activeRgpsList.length > 1 ? 's' : ''} Found
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowLotExistingRgps(prev => !prev)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '4px 10px',
+              borderRadius: '7px',
+              border: '1.5px solid #1e3a8a',
+              background: showLotExistingRgps ? '#eff6ff' : '#1e3a8a',
+              color: showLotExistingRgps ? '#1e3a8a' : '#ffffff',
+              fontSize: '11.5px',
+              fontWeight: '800',
+              cursor: 'pointer'
+            }}
+          >
+            {showLotExistingRgps ? <EyeOff size={13} /> : <Eye size={13} />}
+            <span>{showLotExistingRgps ? 'Hide' : `Show (${activeRgpsList.length})`}</span>
+          </button>
+        </div>
+
+        {showLotExistingRgps && (
+          <div style={{ overflowX: 'auto', border: '1px solid #dbeafe', borderRadius: '8px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ background: '#0b1d51', color: '#ffffff', fontSize: '11px', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '7px 10px' }}>RGP No</th>
+                  <th style={{ padding: '7px 10px' }}>Date</th>
+                  <th style={{ padding: '7px 10px' }}>Vendor / Party</th>
+                  <th style={{ padding: '7px 10px' }}>Type</th>
+                  <th style={{ padding: '7px 10px' }}>Items for Lot #{targetLotNo}</th>
+                  <th style={{ padding: '7px 10px', textAlign: 'right' }}>Total Qty</th>
+                  <th style={{ padding: '7px 10px' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeRgpsList.map((rgp, idx) => {
+                  const lotEntries = (Array.isArray(rgp.entries) ? rgp.entries : []).filter(
+                    e => String(e.lotNo || '').trim().toLowerCase() === cleanLotLower
+                  );
+                  const displayEntries = lotEntries.length > 0 ? lotEntries : (Array.isArray(rgp.entries) ? rgp.entries : []);
+                  const lotQty = displayEntries.reduce((s, e) => s + (Number(e.qty) || 0), 0);
+                  return (
+                    <tr key={rgp.rgpNo || idx} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fbff', borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '7px 10px', fontWeight: '800', color: '#1e3a8a', whiteSpace: 'nowrap' }}>
+                        {rgp.rgpNo}
+                      </td>
+                      <td style={{ padding: '7px 10px', color: '#334155', whiteSpace: 'nowrap' }}>
+                        {rgp.date || '—'}
+                      </td>
+                      <td style={{ padding: '7px 10px', fontWeight: '700', color: '#0f172a' }}>
+                        {rgp.vendor || rgp.vendorName || '—'}
+                      </td>
+                      <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
+                        <span style={{ padding: '2px 7px', borderRadius: '5px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '10.5px', fontWeight: '700' }}>
+                          {rgp.rgpType || rgp.purpose || 'RGP'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '7px 10px', color: '#334155' }}>
+                        {displayEntries.map(e => `${e.description || e.bomName || 'Item'}${e.color ? ` (${e.color})` : ''}: ${Number(e.qty || 0)} ${e.uom || 'PCS'}`).join(' • ') || '—'}
+                      </td>
+                      <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: '800', color: '#0b1d51', whiteSpace: 'nowrap' }}>
+                        {lotQty.toLocaleString()}
+                      </td>
+                      <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
+                        <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#fef3c7', color: '#b45309', fontSize: '10.5px', fontWeight: '700' }}>
+                          {rgp.status || 'Dispatched'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderTopRgpBanner = ({ showBackToMatrix = false } = {}) => (
     <div style={{ marginBottom: '20px' }}>
       <div style={{
@@ -2757,7 +2992,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
   );
 
   // Render Helper: Add custom item form card
-  const renderCustomItemCard = () => (
+  const renderCustomItemCard = () => {
+    const isManualLotFetching = Boolean(manualLotCuttingInfo?.loading);
+    return (
     <div style={styles.section}>
       <div style={{ ...styles.sectionHeader, flexWrap: 'wrap', gap: '10px' }}>
         <Emoji size={18} mr={8}>🔧</Emoji>
@@ -2765,15 +3002,27 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
         {manualLotCuttingInfo && (
           manualLotCuttingInfo.loading ? (
             <span style={{
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              color: '#1e40af',
+              fontSize: '0.8rem',
+              fontWeight: '800',
+              color: '#0b1d51',
               backgroundColor: '#eff6ff',
-              border: '1px solid #bfdbfe',
-              padding: '4px 12px',
-              borderRadius: '999px'
+              border: '1.5px solid #93c5fd',
+              padding: '5px 14px',
+              borderRadius: '999px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px'
             }}>
-              Searching Lot #{manualLotCuttingInfo.lotNo}...
+              <span style={{
+                width: '13px',
+                height: '13px',
+                borderRadius: '50%',
+                border: '2px solid #bfdbfe',
+                borderTopColor: '#0b1d51',
+                animation: 'spin 0.8s linear infinite',
+                display: 'inline-block'
+              }} />
+              <span>Fetching Lot #{manualLotCuttingInfo.lotNo} details &amp; existing RGPs...</span>
             </span>
           ) : manualLotCuttingInfo.notFound ? (
             <span style={{
@@ -2807,7 +3056,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           )
         )}
       </div>
-      <div style={styles.matrixFormGrid}>
+      <div style={{ ...styles.matrixFormGrid, opacity: isManualLotFetching ? 0.65 : 1, transition: 'opacity 0.15s ease' }}>
         <div style={styles.formGroupCompact}>
           <label style={styles.labelCompact}>Lot Number (Optional)</label>
           <input
@@ -2822,7 +3071,8 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           <input
             value={customItemDesc}
             onChange={(e) => setCustomItemDesc(e.target.value)}
-            placeholder="Item description & details"
+            disabled={isManualLotFetching}
+            placeholder={isManualLotFetching ? "Waiting for lot data..." : "Item description & details"}
             style={styles.inputCompact}
           />
         </div>
@@ -2834,20 +3084,21 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             step="0.01"
             value={customItemQty}
             onChange={(e) => setCustomItemQty(e.target.value)}
+            disabled={isManualLotFetching}
             placeholder="0.00"
             style={styles.inputCompact}
           />
         </div>
         <div style={styles.formGroupCompact}>
           <label style={styles.labelCompact}>UOM <span style={styles.requiredStar}>*</span></label>
-          <select value={customItemUom} onChange={(e) => setCustomItemUom(e.target.value)} style={styles.inputCompact}>
+          <select value={customItemUom} onChange={(e) => setCustomItemUom(e.target.value)} disabled={isManualLotFetching} style={styles.inputCompact}>
             <option value="">Select UOM</option>
             {UOM_OPTIONS.map((u) => (<option key={u} value={u}>{u}</option>))}
           </select>
         </div>
         <div style={styles.formGroupCompact}>
           <label style={styles.labelCompact}>Department <span style={styles.requiredStar}>*</span></label>
-          <select value={customItemDept} onChange={(e) => setCustomItemDept(e.target.value)} style={styles.inputCompact}>
+          <select value={customItemDept} onChange={(e) => setCustomItemDept(e.target.value)} disabled={isManualLotFetching} style={styles.inputCompact}>
             <option value="">Select Department</option>
             {DEPT_OPTIONS.map((d) => (<option key={d} value={d}>{d}</option>))}
           </select>
@@ -2857,6 +3108,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           <input
             value={customItemPurpose}
             onChange={(e) => setCustomItemPurpose(e.target.value)}
+            disabled={isManualLotFetching}
             placeholder="Purpose"
             style={styles.inputCompact}
           />
@@ -2868,22 +3120,43 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             min="0"
             value={customItemBags}
             onChange={(e) => setCustomItemBags(e.target.value)}
+            disabled={isManualLotFetching}
             placeholder="0"
             style={styles.inputCompact}
           />
         </div>
       </div>
-      <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+      <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        {isManualLotFetching ? (
+          <div style={{ fontSize: '12px', fontWeight: '700', color: '#1e3a8a', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{
+              width: '14px',
+              height: '14px',
+              borderRadius: '50%',
+              border: '2px solid #bfdbfe',
+              borderTopColor: '#0b1d51',
+              animation: 'spin 0.8s linear infinite',
+              display: 'inline-block'
+            }} />
+            <span>Loading lot cutting info &amp; checking existing RGPs... Item entry locked until complete.</span>
+          </div>
+        ) : <span />}
         <button
           type="button"
           onClick={handleAddCustomItem}
-          style={styles.addButtonInline}
+          disabled={isManualLotFetching}
+          style={{
+            ...styles.addButtonInline,
+            opacity: isManualLotFetching ? 0.55 : 1,
+            cursor: isManualLotFetching ? 'not-allowed' : 'pointer'
+          }}
         >
-          ➕ Add Custom Item to Gate Pass
+          {isManualLotFetching ? '⏳ Fetching Lot Data...' : '➕ Add Custom Item to Gate Pass'}
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   // Render Helper: RGP entries review panel (Clean ERP Table)
   const renderGatePassItemsListCard = () => {
@@ -4757,6 +5030,30 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                                 <Download size={13} />
                                 <span>{downloadingReportRgp === row.rgpNo ? 'Loading...' : 'PDF'}</span>
                               </button>
+                              {isAdmin && !row.isCancelled && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCancelRgp(row)}
+                                  title={`Cancel ${row.rgpNo} (Admin Only)`}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '7px',
+                                    border: '1px solid #fca5a5',
+                                    background: '#fef2f2',
+                                    color: '#dc2626',
+                                    fontSize: '11.5px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  <Ban size={13} />
+                                  <span>Cancel</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -5893,6 +6190,30 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                             <Download size={13} />
                             <span>{downloadingReportRgp === row.rgpNo ? 'Loading...' : 'PDF'}</span>
                           </button>
+                          {isAdmin && !row.isCancelled && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCancelRgp(row)}
+                              title={`Cancel ${row.rgpNo} (Admin Only)`}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '7px',
+                                border: '1px solid #fca5a5',
+                                background: '#fef2f2',
+                                color: '#dc2626',
+                                fontSize: '11.5px',
+                                fontWeight: '700',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Ban size={13} />
+                              <span>Cancel</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -6830,6 +7151,178 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
           </div>
         </div>
       )}
+
+      {/* Admin-Only Cancel RGP Modal */}
+      {isAdmin && cancelModalRgp && (
+        <div
+          onClick={() => !isCancellingRgp && setCancelModalRgp(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.55)",
+            backdropFilter: "blur(3px)",
+            zIndex: 10000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              background: "#ffffff",
+              borderRadius: "16px",
+              border: "1.5px solid #fca5a5",
+              boxShadow: "0 20px 45px rgba(15, 23, 42, 0.25)",
+              overflow: "hidden"
+            }}
+          >
+            <div style={{
+              background: "linear-gradient(135deg, #991b1b 0%, #dc2626 100%)",
+              padding: "14px 18px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              color: "#ffffff"
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: "800", fontSize: "15px" }}>
+                <Ban size={18} />
+                <span>Cancel RGP — {cancelModalRgp.rgpNo}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isCancellingRgp && setCancelModalRgp(null)}
+                style={{
+                  background: "rgba(255,255,255,0.18)",
+                  border: "none",
+                  borderRadius: "6px",
+                  color: "#ffffff",
+                  width: "28px",
+                  height: "28px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer"
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCancelRgp} style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div style={{
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                fontSize: "12.5px",
+                color: "#7f1d1d",
+                fontWeight: "600"
+              }}>
+                Vendor: <strong>{cancelModalRgp.supplierName || "—"}</strong> &bull; Qty: <strong>{cancelModalRgp.totalIssuedQty || 0}</strong>
+              </div>
+
+              {cancelRgpError && (
+                <div style={{
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  background: "#fee2e2",
+                  color: "#b91c1c",
+                  fontSize: "12px",
+                  fontWeight: "700"
+                }}>
+                  {cancelRgpError}
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: "800", color: "#0f172a", marginBottom: "5px" }}>
+                  Cancellation Reason <span style={{ color: "#dc2626" }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Wrong vendor / Duplicate RGP / Order cancelled"
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    borderRadius: "8px",
+                    border: "1.5px solid #cbd5e1",
+                    fontSize: "13px",
+                    boxSizing: "border-box"
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "5px" }}>
+                  Remarks (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={cancelRemarks}
+                  onChange={(e) => setCancelRemarks(e.target.value)}
+                  placeholder="Additional notes..."
+                  style={{
+                    width: "100%",
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    border: "1.5px solid #cbd5e1",
+                    fontSize: "13px",
+                    boxSizing: "border-box",
+                    resize: "vertical"
+                  }}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+                <button
+                  type="button"
+                  disabled={isCancellingRgp}
+                  onClick={() => setCancelModalRgp(null)}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: "8px",
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontWeight: "700",
+                    fontSize: "12.5px",
+                    cursor: "pointer"
+                  }}
+                >
+                  Keep Active
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancellingRgp}
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "#dc2626",
+                    color: "#ffffff",
+                    fontWeight: "800",
+                    fontSize: "12.5px",
+                    cursor: isCancellingRgp ? "wait" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px"
+                  }}
+                >
+                  <Ban size={14} />
+                  <span>{isCancellingRgp ? "Cancelling..." : "Confirm Cancel RGP"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {showTrackerModal ? (
         renderTrackerModal()
       ) : (
@@ -6840,6 +7333,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
             /* MANUAL RGP MODE: Direct Entry Layout */
             <div>
               {renderTopRgpBanner()}
+              {renderLotExistingRgpsBanner(manualLotExistingRgps, String(customItemLot || '').trim())}
               <div style={styles.formBody}>
                 {/* Left Column - Details */}
                 <div style={styles.leftColumn}>
@@ -6867,7 +7361,9 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
 
               {/* Step 2: Configure Matrix & Accessories */}
               {wizardStep === 2 && (
-                <div style={{ ...styles.formBody, gridTemplateColumns: '360px minmax(0, 1fr)' }}>
+                <div>
+                  {renderLotExistingRgpsBanner(lotExistingRgps, searchedDesign?.id || searchLotNo.trim())}
+                  <div style={{ ...styles.formBody, gridTemplateColumns: '360px minmax(0, 1fr)' }}>
                   <div style={styles.leftColumn}>
                     {renderLotSummaryAndBomPillsCard()}
                   </div>
@@ -6881,6 +7377,7 @@ export default function FabricRgpForm({ today = new Date(), onSubmit, onBack, pr
                         </p>
                       </div>
                     )}
+                  </div>
                   </div>
                 </div>
               )}

@@ -4546,7 +4546,59 @@ export default function ElasticIssueView({
   };
 
   return (
-    <div style={{ padding: '20px 24px', width: '100%', maxWidth: '100%', margin: '0', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="elastic-portal-root" style={{ padding: '12px 14px', width: '100%', maxWidth: '100%', margin: '0', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <style>{`
+        .elastic-portal-root .panel {
+          border-radius: 12px !important;
+          border: 1px solid #dbeafe !important;
+          box-shadow: 0 4px 16px rgba(11, 29, 81, 0.05) !important;
+        }
+        .elastic-portal-root input,
+        .elastic-portal-root select {
+          box-sizing: border-box !important;
+          border-radius: 9px !important;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+        }
+        .elastic-portal-root input:focus,
+        .elastic-portal-root select:focus {
+          border-color: #0b1d51 !important;
+          box-shadow: 0 0 0 3px rgba(11, 29, 81, 0.12) !important;
+          outline: none !important;
+        }
+        .elastic-portal-root table thead tr {
+          background: #0b1d51 !important;
+          color: #ffffff !important;
+        }
+        .elastic-portal-root table thead th {
+          color: #ffffff !important;
+          font-weight: 800 !important;
+          letter-spacing: 0.03em !important;
+        }
+        .elastic-portal-root .elastic-step-badge {
+          width: 26px;
+          height: 26px;
+          border-radius: 8px;
+          background: linear-gradient(135deg, #071330 0%, #0b1d51 65%, #1e3a8a 100%);
+          color: #ffffff;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12.5px;
+          font-weight: 800;
+          flex-shrink: 0;
+        }
+        .elastic-portal-root .elastic-details-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
+          gap: 16px;
+          align-items: stretch;
+        }
+        @media (max-width: 1024px) {
+          .elastic-portal-root .elastic-details-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
 
       {/* Toast Notification */}
       {toast && (
@@ -4562,65 +4614,83 @@ export default function ElasticIssueView({
         </div>
       )}
 
-      {/* Header Banner */}
+      {/* Royal Navy & White Header Banner */}
       <div className="panel" style={{
-        padding: '18px 24px',
-        borderRadius: '16px',
-        background: 'var(--bg-card, #ffffff)',
-        border: '1px solid var(--border-color, #dbeafe)',
-        boxShadow: 'var(--shadow-card)',
+        padding: '15px 22px',
+        borderRadius: '14px',
+        background: 'linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%)',
+        border: '1px solid rgba(255, 255, 255, 0.14)',
+        boxShadow: '0 8px 24px rgba(7, 19, 48, 0.16)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '16px'
+        gap: '14px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
-            width: '46px',
-            height: '46px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+            width: '42px',
+            height: '42px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.14)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             color: '#ffffff',
-            boxShadow: '0 6px 16px rgba(29, 78, 216, 0.35)',
             flexShrink: 0
           }}>
-            <Sliders size={22} />
+            <Sliders size={20} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h1 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                Elastic Issue (Internal Roll Issue)
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '800', color: '#ffffff', letterSpacing: '-0.01em' }}>
+                Elastic &amp; Accessories Issue
               </h1>
-              <span style={{ fontSize: '11px', fontWeight: '800', padding: '2px 8px', borderRadius: '6px', backgroundColor: 'rgba(29, 78, 216, 0.1)', color: '#1d4ed8' }}>
+              <span style={{
+                fontSize: '11px',
+                fontWeight: '700',
+                padding: '2px 9px',
+                borderRadius: '999px',
+                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                border: '1px solid rgba(255, 255, 255, 0.22)',
+                color: '#dbeafe'
+              }}>
                 Internal Floor Issue
               </span>
             </div>
-
+            <div style={{ fontSize: '11.5px', color: '#bfdbfe', marginTop: '2px' }}>
+              Elastic, Tape, Bone &amp; Other Accessories Roll / Piece Allocation
+            </div>
           </div>
         </div>
 
         {/* View Switcher Tabs (Issue Form vs History) */}
-        <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-primary, #f0fdf4)', padding: '5px', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+        <div style={{
+          display: 'flex',
+          gap: '4px',
+          background: 'rgba(255, 255, 255, 0.1)',
+          padding: '4px',
+          borderRadius: '10px',
+          border: '1px solid rgba(255, 255, 255, 0.18)'
+        }}>
           <button
             type="button"
             onClick={() => setViewMode('generator')}
             style={{
-              padding: '7px 16px',
-              borderRadius: '8px',
+              padding: '7px 14px',
+              borderRadius: '7px',
               border: 'none',
               cursor: 'pointer',
               fontSize: '12.5px',
-              fontWeight: '700',
-              background: viewMode === 'generator' ? 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)' : 'transparent',
-              color: viewMode === 'generator' ? '#ffffff' : 'var(--text-muted, #64748b)',
-              boxShadow: viewMode === 'generator' ? '0 2px 8px rgba(29, 78, 216, 0.3)' : 'none',
+              fontWeight: '800',
+              background: viewMode === 'generator' ? '#ffffff' : 'transparent',
+              color: viewMode === 'generator' ? '#0b1d51' : '#dbeafe',
+              boxShadow: viewMode === 'generator' ? '0 2px 8px rgba(0, 0, 0, 0.15)' : 'none',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
+              transition: 'all 0.15s ease'
             }}
           >
             <FileText size={14} /> New Elastic Issue
@@ -4629,18 +4699,19 @@ export default function ElasticIssueView({
             type="button"
             onClick={() => setViewMode('history')}
             style={{
-              padding: '7px 16px',
-              borderRadius: '8px',
+              padding: '7px 14px',
+              borderRadius: '7px',
               border: 'none',
               cursor: 'pointer',
               fontSize: '12.5px',
-              fontWeight: '700',
-              background: viewMode === 'history' ? 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)' : 'transparent',
-              color: viewMode === 'history' ? '#ffffff' : 'var(--text-muted, #64748b)',
-              boxShadow: viewMode === 'history' ? '0 2px 8px rgba(29, 78, 216, 0.3)' : 'none',
+              fontWeight: '800',
+              background: viewMode === 'history' ? '#ffffff' : 'transparent',
+              color: viewMode === 'history' ? '#0b1d51' : '#dbeafe',
+              boxShadow: viewMode === 'history' ? '0 2px 8px rgba(0, 0, 0, 0.15)' : 'none',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '6px',
+              transition: 'all 0.15s ease'
             }}
           >
             <Calendar size={14} /> Issue Slips History
@@ -4650,13 +4721,13 @@ export default function ElasticIssueView({
 
       {viewMode === 'generator' ? (
         <>
-          {/* STEP 1: SEARCH LOT NUMBER */}
+          {/* STEP 1: LOT & METHOD SETUP */}
           <div className="panel" style={{
-            padding: '22px 24px',
-            borderRadius: '16px',
+            padding: '16px 18px',
+            borderRadius: '12px',
             background: 'var(--bg-card, #ffffff)',
-            border: '1px solid var(--border-color, #dbeafe)',
-            boxShadow: 'var(--shadow-card)'
+            border: '1px solid #dbeafe',
+            boxShadow: '0 3px 12px rgba(11, 29, 81, 0.05)'
           }}>
             {/* ISSUE METHOD SELECTOR: WITH BOM vs WITHOUT BOM */}
             <div style={{
@@ -4664,15 +4735,15 @@ export default function ElasticIssueView({
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
-              gap: '12px',
-              padding: '10px 16px',
+              gap: '10px',
+              padding: '8px 12px',
               borderRadius: '10px',
               background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              marginBottom: '16px'
+              border: '1px solid #dbeafe',
+              marginBottom: '12px'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: '800', color: '#0b1d51', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                   Issue Method:
                 </span>
                 <div style={{ display: 'inline-flex', background: '#ffffff', padding: '3px', borderRadius: '8px', border: '1px solid #cbd5e1', gap: '3px' }}>
@@ -4692,7 +4763,7 @@ export default function ElasticIssueView({
                       cursor: 'pointer',
                       fontSize: '12px',
                       fontWeight: '700',
-                      background: !withoutLotActive ? '#0f172a' : 'transparent',
+                      background: !withoutLotActive ? '#0b1d51' : 'transparent',
                       color: !withoutLotActive ? '#ffffff' : '#64748b',
                       display: 'flex',
                       alignItems: 'center',
@@ -4733,7 +4804,7 @@ export default function ElasticIssueView({
                       cursor: 'pointer',
                       fontSize: '12px',
                       fontWeight: '700',
-                      background: withoutLotActive ? '#0f172a' : 'transparent',
+                      background: withoutLotActive ? '#0b1d51' : 'transparent',
                       color: withoutLotActive ? '#ffffff' : '#64748b',
                       display: 'flex',
                       alignItems: 'center',
@@ -5653,22 +5724,21 @@ export default function ElasticIssueView({
                   type="button"
                   onClick={() => setMaterialMode('elastic')}
                   style={{
-                    padding: '6px 12px',
+                    padding: '7px 14px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: materialMode === 'elastic' ? '#1d4ed8' : 'transparent',
+                    background: materialMode === 'elastic' ? '#0b1d51' : 'transparent',
                     color: materialMode === 'elastic' ? '#ffffff' : '#475569',
                     fontWeight: '800',
                     fontSize: '12px',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(29, 78, 216, 0.35)' : 'none',
+                    gap: '6px',
+                    boxShadow: materialMode === 'elastic' ? '0 2px 8px rgba(11, 29, 81, 0.25)' : 'none',
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'elastic' ? '#bfdbfe' : '#1d4ed8' }}></span>
                   Elastic Only
                 </button>
 
@@ -5676,22 +5746,21 @@ export default function ElasticIssueView({
                   type="button"
                   onClick={() => setMaterialMode('tape')}
                   style={{
-                    padding: '6px 12px',
+                    padding: '7px 14px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: materialMode === 'tape' ? '#2563eb' : 'transparent',
+                    background: materialMode === 'tape' ? '#0b1d51' : 'transparent',
                     color: materialMode === 'tape' ? '#ffffff' : '#475569',
                     fontWeight: '800',
                     fontSize: '12px',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: materialMode === 'tape' ? '0 2px 8px rgba(37, 99, 235, 0.35)' : 'none',
+                    gap: '6px',
+                    boxShadow: materialMode === 'tape' ? '0 2px 8px rgba(11, 29, 81, 0.25)' : 'none',
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'tape' ? '#bfdbfe' : '#2563eb' }}></span>
                   Tape Only
                 </button>
 
@@ -5699,22 +5768,21 @@ export default function ElasticIssueView({
                   type="button"
                   onClick={() => setMaterialMode('bone')}
                   style={{
-                    padding: '6px 12px',
+                    padding: '7px 14px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: materialMode === 'bone' ? '#0284c7' : 'transparent',
+                    background: materialMode === 'bone' ? '#0b1d51' : 'transparent',
                     color: materialMode === 'bone' ? '#ffffff' : '#475569',
                     fontWeight: '800',
                     fontSize: '12px',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: materialMode === 'bone' ? '0 2px 8px rgba(2, 132, 199, 0.35)' : 'none',
+                    gap: '6px',
+                    boxShadow: materialMode === 'bone' ? '0 2px 8px rgba(11, 29, 81, 0.25)' : 'none',
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: materialMode === 'bone' ? '#bae6fd' : '#0284c7' }}></span>
                   Bone Only
                 </button>
 
@@ -5722,18 +5790,18 @@ export default function ElasticIssueView({
                   type="button"
                   onClick={() => setMaterialMode('other')}
                   style={{
-                    padding: '6px 12px',
+                    padding: '7px 14px',
                     borderRadius: '8px',
                     border: 'none',
-                    background: materialMode === 'other' ? '#7c3aed' : 'transparent',
+                    background: materialMode === 'other' ? '#0b1d51' : 'transparent',
                     color: materialMode === 'other' ? '#ffffff' : '#475569',
                     fontWeight: '800',
                     fontSize: '12px',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
-                    boxShadow: materialMode === 'other' ? '0 2px 8px rgba(124, 58, 237, 0.35)' : 'none',
+                    gap: '6px',
+                    boxShadow: materialMode === 'other' ? '0 2px 8px rgba(11, 29, 81, 0.25)' : 'none',
                     transition: 'all 0.15s ease'
                   }}
                 >
@@ -8344,31 +8412,25 @@ export default function ElasticIssueView({
 
                 {/* STEP 2: ISSUE DETAILS & ORIGINAL BILL SPECIFICATIONS */}
                 <div style={{
-                  marginTop: '24px',
-                  paddingTop: '18px',
-                  borderTop: '2px solid #e2e8f0',
+                  marginTop: '16px',
+                  paddingTop: '14px',
+                  borderTop: '1.5px solid #dbeafe',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  marginBottom: '16px',
+                  marginBottom: '12px',
                   flexWrap: 'wrap',
                   gap: '8px'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span style={{
-                      width: '28px', height: '28px', borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
-                      color: '#ffffff', display: 'flex',
-                      alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '800',
-                      boxShadow: '0 2px 8px rgba(29, 78, 216, 0.35)'
-                    }}>2</span>
-                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: 'var(--text-main, #0f172a)' }}>
-                      Issue Details
+                    <span className="elastic-step-badge">2</span>
+                    <h3 style={{ margin: 0, fontSize: '14.5px', fontWeight: '800', color: '#0b1d51' }}>
+                      Issue &amp; Requisition Details
                     </h3>
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px', alignItems: 'stretch' }}>
+                <div className="elastic-details-grid">
 
                   {/* LEFT COLUMN: ISSUER, RECEIVER, SUPERVISOR & DATE */}
                   <div style={{
@@ -9360,8 +9422,8 @@ export default function ElasticIssueView({
                       const totalOtherUnits = otherItems.reduce((sum, it) => sum + (Number(it.totalQty) || 0), 0);
                       const lotLabel = (searchLotInput || lotDetails?.lotNo) ? `LOT #${lotDetails?.lotNo || searchLotInput}` : 'Direct Floor Issue';
                       return withoutLotActive ? (
-                        <span style={{ color: '#c2410c', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <Zap size={15} /> Without BOM ({materialMode === 'other' ? 'Other Accessories' : materialMode === 'tape' ? 'Tape Only' : materialMode === 'bone' ? 'Bone Only' : 'Elastic Only'}) &bull; {lotLabel} &bull; Total Issue: <strong style={{ color: '#ea580c' }}>{materialMode === 'other' ? `${totalOtherUnits} Units (${otherItems.length} item${otherItems.length > 1 ? 's' : ''})` : materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${Math.ceil(pCount / effectiveDivisor)} Roll(s) (${effectiveWidth})`}</strong>
+                        <span style={{ color: '#0b1d51', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Zap size={15} color="#1e3a8a" /> Without BOM ({materialMode === 'other' ? 'Other Accessories' : materialMode === 'tape' ? 'Tape Only' : materialMode === 'bone' ? 'Bone Only' : 'Elastic Only'}) &bull; {lotLabel} &bull; Total Issue: <strong style={{ color: '#1e3a8a' }}>{materialMode === 'other' ? `${totalOtherUnits} Units (${otherItems.length} item${otherItems.length > 1 ? 's' : ''})` : materialMode === 'tape' ? `${tRolls} Roll(s)` : materialMode === 'bone' ? `${boneWeightKg || '0'} Kg${boneRollCount ? ` (${boneRollCount} Roll${Number(boneRollCount) > 1 ? 's' : ''})` : ''}` : `${Math.ceil(pCount / effectiveDivisor)} Roll(s) (${effectiveWidth})`}</strong>
                         </span>
                       ) : bomStatus === 'approved' ? (
                         <span>
@@ -9407,19 +9469,19 @@ export default function ElasticIssueView({
                         ? otherAccessoriesLotLimitCheck.firstError
                         : ((!withoutLotActive && bomStatus !== 'approved') ? 'BOM must be created and approved by Admin before generating issue bill' : 'Generate official Original Material Issue Bill / PO')}
                       style={{
-                        padding: '12px 32px',
-                        borderRadius: '12px',
+                        padding: '12px 28px',
+                        borderRadius: '10px',
                         border: 'none',
                         background: (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)
                           ? '#94a3b8'
                           : (withoutLotActive || bomStatus === 'approved')
-                            ? (withoutLotActive ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)')
+                            ? 'linear-gradient(135deg, #071330 0%, #0b1d51 55%, #1e3a8a 100%)'
                             : '#94a3b8',
                         color: '#ffffff',
-                        fontSize: '15px',
+                        fontSize: '14px',
                         fontWeight: '800',
                         cursor: (generating || (!withoutLotActive && bomStatus !== 'approved') || (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow)) ? 'not-allowed' : 'pointer',
-                        boxShadow: (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow) ? 'none' : (withoutLotActive || bomStatus === 'approved') ? (withoutLotActive ? '0 6px 18px rgba(234, 88, 12, 0.4)' : '0 6px 18px rgba(29, 78, 216, 0.4)') : 'none',
+                        boxShadow: (materialMode === 'other' && otherAccessoriesLotLimitCheck.hasBlockedRow) ? 'none' : (withoutLotActive || bomStatus === 'approved') ? '0 6px 18px rgba(11, 29, 81, 0.28)' : 'none',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '10px',

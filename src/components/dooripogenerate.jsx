@@ -2397,17 +2397,8 @@ export default function DoriOrder({
                 console.warn('Could not query designs list:', dErr.message);
             }
 
-            // Check cache first (only use cache if it has valid lot information)
-            const cacheKey = `lot_${normalizedLot}`;
-            const cachedMatrix = getCached(cacheKey);
-
-            let data = null;
-            if (cachedMatrix && cachedMatrix.lotNumber && cachedMatrix.style) {
-                console.log('Using cached lot data');
-                data = cachedMatrix;
-            } else {
-                data = await fetchLotMatrixViaSheetsApi(normalizedLot, ctrl.signal);
-            }
+            // Always fetch live lot data from DB (no stale client cache)
+            let data = await fetchLotMatrixViaSheetsApi(normalizedLot, ctrl.signal);
 
             // Fallback enrichment with matchingDesign or normalizedLot if any fields are blank
             if (matchingDesign) {
@@ -2421,7 +2412,6 @@ export default function DoriOrder({
                 data.lotNumber = normalizedLot;
             }
 
-            setCached(cacheKey, data);
             setMatrix(data);
 
             // Fetch prior orders for this lot
@@ -2776,7 +2766,8 @@ export default function DoriOrder({
                         fabric: matrix.fabric || '',
                         brand: matrix.brand || matrix.partyName || '',
                         totalPieces: matrix.totals?.grand || selectedPieces || 0,
-                        selectedPieces: selectedPieces || 0
+                        selectedPieces: selectedPieces || 0,
+                        colorRows: selectedRowsList.map(r => ({ color: r.color, totalPcs: r.pieces }))
                     };
                     await fetch(`${getBackendUrl()}/api/doori-orders/${matrix.lotNumber}/payload`, {
                         method: 'PUT',
@@ -5180,20 +5171,34 @@ export async function buildDoriPoPdfDoc(rawRow) {
 
     const pieces = parseInt(rawRow.Total_Pieces_CH || rawRow.Total_Pieces || payload.totalPieces || 0, 10) || 0;
     if (!matrix) {
-        const colorKeys = Object.keys(zipSelections);
-        const count = Math.max(1, colorKeys.length);
-        const pcsPerColor = Math.round(pieces / count);
-        matrix = {
-            lotNumber,
-            style: rawRow.ch_style || rawRow.Style || payload.style || '',
-            fabric: rawRow.ch_fabric || rawRow.Fabric || payload.fabric || '',
-            garmentType: rawRow.ch_garment || rawRow.Garment_Type || payload.garmentType || '',
-            brand: rawRow.Brand || payload.brand || '',
-            rows: colorKeys.length > 0
-                ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
-                : [{ color: 'Standard', totalPcs: pieces, sizes: {} }],
-            totals: { grand: pieces }
-        };
+        const savedColorRows = Array.isArray(payload.colorRows) ? payload.colorRows : [];
+        if (savedColorRows.length > 0) {
+            const grand = savedColorRows.reduce((s, r) => s + (Number(r.totalPcs) || 0), 0) || pieces;
+            matrix = {
+                lotNumber,
+                style: rawRow.ch_style || rawRow.Style || payload.style || '',
+                fabric: rawRow.ch_fabric || rawRow.Fabric || payload.fabric || '',
+                garmentType: rawRow.ch_garment || rawRow.Garment_Type || payload.garmentType || '',
+                brand: rawRow.Brand || payload.brand || '',
+                rows: savedColorRows.map(r => ({ color: r.color, totalPcs: Number(r.totalPcs) || 0, sizes: {} })),
+                totals: { grand }
+            };
+        } else {
+            const colorKeys = Object.keys(zipSelections);
+            const count = Math.max(1, colorKeys.length);
+            const pcsPerColor = Math.round(pieces / count);
+            matrix = {
+                lotNumber,
+                style: rawRow.ch_style || rawRow.Style || payload.style || '',
+                fabric: rawRow.ch_fabric || rawRow.Fabric || payload.fabric || '',
+                garmentType: rawRow.ch_garment || rawRow.Garment_Type || payload.garmentType || '',
+                brand: rawRow.Brand || payload.brand || '',
+                rows: colorKeys.length > 0
+                    ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
+                    : [{ color: 'Standard', totalPcs: pieces, sizes: {} }],
+                totals: { grand: pieces }
+            };
+        }
     }
 
     const supplier = payload.supplier || rawRow.Supplier_Name || '';
@@ -5603,20 +5608,34 @@ export function DoriDashboard({
             }
 
             if (!matrix) {
-                const colorKeys = Object.keys(zipSelections);
-                const count = Math.max(1, colorKeys.length);
-                const pcsPerColor = Math.round((po.pieces || 0) / count);
-                matrix = {
-                    lotNumber: po.lotNumber,
-                    style: po.style,
-                    fabric: po.fabric,
-                    garmentType: po.garmentType,
-                    brand: po.brand || '',
-                    rows: colorKeys.length > 0
-                        ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
-                        : [{ color: 'Standard', totalPcs: po.pieces || 0, sizes: {} }],
-                    totals: { grand: po.pieces || 0 }
-                };
+                const savedColorRows = Array.isArray(payload.colorRows) ? payload.colorRows : [];
+                if (savedColorRows.length > 0) {
+                    const grand = savedColorRows.reduce((s, r) => s + (Number(r.totalPcs) || 0), 0) || po.pieces || 0;
+                    matrix = {
+                        lotNumber: po.lotNumber,
+                        style: po.style,
+                        fabric: po.fabric,
+                        garmentType: po.garmentType,
+                        brand: po.brand || '',
+                        rows: savedColorRows.map(r => ({ color: r.color, totalPcs: Number(r.totalPcs) || 0, sizes: {} })),
+                        totals: { grand }
+                    };
+                } else {
+                    const colorKeys = Object.keys(zipSelections);
+                    const count = Math.max(1, colorKeys.length);
+                    const pcsPerColor = Math.round((po.pieces || 0) / count);
+                    matrix = {
+                        lotNumber: po.lotNumber,
+                        style: po.style,
+                        fabric: po.fabric,
+                        garmentType: po.garmentType,
+                        brand: po.brand || '',
+                        rows: colorKeys.length > 0
+                            ? colorKeys.map(c => ({ color: c, totalPcs: pcsPerColor, sizes: {} }))
+                            : [{ color: 'Standard', totalPcs: po.pieces || 0, sizes: {} }],
+                        totals: { grand: po.pieces || 0 }
+                    };
+                }
             }
 
             if (!matrix.style && po.style) matrix.style = po.style;
